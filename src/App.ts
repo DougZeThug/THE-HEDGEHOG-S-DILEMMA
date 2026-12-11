@@ -4,7 +4,7 @@ import { Room } from './world/Room';
 import { loadScans, releaseScans } from './world/scans';
 import { Chair } from './world/Chair';
 import { Lighting, shadowMapSize } from './world/Lighting';
-import { lookFor, parseLook, LOOK_NAMES, LOOKS, type Look, type LookName } from './world/Style';
+import { LOOK, BASE_EXPOSURE } from './world/Style';
 import { MemoryLight } from './world/MemoryLight';
 import { StreetLight, STREET_GENTLE } from './world/StreetLight';
 import { MemoryWindow } from './world/MemoryWindow';
@@ -172,8 +172,7 @@ export class App {
   /** How dark the chair's contact with the floor is, at full light (the look sets it). */
   chairContact = 1;
   /** The room's look (Style.ts): ?style=original|subtle|reference; reference unless asked. */
-  lookName: LookName = 'reference';
-  look: Look = lookFor('reference');
+  readonly look = LOOK;
   /** The opening while it plays: its score, when it started (wall clock), what has been done. */
   /** The visitor asked to be forgotten: nothing of this visit is written from then on. */
   private forgotten = false;
@@ -278,15 +277,13 @@ export class App {
     const immersion = new Immersion(this.memoryWindow.noise);
     this.post.addOverlay(immersion.pass);
     this.inside = new Inside(this.rig, this.memoryWindow, immersion, this.post);
-    this.setStyle(parseLook(params.get('style')));
+    this.applyLook();
     this.applyPrefs();
     this.onResize();
     addEventListener('resize', () => this.onResize());
     this.bindInput();
     this.bindUI();
     if (this.debug) this.debugEl.hidden = false;
-    // The artist's panel: only with ?tune, loaded only then.
-    if (params.has('tune')) void import('./ui/Tune').then(({ mountTune }) => this.mountTune(mountTune));
     (window as unknown as { __hedgehog: unknown }).__hedgehog = this;
 
     // Warm up behind the black threshold: compile every shader now (with every light present,
@@ -317,13 +314,6 @@ export class App {
     enter.textContent = this.visits > 0 ? 'go in again' : 'go in';
     enter.focus();
     this.renderer.setAnimationLoop(() => this.frame());
-  }
-
-  /** Change the room's look (uniforms and light levels only: nothing compiles). */
-  setStyle(name: LookName) {
-    this.lookName = name;
-    this.look = lookFor(name);
-    this.applyLook();
   }
 
   /** Push the current look's values to the lights, the room, the grade and the chair. */
@@ -415,62 +405,6 @@ export class App {
   }
 
   // ─────────────────────────────── the opening ───────────────────────────────
-
-  /**
-   * The drawings that were always there: part of the room's history, there when its light
-   * comes up. Baked one at a time while the screen is still black after the tap, not while
-   * the page loads.
-   */
-  private mountTune(mount: typeof import('./ui/Tune').mountTune) {
-    const sc = this.lighting.score;
-    const n = (group: string, label: string, min: number, max: number, get: () => number, set: (v: number) => void) => ({ group, label, min, max, step: (max - min) / 100, get, set });
-    mount(
-      [
-        n('light', 'key', 0, 1.5, () => sc.key, (v) => (sc.key = v)),
-        n('light', 'room', 0, 1.5, () => sc.area, (v) => (sc.area = v)),
-        n('light', 'sky', 0, 1.5, () => sc.hemi, (v) => (sc.hemi = v)),
-        n('light', 'glow', 0, 2, () => sc.glow, (v) => (sc.glow = v)),
-        n('light', 'cone', 0.5, 1.2, () => sc.cone, (v) => (sc.cone = v)),
-        // The look (Style.ts): the presets below set all of these; a slider then changes one.
-        ...(
-          [
-            ['fill', 0, 1.5], ['area', 0, 4], ['key', 0, 2], ['cone', 0.5, 1.3], ['glow', 0, 1.5], ['warmth', 0, 1.5], ['ceiling', 0, 12],
-            ['exposure', 0.8, 1.4], ['vignette', 0, 0.6], ['grain', 0, 0.06], ['texture', 0, 2], ['contact', 0, 1.5], ['shadowSoft', 0.3, 3],
-            ['faint', 0.8, 1.6], ['skyGlow', 0, 20], ['contrast', 0, 0.8], ['stains', 0, 1], ['aim', 0, 1], ['panel', 0.5, 3], ['vigLow', 0, 1],
-          ] as [keyof Look, number, number][]
-        ).map(([k, lo, hi]) =>
-          n('look', k, lo, hi, () => this.look[k], (v) => {
-            this.look = { ...this.look, [k]: v };
-            this.lookName = 'custom' as LookName;
-            this.applyLook();
-          }),
-        ),
-        n('memory', 'light', 0, 0.8, () => this.memoryLight.gain, (v) => (this.memoryLight.gain = v)),
-      ],
-      [
-        ...LOOK_NAMES.map((name) => ({ label: name, run: () => this.setStyle(name), pressed: () => this.lookName === name })),
-        {
-          label: 'the memory, now',
-          run: () => {
-            const m = Director.MEMORY;
-            if (!this.text.anchorOf(m.phraseId)) this.text.setShown(m.phraseId);
-            this.apply({ type: 'memory', phraseId: m.phraseId, attack: m.attack, hold: m.hold, release: m.release });
-          },
-        },
-        {
-          label: 'cereal, now',
-          run: () => {
-            if (!this.text.anchorOf('cereal')) this.text.setShown('cereal');
-            // Walk to where it is seen whole, face it, and begin once the line is there.
-            setTimeout(() => {
-              this.frameMemory('cereal');
-              void this.playMemory('cereal', 'cereal');
-            }, 600);
-          },
-        },
-      ],
-    );
-  }
 
   // ─────────────────────────────── living memories ───────────────────────────────
 
@@ -1683,7 +1617,7 @@ export class App {
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
     const room = THREE.MathUtils.clamp(this.lighting.score.area, 0, 1) * this.lighting.roomLight;
-    this.renderer.toneMappingExposure = LOOKS.original.exposure + (this.look.exposure - LOOKS.original.exposure) * room;
+    this.renderer.toneMappingExposure = BASE_EXPOSURE + (this.look.exposure - BASE_EXPOSURE) * room;
     this.text.faintBoost = 1 + (this.look.faint - 1) * room;
     this.post.contrast = this.look.contrast * room;
     this.room.setWarmth(this.lighting.warmthNow);

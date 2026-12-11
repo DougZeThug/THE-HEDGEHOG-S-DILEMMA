@@ -4,7 +4,7 @@ import { ROOM } from './layout';
 import { PANEL } from './Room';
 import type { Environment } from '../state/Director';
 import { approach } from '../core/math';
-import { lookFor, neutralFor, type Look } from './Style';
+import { LOOK, neutralFor, type Look } from './Style';
 
 /** One frosted overhead source does nearly all the work; the fill is only bounce. */
 /** The lights were set for a 3.1 m ceiling; from higher they fall off with distance. */
@@ -68,7 +68,7 @@ export class Lighting {
   private flash: { kind: 'warm' | 'cold'; amount: number; until: number; start: number } | null = null;
   intensityScale = 1;
   /** The room's look (Style.ts): light levels and colour at rest. */
-  look: Look = lookFor('reference');
+  look: Look = LOOK;
   private neutral = new THREE.Color();
   private col = new THREE.Color();
   private white = new THREE.Color(0xffffff);
