@@ -1,12 +1,11 @@
-// The room's look, compared: every style preset, on desktop and an emulated phone, from fixed
+// The room's look (src/world/Style.ts), on desktop and an emulated phone, from fixed
 // places (one framed like the artist's reference image), through the opening, and up close to
 // the writing. Writes PNGs, a contact sheet beside the reference, and measurements.
 //
 //   npm run build && npx vite preview --port 4180 --strictPort &
 //   BASE=http://localhost:4180/ OUT=test-output/review/style/<label> node tests/playtest/style.mjs
 //
-// Env: STYLES=original,subtle,reference (default all), PROFILES=desktop,phone, OPENING=0 to
-// skip the opening frames, REDUCED=1 for reduced motion.
+// Env: PROFILES=desktop,phone, OPENING=0 to skip the opening frames, REDUCED=1 for reduced motion.
 // Measurements (OUT/style.json): for each frame, the projected screen boxes of named places
 // (back wall, its top corners, ceiling, floor pool, floor foreground, chair) and of the writing
 // in view, so tests/playtest/style-metrics.py can read their luminance and the ink's contrast.
@@ -23,7 +22,8 @@ try {
 }
 const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output/review/style/run';
-const STYLES = (process.env.STYLES ?? 'original,subtle,reference').split(',');
+// (One look since December 2026: the original and subtle presets and `?style` are gone.)
+const STYLES = ['reference'];
 const PROFILES = (process.env.PROFILES ?? 'desktop,phone').split(','); // also: phone3
 mkdirSync(OUT, { recursive: true });
 
@@ -141,7 +141,7 @@ for (const profile of PROFILES) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-    await page.goto(`${BASE}?seed=7&style=${style}`);
+    await page.goto(`${BASE}?seed=7`);
     await page.waitForFunction(() => !document.getElementById('enter').disabled, null, { timeout: 120000 });
     const programs0 = await page.evaluate(() => window.__hedgehog.renderer.info.programs.length);
     await page.evaluate(() => window.__virtual());

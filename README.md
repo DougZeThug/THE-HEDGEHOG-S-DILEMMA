@@ -29,12 +29,12 @@ npm test             # unit tests (Vitest): emotional engine, selection, schedul
 npm run build && npx vite preview --port 4173 &
 npm run smoke        # browser smoke test (Playwright + Chromium): full visit, screenshots in test-output/
 npm run perf         # startup, frame pacing, shader programs, GPU memory, fixed-state frames (BASE, OUT)
-npm run style        # each look from fixed places and through the opening, beside the reference image (BASE, OUT)
+npm run style        # the look from fixed places and through the opening, beside the reference image (BASE, OUT)
 ```
 
 Playwright is a pinned devDependency (`1.56.1`, Chromium 1194). It downloads no browser on install; point it at one with `PLAYWRIGHT_BROWSERS_PATH` or `CHROMIUM_PATH` (perf).
 
-**Tuning.** Add `?tune` to the URL for a small panel (loaded only then): the room's light (key, room, sky, glow, cone), the look (`original`, `subtle`, `reference`, and each of its values: fill, area, key, cone, glow, warmth, ceiling, exposure, vignette and its shape, grain, plaster relief, the chair's contact and shadow softness, stains, the key's aim, the skylight's brightness), the memory's light, a button that calls the memory now, and *copy values*. It changes how things look, never what the Director decides, and stores nothing.
+**The look** is one set of light levels and grade values (`LOOK` in `src/world/Style.ts`); the `?tune` panel and the other presets were removed in December 2026.
 
 Headphones are recommended. Sound starts only after you press **go in**.
 
@@ -54,7 +54,7 @@ Headphones are recommended. Sound starts only after you press **go in**.
 
 Or do nothing. Standing still is one way of being here among many; the room answers looking, reading, coming back to a line, touching, crossing the room, and pausing just as much.
 
-For inspection: add `?debug` to the URL for a live overlay of the engine's state, or `?seed=N` to fix the variation seed.
+For inspection: add `?seed=N` to the URL to fix the variation seed; `window.__hedgehog.director.snapshot()` in the console gives the engine's state.
 
 ## The room itself
 
@@ -77,7 +77,7 @@ Minimal, but authored. The emptiness is meant to look chosen, not default.
   - The light is cream rather than white. The warmth is in the light alone, never the plaster or the grade, so when the room cools (someone too close) it cools as far as it ever did.
   - The chair's shadow is soft-edged (a few centimetres of penumbra, the same on a phone) and stretches toward whoever arrives. Under the seat lies the panel's own shade, and its feet press small dark contacts into the floor.
   - The walls carry a few faint, wide water runs and old damp, mostly on the side walls, as in the artist's reference (the look's `stains`); the plaster's tooth and the floor's mottle stay soft.
-  - Where this came from, and what was left out (outlines, tonal banding, a sepia grade): `docs/reviews/2026-10-illustrated.md`. `?style=original|subtle|reference` compares the light before and after; reference is the room.
+  - Where this came from, and what was left out (outlines, tonal banding, a sepia grade): `docs/reviews/2026-10-illustrated.md`. The look before it (`original`) is no longer in the room.
   - The shadow-casting source can still drift away from where the panel says it should be.
 - **The chair** is a plain hand-made ladder-back (`src/world/Chair.ts`, `src/world/wood.ts`), seat at about 44 cm, posts to about 92 cm (the proportion of the artist's reference):
   - square legs eased at the edges, slimmer at the foot, sturdy (about 4.6 cm); back posts raked back, one a little short, running on above the top rail into rounded caps;
@@ -239,7 +239,7 @@ src/
 
 Design rules the code follows:
 
-- **The engine is deterministic and inspectable.** Given a seed and a sequence of behaviour, the room produces the same cues (tested). `window.__hedgehog` exposes the live engine; `?debug` shows it.
+- **The engine is deterministic and inspectable.** Given a seed and a sequence of behaviour, the room produces the same cues (tested). `window.__hedgehog` exposes the live engine.
 - **Cues are data.** The world and sound only ever receive typed cues and continuous environment targets; nothing else reaches them.
 - **Interpretation is structured and validated.** A contribution becomes an `Interpretation` (dimensions, related/contradicting phrase ids, a whitelisted set of gestures). `validateInterpretation` drops unknown ids, unknown gestures and any extra fields. A future model-backed interpreter would implement the `Interpreter` interface (none is included or wired) and could only ever return this shape — never code, styles or audio commands.
 
@@ -363,7 +363,7 @@ node scripts/generate-dialogue.mjs --approve=… --reject=…           # after 
   - fixed-state frames for before/after comparison.
 
   Under software GL only counts, memory and ordering mean anything. `tests/memory.test.ts` checks the memory's timing over 30 seeds: the light at 2.5 s of gaze, nothing else before or during it, a touch latched, once a visit, offered again if its line found no room.
-- **The core loop** (`docs/reviews/2026-11-core-loop.md`): `npx vite-node scripts/experiment.ts` runs closed-loop visitors (`tests/playtest/visitors.ts`: six classes and visitors chosen to break things, who perceive what the room does and react to it) through the real Director, about a thousand visits in under two minutes, and reports whether what each does is answered in place against its own chance baseline, reach, restraint, departures and the way out; `ARMS='a;b=x,y'` compares design experiments (the Director's `experiments` option, `?exp=` in the room) on identical visitors and seeds. `node tests/playtest/core-loop.mjs` and `core-loop-after.mjs` do the same acts in a real browser with the real keyboard and record what the room did, with frames to measure.
+- **The core loop** (`docs/reviews/2026-11-core-loop.md`): `npx vite-node scripts/experiment.ts` runs closed-loop visitors (`tests/playtest/visitors.ts`: six classes and visitors chosen to break things, who perceive what the room does and react to it) through the real Director, about a thousand visits in under two minutes, and reports whether what each does is answered in place against its own chance baseline, reach, restraint, departures and the way out; `ARMS='a;b=x,y'` compares design experiments (the Director's `experiments` option) on identical visitors and seeds. `node tests/playtest/core-loop.mjs` and `core-loop-after.mjs` do the same acts in a real browser with the real keyboard and record what the room did, with frames to measure.
 - `npm run smoke` drives a full visit in headless Chromium: entering, walking, kneeling, every wall, stillness, a contribution, settings, leaving and returning. It fails on any console error or on any overlapping writing.
 - Two separate reviews were run on the finished build. A critical artistic review led to cutting lines that stated the dilemma outright or sounded like therapy, removing a rule that put jokes on a timer, making the chair's responses mostly subtraction, varying stillness per visit, and making contributions unanswered. A QA/accessibility review found 15 bugs, all fixed and re-verified in the browser. They included contributions that could silently fail to appear, still-only writing that never vanished, auto-walk continuing while paused, the inspector log keeping visitors' words, an abrupt dark-to-white return, speech ignoring mute and pause, a quality setting that only half applied, low-contrast controls, the passing-traffic swell never sounding, and the voice limit being exceedable.
 

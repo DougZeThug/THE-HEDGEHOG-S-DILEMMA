@@ -65,8 +65,6 @@ python3 scripts/almost/assemble.py film --wide almost-wide.mp4 --tall almost-tal
 # 6. the way through the wall (the mask is of the first pose)
 $B -b --factory-startup --python scripts/almost/masks.py -- --out film/mask.png --res 1280x1440
 python3 scripts/almost/emergence.py film/stills/0000.png film/mask.png
-# 7. the timeline seeded
-npm run memories:seed -- --force=almost-film
 ```
 
 `cv2` comes from the system Python, so the image scripts run with `/usr/bin/python3`.

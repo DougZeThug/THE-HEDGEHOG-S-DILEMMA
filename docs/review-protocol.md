@@ -33,7 +33,7 @@ Every reviewer in `.claude/agents/` follows this protocol. The main Claude Code 
   - `BASE=… PERSONA=still|phone SECONDS=60 node tests/playtest/browser.mjs`: a real-time run with a phone viewport and touch.
 
   Use a port other than 4173 if another reviewer may be running one. Stop your server when done.
-- `?debug&seed=N` in the URL shows the inspector. `window.__hedgehog` is the App instance, for read-only inspection from Playwright.
+- `?seed=N` in the URL fixes the visit's draw. `window.__hedgehog` is the App instance, for read-only inspection from Playwright (`director.snapshot()` is the engine's state).
 - `node -e "import('./scripts/voice-analysis.mjs').then(m => console.log(m.analyse('public/voices/dialogue/<file>.mp3', <words>)))"` measures pitch range, pauses, voicing, dynamics and ending contour. These show that takes *differ*, not that they convince.
 - `docs/pacing.md`, `docs/playtest/*.md`, `README.md`: the design intent and the before/after measurements.
 - The audition sheet's decisions (the artist's ears) are in the ledgers' `review` fields: `approved` means the artist kept the take.
