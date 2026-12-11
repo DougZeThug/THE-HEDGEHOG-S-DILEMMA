@@ -6,7 +6,26 @@ import type { VisitorInput } from '../src/state/VisitorModel';
 import type { TimedCue, Cue } from '../src/state/cues';
 import type { Surface } from '../src/content/types';
 import { PHRASES, PHRASE_BY_ID } from '../src/content/phrases';
-import { layoutPhrases, layoutToWorld, ROOM } from '../src/world/layout';
+import { layoutPhrases, ROOM } from '../src/world/layout';
+
+/** World position (metres, chair at the origin, room at scale 1) of a layout point: Room.world without a renderer. */
+function layoutToWorld(surface: Surface, u: number, v: number): { x: number; y: number; z: number } {
+  const { halfW, halfD, height } = ROOM;
+  switch (surface) {
+    case 'north':
+      return { x: -halfW + u, y: v, z: -halfD };
+    case 'south':
+      return { x: halfW - u, y: v, z: halfD };
+    case 'east':
+      return { x: halfW, y: v, z: -halfD + u };
+    case 'west':
+      return { x: -halfW, y: v, z: halfD - u };
+    case 'floor':
+      return { x: -halfW + u, y: 0, z: -halfD + v };
+    case 'ceiling':
+      return { x: -halfW + u, y: height, z: -halfD + v };
+  }
+}
 import { interpretLocally } from '../src/interpret/LocalInterpreter';
 import { keptWord, HUM_NOTE, nextRoom } from '../src/state/situations/library';
 
@@ -15,7 +34,7 @@ const SZ: Record<string, number> = { xs: 0.13, s: 0.17, m: 0.22, l: 0.31, xl: 0.
 const placements = layoutPhrases(PHRASES, (p) => {
   const w = Math.min(2.6, p.text.length * 0.034 * (SZ[p.size] / 0.17));
   return { w, h: SZ[p.size] };
-}, 4242, drawingSpots(DRAWINGS));
+}, 4242, drawingSpots(DRAWINGS).values()).placements;
 const geometry = (id: string) => {
   const pl = placements.get(id);
   return pl ? { surface: pl.surface, ...layoutToWorld(pl.surface, pl.u, pl.v) } : undefined;

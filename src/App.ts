@@ -1659,7 +1659,7 @@ export class App {
         this.text.hide(cue.phraseId, cue.seconds);
         break;
       case 'redraw':
-        this.text.redraw(cue.key ?? cue.phraseId, cue.seconds * (this.prefs.reducedMotion ? 0.7 : 1));
+        this.text.writeOn(cue.key ?? cue.phraseId);
         break;
       case 'write': {
         const c = this.chair.group.position;
@@ -1940,7 +1940,7 @@ export class App {
       .filter((i) => i.vis > 0.5 && i.purpose !== 'drawing' && i.uniforms.uOpacity.value > 0.2 && i.placement.surface !== 'ceiling')
       .map((i) => ({
         centre: i.centre,
-        words: i.phrase?.text ?? (i.source ? PHRASE_BY_ID.get(i.source)?.text : undefined) ?? ((i.mesh.userData.text as string) || undefined),
+        words: (i.source ? PHRASE_BY_ID.get(i.source)?.text : undefined) ?? (i.text || undefined),
         where: i.placement.surface === 'floor' ? 'On the floor' : 'On the wall',
       }));
     const air = this.text.airCentre;
