@@ -46,7 +46,7 @@ export const nextRoom: SituationDef = {
         const m = memoryOn(h, d.wall);
         if (m) {
           d.memory = m.id;
-          if (!h.visible.has(m.id)) h.reveal(c.rule, m.id, 0.5, 'emerge', 6);
+          if (!h.visible.has(m.id)) h.reveal(m.id, 0.5, c.rule, 'emerge', 6);
         }
         // Once more, softer, as if just the other side of the wall.
         laugh(c, d.wall, 0.32, 3);
@@ -189,9 +189,9 @@ export const humming: SituationDef = {
       return;
     }
     if (st.stage === 'waiting') {
-      const f = h.field;
+      const f = h.field.v;
       if (c.since < 90 || (f.hush < 0.45 && f.reminiscence < 0.35) || !h.musicReady(45)) return;
-      h.markMusic();
+      h.scheduler.mark('music', h.now);
       const melody = d.tune.map((s) => 62 + s);
       c.emit(0, { type: 'music', mood: 'tender', notes: melody.length, truncate: d.cutAt !== undefined, melody, stopAt: d.cutAt }, { major: true, ttl: 20 });
       c.go('played');
@@ -225,7 +225,7 @@ export const listening: SituationDef = {
     const { h, st } = c;
     if (st.stage === 'murmuring') {
       if (h.distToSurface('west') < 0.9 && h.visitor.stillFor > 1.5) {
-        h.cancel(c.rule);
+        h.scheduler.cancelWhere((e) => e.rule === c.rule);
         c.emit(0, { type: 'stopVoice', tag: 'listening', fade: 0.06 });
         c.emit(0.1, { type: 'silence', depth: 0.8, seconds: 9 }, { priority: 5 });
         st.data.caught = true;
@@ -300,18 +300,18 @@ export const erosion: SituationDef = {
   maxLife: 600,
   gentle: true,
   ready: (h) => {
-    const c = h.lastContribution();
+    const c = h.lastContrib;
     return !!c && h.now - c.at > 75;
   },
   begin(c) {
-    const t = c.h.lastContribution()!;
+    const t = c.h.lastContrib!;
     Object.assign(c.st.data, { ...t });
     c.go('waiting');
   },
   step(c) {
     const { h, st } = c;
     const d = st.data as { key: string; keep: string; surface: Surface };
-    const still = h.lastContribution();
+    const still = h.lastContrib;
     if (!still) return c.end(); // forgotten
     if (still.key !== d.key) return c.end('abort'); // something newer was written: begin again with that
     if (h.facing === d.surface || h.distToSurface(d.surface) < 3) return;

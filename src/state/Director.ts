@@ -20,7 +20,7 @@ import type { Interpretation } from '../interpret/schema';
 import { ARCS, type Arc, type EncounterBeat, type Gesture } from '../content/encounters';
 import { belonging, CHARACTER_WALLS } from '../content/walls';
 import { rankPerformances, performancesFor } from './performance';
-import { SituationRunner, type PhraseGeometry, type SituationHost, type ContributionTrace } from './situations/Situation';
+import { SituationRunner, type PhraseGeometry, type ContributionTrace } from './situations/Situation';
 import { SITUATIONS, SITUATION_BY_ID, keptWord } from './situations/library';
 import { ROOM } from '../world/layout';
 import { hashString } from '../core/rng';
@@ -89,6 +89,7 @@ export interface DirectorOptions {
 
 /** Typed lines are written by hand in pencil. */
 const handOf = (p: Phrase): Hand => (p.hand === 'typed' ? 'pencil' : p.hand);
+type ScheduleOpts = { major?: boolean; key?: string; ttl?: number; priority?: number };
 const SURFACES: Surface[] = ['north', 'east', 'south', 'west'];
 const FRAGMENT: Record<string, VoiceFragment> = Object.fromEntries(VOICE_FRAGMENTS.map((f) => [f.id, f]));
 /** Lines with several directed readings, kept for their own meetings and a second hearing. */
@@ -154,10 +155,9 @@ export class Director {
     return this._facing;
   }
   readonly situations: SituationRunner;
-  private readonly host: SituationHost;
   private readonly owned: Set<string>;
-  private lastContrib: ContributionTrace | null = null;
-  private geometry: (id: string) => PhraseGeometry | undefined;
+  lastContrib: ContributionTrace | null = null;
+  readonly geometry: (id: string) => PhraseGeometry | undefined;
   private inView: (phraseId: string) => boolean;
   private annotationsUsed = new Set<string>();
   private recontextsUsed = new Set<string>();
@@ -318,7 +318,6 @@ export class Director {
     this.inView = opts.inView ?? ((id) => PHRASE_BY_ID.get(id.replace(/^heart:/, ''))?.surface === this.facing);
     this.situations = new SituationRunner(Director.repertoire(this.visits, opts.situations, opts.seed));
     this.owned = this.situations.owned();
-    this.host = this.makeHost();
     this.env = this.computeEnv();
     // Returning visitors find a room that remembers being visited.
     // (When the last visit stayed close, the chair, turned away, is the only sign: nothing asks.)
@@ -339,58 +338,24 @@ export class Director {
     return [...main.slice(0, 3), SITUATION_BY_ID.get('erosion')!];
   }
 
-  private makeHost(): SituationHost {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const d = this;
-    return {
-      get now() {
-        return d.now;
-      },
-      get visitor() {
-        return d.visitor;
-      },
-      get memory() {
-        return d.memory;
-      },
-      get field() {
-        return d.field.v;
-      },
-      get phase() {
-        return d.phase;
-      },
-      get facing() {
-        return d.facing;
-      },
-      get visible() {
-        return d.visible;
-      },
-      get rng() {
-        return d.rng;
-      },
-      geometry: (id) => d.geometry(id),
-      distToSurface: (s) => {
-        const sc = d.env?.roomScale ?? 1;
-        const { x, z } = d.visitor;
-        if (s === 'north') return z + ROOM.halfD * sc;
-        if (s === 'south') return ROOM.halfD * sc - z;
-        if (s === 'east') return ROOM.halfW * sc - x;
-        if (s === 'west') return x + ROOM.halfW * sc;
-        return 0;
-      },
-      emit: (rule, delay, cue, opts) => d.queue(delay, cue, rule, opts),
-      cancel: (rule) => d.scheduler.cancelWhere((e) => e.rule === rule),
-      reveal: (rule, id, delay, mode, seconds) => d.reveal(id, delay, rule, mode, seconds),
-      speak: (rule, p, position, delay, style, gain) => d.speakPhrase(rule, p, position, delay, style, gain),
-      musicReady: (sec) => !d.musicWithdrawn && d.scheduler.ready('music', d.now, sec),
-      get musicWithdrawn() {
-        return d.musicWithdrawn;
-      },
-      markMusic: () => d.scheduler.mark('music', d.now),
-      lastContribution: () => d.lastContrib,
-      // A situation is a strong thing: it doesn't begin over a meeting, inside a held silence,
-      // or while the room is still recovering from something else.
-      attending: () => d.attending() || d.aftermath() || d.pacing.holding(d.now) || !d.pacing.intenseFree(d.now) || !d.scheduler.majorFree(d.now),
-    };
+  /** Distance from the visitor to a wall (metres). */
+  distToSurface(s: Surface): number {
+    const sc = this.env.roomScale;
+    const { x, z } = this.visitor;
+    return { north: z + ROOM.halfD * sc, south: ROOM.halfD * sc - z, east: ROOM.halfW * sc - x, west: x + ROOM.halfW * sc, floor: 0, ceiling: 0 }[s];
+  }
+
+  /** The room's music may play (`sec` since the last). */
+  musicReady(sec: number): boolean {
+    return !this.musicWithdrawn && this.scheduler.ready('music', this.now, sec);
+  }
+
+  /**
+   * A situation is a strong thing: it doesn't begin over a meeting, inside a held silence,
+   * or while the room is still recovering from something else.
+   */
+  situationBusy(): boolean {
+    return this.attending() || this.aftermath() || this.pacing.holding(this.now) || !this.pacing.intenseFree(this.now) || !this.scheduler.majorFree(this.now);
   }
 
   get phase(): Phase {
@@ -430,12 +395,12 @@ export class Director {
     };
   }
 
-  private queue(delay: number, cue: Cue, rule: string, opts: { major?: boolean; key?: string; ttl?: number; priority?: number } = {}) {
+  queue(delay: number, cue: Cue, rule: string, opts: ScheduleOpts = {}) {
     // The room's own events never come together (a burst reads as a machine): spaced by the scheduler.
     this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, room: ROOM_OWN.test(rule), group: rule, marks: rule.startsWith('phase-') });
   }
 
-  private reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
+  reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
     const p = PHRASE_BY_ID.get(id);
     if (!p || p.tier === 'annotation') return;
     this.queue(delay, { type: 'reveal', phraseId: id, mode, seconds }, rule, { key: `reveal:${id}` });
@@ -580,7 +545,7 @@ export class Director {
       this.ruleAccumulate();
       this.ruleDrawings();
       this.ruleFinish();
-      this.situations.tick(this.host);
+      this.situations.tick(this);
       // A memory and its aftermath are the memory's: stillness or closeness that grew while the
       // visitor was carried, or in the quiet after it, is not theirs to be answered for, and both
       // are counted again from when the aftermath ends (decision 117). What the visitor does is
@@ -628,8 +593,7 @@ export class Director {
     for (const { cue, rule } of this.scheduler.expired) this.lost(cue, rule);
     for (const item of due) {
       const { cue, rule } = item;
-      this.dueOpts = this.scheduler.optsOf(item);
-      if (!this.accept(cue, rule)) {
+      if (!this.accept(cue, rule, this.scheduler.optsOf(item))) {
         this.lost(cue, rule);
         continue;
       }
@@ -683,61 +647,55 @@ export class Director {
     }
   }
 
-  /** How the cue now being accepted was scheduled (put back the same when it must wait). */
-  private dueOpts: { major?: boolean; ttl?: number; key?: string; priority?: number } = {};
-
-  /** Keep the Director's model of what is visible in sync with the cues it lets through. */
-  private accept(cue: Cue, rule: string): boolean {
-    // After the room's last music, none of its own again, nor anyone humming.
-    if (this._musicWithdrawn && (cue.type === 'music' || (cue.type === 'voice' && cue.kind === 'hum'))) return false;
-    // A situation that took the chair's voice or the space beyond the walls after this was
-    // queued keeps it: claims hold at the moment of sounding, not only when queued.
-    if (cue.type === 'voice' && !rule.startsWith('sit:')) {
-      if (cue.position.kind === 'chair' && this.situations.claimed('chair-voice')) return false;
-      if (cue.position.kind === 'beyond' && this.situations.claimed('beyond')) return false;
-    }
-    if (cue.type === 'music' && !rule.startsWith('sit:') && this.situations.claimed('music')) return false;
-    // Nothing sounds over a memory: a situation's laugh or murmur waits too (it is emitted
-    // directly, not through the voice rules that already wait).
+  /**
+   * Whether a due cue sounds or shows now, keeping the Director's model of what is visible in sync
+   * with what it lets through. Some wait instead (put back as they were scheduled, `opts`).
+   */
+  private accept(cue: Cue, rule: string, opts: ScheduleOpts = {}): boolean {
+    const wait = (delay: number, o: ScheduleOpts = opts) => (this.queue(delay, cue, rule, o), false);
+    const t = cue.type;
+    const sounding = t === 'voice' || t === 'sound' || t === 'music';
+    const sit = rule.startsWith('sit:');
+    // (A situation's own sounds; those answering the visitor aside.)
+    const sitOwn = sit && !/^sit:(residue|listening)/.test(rule);
     // (A meeting's or a contribution's gesture was counted when it was decided: it waits, not lost.)
-    if (this.scenes.active && (cue.type === 'sound' || cue.type === 'music') && /^(encounter:|contribution)/.test(rule)) {
-      this.queue(4, cue, rule, { ...this.dueOpts, major: true });
-      return false;
-    }
-    if (this.scenes.active && ((cue.type === 'voice' && (!cue.finish || this.vignettePlaying)) || cue.type === 'sound' || cue.type === 'music')) return false;
-    if (cue.type === 'reveal' && this.withheld().includes(cue.phraseId)) return false;
+    const meeting = /^(encounter:|contribution)/.test(rule);
+    const playing = !!this.scenes.active;
+    // After the room's last music, none of its own again, nor anyone humming.
+    if (this._musicWithdrawn && (t === 'music' || (t === 'voice' && cue.kind === 'hum'))) return false;
+    // A situation that took the chair's voice, the space beyond the walls or the music after this
+    // was queued keeps it: claims hold at the moment of sounding, not only when queued.
+    if (!sit && t === 'voice' && ((cue.position.kind === 'chair' && this.situations.claimed('chair-voice')) || (cue.position.kind === 'beyond' && this.situations.claimed('beyond')))) return false;
+    if (!sit && t === 'music' && this.situations.claimed('music')) return false;
+    // Nothing sounds over a memory (a situation's laugh or murmur too: it is emitted directly).
+    if (playing && (t === 'sound' || t === 'music')) return meeting && wait(4, { ...opts, major: true });
+    if (playing && t === 'voice' && (!cue.finish || this.vignettePlaying)) return false;
+    if (t === 'reveal' && this.withheld().includes(cue.phraseId)) return false;
     // Once the heart's answer is written, the north wall is left as the heart left it: nothing new
     // is written, revealed or re-inked there for the rest of the visit (the visitor's own words
     // aside). One peak, and its last word (creative director, 2026-11-06).
     if (this.northKept() && this.onNorth(cue) && rule !== 'contribution') return false;
     // (A voice queued to write its line there before the wall was held is heard, and writes nothing.)
-    if (cue.type === 'voice' && cue.write && cue.phraseId && this.northKept() && PHRASE_BY_ID.get(cue.phraseId)?.surface === 'north') {
+    if (t === 'voice' && cue.write && cue.phraseId && this.northKept() && PHRASE_BY_ID.get(cue.phraseId)?.surface === 'north') {
       this.unwrite(cue.phraseId);
       delete cue.write;
     }
     // (Nor is a line kept back written again in its own place: decision 137, QA 2026-10-20.)
-    if (cue.type === 'redraw' && this.keptBack.has(cue.phraseId)) return false;
-    // A situation's own sounds wait out a memory's aftermath (those answering the visitor don't).
-    if (this.aftermath() && rule.startsWith('sit:') && !/^sit:(residue|listening)/.test(rule) && (cue.type === 'voice' || cue.type === 'sound' || cue.type === 'music')) {
-      this.queue(this.aftermathUntil - this.now + 1, cue, rule, this.dueOpts);
-      return false;
-    }
+    if (t === 'redraw' && this.keptBack.has(cue.phraseId)) return false;
+    // A situation's own sounds wait out a memory's aftermath.
+    if (this.aftermath() && sitOwn && sounding) return wait(this.aftermathUntil - this.now + 1);
     // Nothing of the room's own comes in a memory's aftermath, or while the room is holding (a
     // held silence; the visitor staying with the kitchen-light line), even if it was decided
-    // before: it waits until after (and the scheduler spaces what was waiting).
-    if (ROOM_OWN.test(rule) && !rule.startsWith('sit:') && (this.aftermath() || this.pacing.holding(this.now))) {
-      // (After an aftermath, the first a few seconds after it.)
+    // before: it waits until after (the first a few seconds after an aftermath; the scheduler
+    // spaces what was waiting).
+    if (ROOM_OWN.test(rule) && !sit && (this.aftermath() || this.pacing.holding(this.now))) {
       const after = this.aftermath() ? this.aftermathUntil + this.gapRng.range(3, 6) : this.pacing.heldUntil + 1;
-      this.queue(Math.max(after, this.now + 1) - this.now, cue, rule, this.dueOpts);
-      return false;
+      return wait(Math.max(after, this.now + 1) - this.now);
     }
     // Nor do they break into a held silence (a laugh on a timer, landing in the middle of it): after it, and its exhale.
-    if (this.pacing.holding(this.now) && rule.startsWith('sit:') && !/^sit:(residue|listening)/.test(rule) && (cue.type === 'voice' || cue.type === 'sound' || cue.type === 'music')) {
-      this.queue(this.pacing.heldUntil - this.now + 6, cue, rule, this.dueOpts);
-      return false;
-    }
+    if (this.pacing.holding(this.now) && sitOwn && sounding) return wait(this.pacing.heldUntil - this.now + 6);
     // The visit's turn, due while a vignette plays or just after one: it waits until it is clear.
-    if (rule === 'phase-transform' && cue.type === 'silence' && !this.departing) {
+    if (rule === 'phase-transform' && t === 'silence' && !this.departing) {
       const { delay: d0, dark } = this.turnClear(this.vignettePlaying ? 30 : 0);
       const delay = Math.max(d0, this.aftermath() ? this.aftermathUntil - this.now + 1 : 0);
       if (delay > 0) {
@@ -746,35 +704,23 @@ export class Director {
         return false;
       }
     }
-    // While a living memory plays, the room waits with it: no silence (a dim would darken the
-    // painting), no new line revealed or written.
-    if (this.scenes.active && /^(encounter:|contribution)/.test(rule) && (cue.type === 'silence' || cue.type === 'reveal' || cue.type === 'write')) {
-      this.queue(4, cue, rule, { ...this.dueOpts, major: cue.type === 'silence' });
-      return false;
-    }
-    if (this.scenes.active && (cue.type === 'silence' || cue.type === 'reveal' || (cue.type === 'write' && rule !== 'memory-offer'))) return false;
-    if (this.scenes.active) {
-      // Nor anything else that would move or appear. What the room had decided on (a drawing, words
+    if (playing) {
+      // While a living memory plays, the room waits with it: no silence (a dim would darken the
+      // painting), no new line revealed or written. What the room had decided on (a drawing, words
       // in the air, the kitchen's light, a line rubbed out or let go) waits until the memory has
-      // gone (it is already counted as done, so dropping it would lose it); a passing flash, glow,
-      // nudge of the chair or link between lines simply doesn't happen.
-      if (cue.type === 'draw' || cue.type === 'air' || cue.type === 'memory' || cue.type === 'erode' || cue.type === 'hide') {
-        this.queue(4, cue, rule, { major: cue.type === 'air' || cue.type === 'memory' });
-        return false;
-      }
-      if (cue.type === 'glow'
- || cue.type === 'chairNudge' || cue.type === 'chairTurn' || cue.type === 'link' || (cue.type === 'redraw' && rule !== 'memory-offer')) return false;
+      // gone (it is already counted as done, so dropping it would lose it); a passing glow, nudge
+      // of the chair or link between lines simply doesn't happen.
+      if (t === 'silence' || t === 'reveal' || t === 'write') return meeting ? wait(4, { ...opts, major: t === 'silence' }) : t === 'write' && rule === 'memory-offer';
+      if (t === 'draw' || t === 'air' || t === 'memory' || t === 'erode' || t === 'hide') return wait(4, { major: t === 'air' || t === 'memory' });
+      if (t === 'glow' || t === 'chairNudge' || t === 'chairTurn' || t === 'link' || (t === 'redraw' && rule !== 'memory-offer')) return false;
     }
-    if (cue.type === 'reveal') {
-      const cur = this.visible.get(cue.phraseId);
-      if (cur && cur.mode === 'shown') return false;
-      if (cue.mode === 'still' && this.visitor.stillFor < 2) return false;
+    if (t === 'reveal') {
+      if (this.visible.get(cue.phraseId)?.mode === 'shown' || (cue.mode === 'still' && this.visitor.stillFor < 2)) return false;
       this.visible.set(cue.phraseId, { mode: cue.mode === 'still' ? 'still' : 'shown', since: this.now, base: this.accumulating.has(cue.phraseId) });
       this.memory.surfaced.set(cue.phraseId, this.now);
       this.cull();
-    } else if (cue.type === 'hide') {
-      const cur = this.visible.get(cue.phraseId);
-      if (!cur || cur.base) return false;
+    } else if (t === 'hide') {
+      if (!this.visible.get(cue.phraseId) || this.visible.get(cue.phraseId)!.base) return false;
       this.visible.delete(cue.phraseId);
     }
     return true;
