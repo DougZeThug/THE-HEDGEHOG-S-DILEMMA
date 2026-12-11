@@ -1,4 +1,4 @@
-import type { Dimension, DimVector, Hand } from './types';
+import type { DimVector, Hand } from './types';
 
 /**
  * Authored re-contextualisations. Late in a visit, a phrase the visitor has already read
@@ -183,9 +183,4 @@ export const THRESHOLD_LINES = [
   'You came back.',
   'It is the same room.',
   'Someone has been here.',
-];
-
-export const DIMENSION_LIST: Dimension[] = [
-  'isolation', 'connection', 'fear', 'happiness', 'grief', 'shame', 'nostalgia', 'affection',
-  'anger', 'uncertainty', 'forgiveness', 'desire', 'relief', 'self', 'misunderstanding', 'contradiction',
 ];

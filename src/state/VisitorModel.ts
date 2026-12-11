@@ -74,8 +74,8 @@ export class VisitorModel {
   x = 0;
   z = 2.4;
   distance = 2.4;
-  /** Smoothed distance (slow), for the field. */
-  distanceSlow = 2.4;
+  /** How far the view turned on the last tick (radians). */
+  yawStep = 0;
   speed = 0;
   /** Seconds without translation. */
   stillFor = 0;
@@ -107,7 +107,6 @@ export class VisitorModel {
 
   gazeId: string | null = null;
   gazeFor = 0;
-  gazeChair = false;
   gazeChairFor = 0;
   /** Seconds the chair has been out of the view (more than ~50° from where they face). */
   chairOutOfViewFor = 0;
@@ -141,7 +140,7 @@ export class VisitorModel {
       this.z = inp.z;
       this.lastYaw = inp.yaw;
       this.lastPitch = inp.pitch;
-      this.distance = this.distanceSlow = Math.hypot(inp.x, inp.z);
+      this.distance = Math.hypot(inp.x, inp.z);
       this.initialised = true;
     }
     const dx = inp.x - this.x;
@@ -156,7 +155,8 @@ export class VisitorModel {
     let dyaw = inp.yaw - this.lastYaw;
     while (dyaw > Math.PI) dyaw -= Math.PI * 2;
     while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    const look = inp.carried ? 0 : Math.abs(dyaw) + Math.abs(inp.pitch - this.lastPitch);
+    this.yawStep = Math.abs(dyaw);
+    const look = inp.carried ? 0 : this.yawStep + Math.abs(inp.pitch - this.lastPitch);
     this.lastYaw = inp.yaw;
     this.lastPitch = inp.pitch;
     this.lookActivity = approach(this.lookActivity, dt > 0 ? look / dt : 0, dt, 0.6);
@@ -181,7 +181,6 @@ export class VisitorModel {
 
     // Distance to chair and approach/withdraw cycles (hysteresis).
     this.distance = Math.hypot(inp.x, inp.z);
-    this.distanceSlow = approach(this.distanceSlow, this.distance, dt, 4);
     this.trail.push({ t: this.t, jump: step > 0.4 || !!inp.carried, x: inp.x, z: inp.z });
     while (this.trail.length && this.t - this.trail[0].t > 1) this.trail.shift();
 
@@ -293,8 +292,8 @@ export class VisitorModel {
       const inView = n < 0.6 || (fx * -inp.x + fz * -inp.z) / n > Math.cos((50 * Math.PI) / 180);
       this.chairOutOfViewFor = inView ? 0 : this.chairOutOfViewFor + dt;
     }
-    this.gazeChair = inp.gazeChair;
   }
+
 
   /**
    * Moving toward the chair (`sign` 1) or straight away from it (−1): the last half-second's travel

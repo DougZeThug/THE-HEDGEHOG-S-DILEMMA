@@ -202,7 +202,8 @@ export interface Percept {
   /** Voices and sounds, and where they come from. */
   sounds: { at: string; surface: Surface | null }[];
   /** The room's light changing at once (a flash, a dim). */
-  light: ('warm' | 'cold' | 'dim' | 'recoil')[];
+  light: ('dim' | 'recoil')[];
+
   /** A memory has begun (they watch it). */
   memoryUntil: number | null;
 }
@@ -368,7 +369,7 @@ export class Policy {
       this.intent = { k: 'chair', stage: 'back', until: t + r.range(3, 7), manner: this.intent.manner };
       this.walk([(this.x / n) * 2.3, (this.z / n) * 2.3]);
       if (r.chance(g.learns)) this.nextManner = r.chance(0.5) ? 'pausing' : 'slow';
-    } else if (p.light.includes('warm') && this.intent?.k === 'chair') this.intent.until += g.chairStay * 0.3;
+    }
 
     // Curiosity: what the room does redirects them, sometimes.
     const busy = this.intent && (this.intent.k === 'watch' || this.intent.k === 'leave' || (this.intent.k === 'chair' && this.intent.stage === 'stay' && this.kneeling));
@@ -588,7 +589,6 @@ export interface Dev {
   /** Writing found later: its wall faced for 1.5 s within 60 s. */
   found?: boolean;
   cue: Cue['type'];
-  flashKind?: 'warm' | 'cold';
   dim?: boolean;
 }
 
@@ -763,7 +763,6 @@ export function liveVisit(g: Genome, seed: number, o: VisitOptions = {}): VisitS
     for (const x of devs.filter((x) => x.t > t - dt - 1e-6)) {
       if (x.kind === 'text' && x.seen) percept.writing.push({ id: x.phrase ?? null, surface: x.surface ?? null });
       if ((x.kind === 'voice' || x.kind === 'sound') && x.at) percept.sounds.push({ at: x.at, surface: x.surface ?? null });
-      if (x.cue === 'flash' && x.flashKind) percept.light.push(x.flashKind);
       if (x.cue === 'flinch') percept.light.push('recoil');
       if (x.dim) percept.light.push('dim');
     }
@@ -875,7 +874,6 @@ export function liveVisit(g: Genome, seed: number, o: VisitOptions = {}): VisitS
       else if (k.kind === 'text') seen = !surface || surface === fc || surface === 'floor' && pol.distance < 2.6;
       else if (dim) seen = true;
       else if (cue.type === 'flinch') seen = cue.amount >= 0.5;
-      else if (cue.type === 'flash') seen = cue.amount >= 0.6;
       else if (cue.type === 'silence') seen = g.device === 'desktop' && cue.depth >= 0.6;
       else if (cue.type === 'memory') seen = (writtenOn.get(cue.phraseId) ?? PHRASE_BY_ID.get(cue.phraseId)?.surface) === fc;
       else if (cue.type === 'memory-scene') seen = true;
@@ -883,7 +881,8 @@ export function liveVisit(g: Genome, seed: number, o: VisitOptions = {}): VisitS
       else seen = false;
       devs.push({
         t: +(t + dt).toFixed(2), rule: c.rule, kind: k.kind, label: k.label, room: ROOM_OWN.test(c.rule), phrase, beside: cue.type === 'write' ? cue.beside : undefined,
-        surface: posSurface ?? surface, at: at ?? (cue.type === 'air' ? 'chair' : undefined), seen, cue: cue.type, flashKind: cue.type === 'flash' ? cue.kind : undefined, dim,
+        surface: posSurface ?? surface, at: at ?? (cue.type === 'air' ? 'chair' : undefined), seen, cue: cue.type, dim,
+
       });
       if (cue.type === 'memory-scene') {
         memoryEnds = { id: cue.id, at: t + dt + memorySpan(cue.id, cue.maxHold) };

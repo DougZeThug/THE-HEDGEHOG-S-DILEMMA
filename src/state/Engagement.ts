@@ -51,7 +51,6 @@ export class Engagement {
   private kneelNoted = false;
   private kneelEpisode = 0;
   private yawWindow: { t: number; d: number }[] = [];
-  private lastYaw: number | null = null;
   private lastSweep = -Infinity;
   private zone: Zone | null = null;
   private zoneCandidate: Zone | null = null;
@@ -83,7 +82,7 @@ export class Engagement {
     if (this.log.length > 300) this.log.shift();
   }
 
-  update(dt: number, v: VisitorModel, yaw: number) {
+  update(dt: number, v: VisitorModel) {
     this.fresh = [];
     const t = v.t;
     this.depth += PASSIVE * dt;
@@ -119,13 +118,8 @@ export class Engagement {
     }
 
     // Looking around: more than ~130° of turning within 6 s.
-    if (this.lastYaw !== null) {
-      let d = yaw - this.lastYaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.yawWindow.push({ t, d: Math.abs(d) });
-    }
-    this.lastYaw = yaw;
+    this.yawWindow.push({ t, d: v.yawStep });
+
     while (this.yawWindow.length && t - this.yawWindow[0].t > 6) this.yawWindow.shift();
     const turned = this.yawWindow.reduce((s, x) => s + x.d, 0);
     if (turned > 2.3 && t - this.lastSweep > 12) {

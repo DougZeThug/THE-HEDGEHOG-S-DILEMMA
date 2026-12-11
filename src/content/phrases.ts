@@ -384,9 +384,3 @@ export const PHRASES: Phrase[] = [
 ];
 
 export const PHRASE_BY_ID: ReadonlyMap<string, Phrase> = new Map(PHRASES.map((ph) => [ph.id, ph]));
-
-export function phrase(id: string): Phrase {
-  const ph = PHRASE_BY_ID.get(id);
-  if (!ph) throw new Error(`unknown phrase ${id}`);
-  return ph;
-}

@@ -1828,9 +1828,7 @@ export class App {
       case 'chairNudge':
         this.chair.nudge(cue.dx, cue.dz, cue.dyaw);
         break;
-      case 'flash':
-        this.lighting.triggerFlash(cue.kind, cue.amount * (this.prefs.intensity === 'gentle' ? 0.5 : 1), cue.seconds, this.time);
-        break;
+
       case 'leave':
         // They stood at the door and the room let them go.
         this.depart('door');

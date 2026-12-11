@@ -94,7 +94,7 @@ export function classify(cue: Cue, where?: (phraseId: string) => Surface | undef
     case 'draw':
       return { kind: 'text', label: `draw ${cue.id}`, recorded: false, surface: DRAWING_BY_ID.get(cue.id)?.surface };
     case 'glow':
-    case 'flash':
+
     case 'flinch':
       return { kind: 'light', label: cue.type, recorded: false };
     case 'memory':

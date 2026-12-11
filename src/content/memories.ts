@@ -160,6 +160,7 @@ export const VIGNETTE_MEMORIES: SceneMemory[] = VIGNETTES.map((v) => ({
 
 /** Every memory the Director may open: the painted ones, then the vignettes. */
 export const ALL_MEMORIES: SceneMemory[] = [...SCENE_MEMORIES, ...VIGNETTE_MEMORIES];
+export const MEMORY_BY_ID = new Map(ALL_MEMORIES.map((m) => [m.id, m]));
 /** By the line that opens it (the chair's vignette has none). */
 export const MEMORY_BY_PHRASE = new Map(ALL_MEMORIES.flatMap((m) => linesOf(m).map((p) => [p, m] as const)));
 

@@ -11,20 +11,19 @@ import type { Motif } from '../state/Memory';
  */
 
 export type Gesture =
-  | { voice: VoiceStyle; from: 'behind' | 'chair' | 'surface' | 'beyond' | 'nowhere'; gain?: number }
+  | { kind: 'voice'; style: VoiceStyle; from: 'behind' | 'chair' | 'surface' | 'beyond' | 'nowhere'; gain?: number }
   /** Write the text of another phrase beside this one (usually an annotation-tier line). */
-  | { annotate: string; hand?: Hand; strike?: boolean }
-  | { reveal: string; link?: boolean }
-  | { sound: 'door' | 'chair-creak' | 'cup'; gain?: number }
-  | { silence: number; seconds: number }
-  | { breath: 'behind' | 'chair' };
+  | { kind: 'annotate'; id: string; hand?: Hand; strike?: boolean }
+  | { kind: 'reveal'; id: string; link?: boolean }
+  | { kind: 'sound'; sound: 'door' | 'chair-creak' | 'cup'; gain?: number }
+  | { kind: 'silence'; depth: number; seconds: number };
 
 export interface EncounterBeat {
   /** [] means: deliberately nothing. */
   gestures: Gesture[];
   /** Seconds after the meeting begins. */
   delay?: number;
-  when?: { phase?: Phase[]; motif?: Motif; near?: boolean };
+  when?: { phase?: Phase[]; motif?: Motif };
 }
 
 /** Per encounter (index 0 = first meeting), a list of variants; the first whose `when` holds is used. */
@@ -37,74 +36,74 @@ export const ARCS: Record<string, Arc> = {
   // then nothing new — only a door, somewhere else, closing.
   stay: [
     alone,
-    [{ gestures: [{ voice: 'tender', from: 'behind', gain: 0.55 }, { annotate: 'didnt-know-how', hand: 'pencil' }], delay: 2 }],
-    [{ gestures: [{ sound: 'door', gain: 0.5 }], delay: 3 }],
+    [{ gestures: [{ kind: 'voice', style: 'tender', from: 'behind', gain: 0.55 }, { kind: 'annotate', id: 'didnt-know-how', hand: 'pencil' }], delay: 2 }],
+    [{ gestures: [{ kind: 'sound', sound: 'door', gain: 0.5 }], delay: 3 }],
   ],
   closer: [
     alone,
-    [{ gestures: [{ silence: 0.5, seconds: 6 }], delay: 2 }],
-    [{ gestures: [{ annotate: 'come-back-dont', hand: 'faint' }], when: { motif: 'hesitation' } }, { gestures: [] }],
+    [{ gestures: [{ kind: 'silence', depth: 0.5, seconds: 6 }], delay: 2 }],
+    [{ gestures: [{ kind: 'annotate', id: 'come-back-dont', hand: 'faint' }], when: { motif: 'hesitation' } }, { gestures: [] }],
   ],
   'alone-ok': [
     alone,
     alone,
-    [{ gestures: [{ voice: 'tender', from: 'nowhere', gain: 0.45 }], when: { phase: ['transform'] } }, { gestures: [{ sound: 'cup', gain: 0.45 }], delay: 2 }],
-    [{ gestures: [{ annotate: 'raining-anyway', hand: 'faint' }] }],
+    [{ gestures: [{ kind: 'voice', style: 'tender', from: 'nowhere', gain: 0.45 }], when: { phase: ['transform'] } }, { gestures: [{ kind: 'sound', sound: 'cup', gain: 0.45 }], delay: 2 }],
+    [{ gestures: [{ kind: 'annotate', id: 'raining-anyway', hand: 'faint' }] }],
   ],
   laugh: [
     alone,
-    [{ gestures: [{ silence: 0.5, seconds: 6 }], delay: 0.5 }],
-    [{ gestures: [{ annotate: 'two-cups', hand: 'cyan' }], delay: 2 }],
+    [{ gestures: [{ kind: 'silence', depth: 0.5, seconds: 6 }], delay: 0.5 }],
+    [{ gestures: [{ kind: 'annotate', id: 'two-cups', hand: 'cyan' }], delay: 2 }],
   ],
   'happy-then': [
     alone,
-    [{ gestures: [{ voice: 'tender', from: 'surface', gain: 0.45 }], delay: 2 }],
+    [{ gestures: [{ kind: 'voice', style: 'tender', from: 'surface', gain: 0.45 }], delay: 2 }],
     // (No third beat: "Nobody tells you how ordinary it feels." beside this line glossed the charger,
     // which now opens from it. The two still meet late, on the west wall: rc-happy-ordinary.)
   ],
   'why-understand': [
     alone,
-    [{ gestures: [{ annotate: 'didnt-explain', hand: 'pencil' }], delay: 2 }],
-    [{ gestures: [{ voice: 'flat', from: 'surface', gain: 0.5 }], delay: 1 }],
+    [{ gestures: [{ kind: 'annotate', id: 'didnt-explain', hand: 'pencil' }], delay: 2 }],
+    [{ gestures: [{ kind: 'voice', style: 'flat', from: 'surface', gain: 0.5 }], delay: 1 }],
   ],
   'need-no-one': [
     alone,
     alone,
-    [{ gestures: [{ annotate: 'this-bit', hand: 'faint' }], delay: 2 }],
+    [{ gestures: [{ kind: 'annotate', id: 'this-bit', hand: 'faint' }], delay: 2 }],
   ],
   'good-day': [
     alone,
-    [{ gestures: [{ sound: 'cup', gain: 0.4 }], delay: 3 }],
+    [{ gestures: [{ kind: 'sound', sound: 'cup', gain: 0.4 }], delay: 3 }],
   ],
   'not-going': [
     alone,
-    [{ gestures: [{ voice: 'tender', from: 'chair', gain: 0.5 }], delay: 2 }],
-    [{ gestures: [{ silence: 0.6, seconds: 8 }], delay: 1 }],
+    [{ gestures: [{ kind: 'voice', style: 'tender', from: 'chair', gain: 0.5 }], delay: 2 }],
+    [{ gestures: [{ kind: 'silence', depth: 0.6, seconds: 8 }], delay: 1 }],
   ],
   'afraid-leave': [
     alone,
-    [{ gestures: [{ annotate: 'maybe-wanted', hand: 'pencil' }], delay: 2 }],
-    [{ gestures: [{ sound: 'door', gain: 0.4 }], delay: 4 }],
+    [{ gestures: [{ kind: 'annotate', id: 'maybe-wanted', hand: 'pencil' }], delay: 2 }],
+    [{ gestures: [{ kind: 'sound', sound: 'door', gain: 0.4 }], delay: 4 }],
   ],
   'remember-me': [
     alone,
-    [{ gestures: [{ voice: 'child', from: 'beyond', gain: 0.4 }], delay: 3 }],
+    [{ gestures: [{ kind: 'voice', style: 'child', from: 'beyond', gain: 0.4 }], delay: 3 }],
   ],
   'im-fine': [
     alone,
     alone,
-    [{ gestures: [{ sound: 'cup', gain: 0.35 }], delay: 2 }],
+    [{ gestures: [{ kind: 'sound', sound: 'cup', gain: 0.35 }], delay: 2 }],
   ],
   'look-at-me': [
     alone,
-    [{ gestures: [{ voice: 'whisper', from: 'surface', gain: 0.4 }], delay: 1 }],
+    [{ gestures: [{ kind: 'voice', style: 'whisper', from: 'surface', gain: 0.4 }], delay: 1 }],
   ],
   'used-to-fit': [
     alone,
-    [{ gestures: [{ sound: 'chair-creak', gain: 0.45 }], delay: 2 }],
+    [{ gestures: [{ kind: 'sound', sound: 'chair-creak', gain: 0.45 }], delay: 2 }],
   ],
   'still-here': [
     alone,
-    [{ gestures: [{ voice: 'tender', from: 'nowhere', gain: 0.4 }], delay: 2 }],
+    [{ gestures: [{ kind: 'voice', style: 'tender', from: 'nowhere', gain: 0.4 }], delay: 2 }],
   ],
 };

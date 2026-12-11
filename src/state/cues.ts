@@ -107,7 +107,7 @@ export type Cue =
   | { type: 'chairNudge'; dx: number; dz: number; dyaw: number }
   /** Turn the chair a fraction of the way toward a point (chair-relative metres). */
   | { type: 'chairTurn'; x: number; z: number; amount: number }
-  | { type: 'flash'; kind: 'warm' | 'cold'; amount: number; seconds: number }
+
   /** A small household sound: a door closing somewhere, a cup set down, the chair creaking. */
   | { type: 'sound'; kind: 'door' | 'chair-creak' | 'cup'; position: VoicePosition; gain: number }
   /** Cut off a tagged sound, with a short fade. */
