@@ -18,7 +18,7 @@ import type { Lifecycle } from './memory/types';
 import type { LivingMemory } from './memory/runtime';
 import type { MemoryAudioHost } from './memory/MemoryAudio';
 import { VignettePlayer, type VignetteHost } from './memory/VignettePlayer';
-import { isSpot, type SpotPlace } from './memory/cueSheet';
+import { isSpot, type AnyPlace, type SpotPlace } from './memory/cueSheet';
 import { VIGNETTE_BY_ID, VIGNETTES, vignetteKeys, spokenLines, lineKey, type Effect, type GapKind } from './content/vignettes';
 import { allVersions, chooseVoices, versionKeys, voicesEnd, voicesId, voicesStart } from './content/memory-voices';
 import { WallText, wallClock, type TextItem } from './world/WallText';
@@ -45,6 +45,8 @@ import { clamp } from './core/math';
 import { hashString } from './core/rng';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** When the page is idle (Safari has no requestIdleCallback: soon, then). */
+const whenIdle = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
 /** How far the room goes down while the visitor is inside a living memory's painting (−26 dB). */
 const DEEP_HUSH = 0.95;
 
@@ -57,6 +59,66 @@ interface SpotFrame {
   right: THREE.Vector3;
   anchor: THREE.Vector3 | null;
 }
+
+/** What a tab hidden for long, or a sound stopped for long, holds of a playing memory or vignette. */
+interface Held {
+  /** When the tab was hidden (performance.now()), or null. */
+  hiddenSince: number | null;
+  /** A `?memory=` / `?vignette=` preview: never counted, nothing persisted. */
+  preview: boolean;
+}
+
+/** A living memory playing (at most one), and the writing it formed round. */
+interface Living extends Held {
+  memory: LivingMemory;
+  id: string;
+  key: string;
+  anchor: Anchor;
+  bled: boolean;
+  /** Held at a position of its sequence (`heldAt`). */
+  held: boolean;
+  /** The room's light has come to the visitor at its end (The Drive Home: `room.lean`). */
+  leaned: boolean;
+  /** Seconds looking away from it, and watching it; why it was let go. */
+  awayFor: number;
+  watched: number;
+  minHold: number;
+  seenAt?: number;
+  reached: number;
+  deep: boolean;
+  why: string | null;
+  /** Let go early (a film's `leave`): the film held on the frame it cut to, to the end. */
+  leftEarly: boolean;
+  /** Looking away from it now (last attention check); how many of its later descriptions are told. */
+  away: boolean;
+  told: number;
+  /** The room's writing its painting has washed out (given back when it goes). */
+  washed: Set<string>;
+  /** Since when its sound has been stopped while it was visible; let go for it. */
+  downSince: number | null;
+  gaveUp: boolean;
+  /** Its line where the painting was, if it has one: tried (once). */
+  coda: boolean;
+}
+
+/**
+ * The vignette playing (src/content/vignettes.ts): heard, not painted. `frame` is where the
+ * visitor was and faced when it began, so its voices stay where they were placed.
+ */
+interface Vignette extends Held {
+  player: VignettePlayer;
+  id: string;
+  key: string | null;
+  frame: SpotFrame;
+  /** Seconds moving away from where it began; let go before its end (not counted as heard to the end). */
+  leaving: number;
+  cutShort: boolean;
+  uncounted: boolean;
+  /** Since when settings were open over it, or its sound stopped (wall-clock seconds), or null. */
+  heldSince: number | null;
+}
+
+type Anchor = NonNullable<ReturnType<WallText['anchorOf']>>;
 
 export class App {
   renderer!: THREE.WebGLRenderer;
@@ -83,8 +145,8 @@ export class App {
   private raycaster = new THREE.Raycaster();
   /** Frames per second, smoothed (read by the browser playtests). */
   private fps = 60;
-  private hintShown = false;
-  private touchHintShown = false;
+  /** The hints already shown (each at most once a visit). */
+  private hinted = new Set<'controls' | 'walk' | 'touch'>();
   /** The visitor has touched writing or the chair at least once. */
   private touched = false;
   /** The visitor has dragged on the screen (so knows how to move). */
@@ -101,39 +163,12 @@ export class App {
   /** A living memory in the plaster (src/memory): neutral and on the wall from boot, so it is compiled with the room. */
   readonly memoryWindow = new MemoryWindow();
   /** The living memory playing now (at most one), and the writing it formed round. */
-  private living: { memory: LivingMemory; id: string; key: string; anchor: NonNullable<ReturnType<WallText['anchorOf']>>; bled: boolean; hiddenSince: number | null; held: boolean;
-    /** A `?memory=` preview: never counted, nothing persisted. */
-    preview?: boolean;
-    /** The room's light has come to the visitor at its end (The Drive Home: `room.lean`). */
-    leaned?: boolean;
-    /** Seconds looking away from it, and watching it; why it was let go. */
-    awayFor: number; watched: number; minHold: number; seenAt?: number; reached: number; deep: boolean; why: string | null;
-    /** Let go early (a film's `leave`): the film held on the frame it cut to, to the end. */
-    leftEarly?: boolean;
-    /** Looking away from it now (last attention check); how many of its later descriptions are told. */
-    away: boolean; told: number;
-    /** The room's writing its painting has washed out (given back when it goes). */
-    washed: Set<string>;
-    /** Since when its sound has been stopped while it was visible; let go for it. */
-    downSince: number | null; gaveUp: boolean;
-    /** Its line where the painting was, if it has one: tried (once). */
-    coda: boolean;
-  } | null = null;
+  private living: Living | null = null;
   /** Going into a living memory and back (src/world/living/Inside.ts). */
   private inside!: Inside;
   private memoryClock = new MemoryClock();
   private memoryGen = 0;
-  /**
-   * The vignette playing now (src/content/vignettes.ts): heard, not painted. `frame` is where the
-   * visitor was and faced when it began, so its voices stay where they were placed.
-   */
-  private vignette: {
-    player: VignettePlayer; id: string; key: string | null; frame: SpotFrame; hiddenSince: number | null; settingsFor: number; preview: boolean;
-    /** Seconds moving away from where it began; let go before its end (not counted as heard to the end). */
-    leaving: number; cutShort: boolean; uncounted: boolean;
-    /** When settings were opened over it (wall-clock seconds), or null. */
-    settingsSince: number | null;
-  } | null = null;
+  private vignette: Vignette | null = null;
   private vignetteClock = new MemoryClock(1);
   private vignetteGen = 0;
   /**
@@ -400,10 +435,22 @@ export class App {
     return (this.memoryRuntime ??= import('./memory/runtime'));
   }
 
-  private memoryAudioHost(): MemoryAudioHost | null {
+  /**
+   * The memory's audio, for a living memory and a vignette alike. `previewing`: may an unrecorded
+   * line still be said (previews only, and only while it plays); `scored`: its sounds are captioned
+   * beneath the words still on screen, never dropped.
+   */
+  private audioHost(previewing: () => boolean, scored: () => boolean): MemoryAudioHost | null {
     const a = this.audio, voices = this.voices;
     if (!a || !voices) return null;
     const mesh = this.memoryWindow.mesh;
+    const where = (p: AnyPlace): [number, number, number] => {
+      if (isSpot(p)) return this.spotWorld(p);
+      // Window-local (u, v across it; d metres behind the wall) → the room.
+      mesh.updateWorldMatrix(true, false);
+      const w = mesh.localToWorld(new THREE.Vector3(p.u, p.v, -p.d / Math.max(1e-3, mesh.scale.z)));
+      return [w.x, w.y, w.z];
+    };
     return {
       ctx: a.ctx,
       out: a.buses.memory,
@@ -413,11 +460,9 @@ export class App {
           const w = await import('./memory/synthWoods');
           const kind = asset.slice(6) as (typeof w.WOODS_KINDS)[number];
           if (w.WOODS_KINDS.includes(kind)) return w.synthWoods(a.ctx, kind);
-        }
-        if (asset.startsWith('synth:')) {
           const { synthSound, SYNTH_KINDS } = await import('./memory/synthSounds');
-          const kind = asset.slice(6) as (typeof SYNTH_KINDS)[number];
-          return SYNTH_KINDS.includes(kind) ? synthSound(a.ctx, kind, 1 + (take ?? 0)) : null;
+          const other = asset.slice(6) as (typeof SYNTH_KINDS)[number];
+          return SYNTH_KINDS.includes(other) ? synthSound(a.ctx, other, 1 + (take ?? 0)) : null;
         }
         if (!asset.startsWith('music/')) return voices.raw(asset, take);
         try {
@@ -431,34 +476,23 @@ export class App {
       get intensity() {
         return a.intensity;
       },
-      // Window-local (u, v across it; d metres behind the wall) → the room.
-      where: (p) => {
-        if (isSpot(p)) return this.spotWorld(p);
-        mesh.updateWorldMatrix(true, false);
-        const w = mesh.localToWorld(new THREE.Vector3(p.u, p.v, -p.d / Math.max(1e-3, mesh.scale.z)));
-        return [w.x, w.y, w.z];
-      },
-      // Spoken lines (a painted memory's overheard voices) are levelled as a vignette's are.
-      level: (asset, buf) => (asset.startsWith('vig:') ? voices.voicedLevel(buf) : 1),
+      where,
+      // Spoken lines arrive at whatever level they were generated; brought level here, so a
+      // score's gains are relative to one voice speaking normally.
+      level: (asset, buf) => (asset.startsWith('vig:') || asset.startsWith('phrase:') ? voices.voicedLevel(buf) : 1),
       caption: (text, seconds, words) => {
-        // Words said in it are captioned as speech, by side; its sounds only while nobody speaks.
-        // (Beneath the words still on screen, as a vignette's, when it has words: never over them.)
         if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
-        else if (this.living?.memory.prepared.voices) this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
+        else if (scored()) this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
         else if (!this.captions.speaking) this.captions.show(text, Math.max(1.6, seconds), SOUND);
       },
-      // Not recorded yet (`?memory=` previews only): the words in a voice without words, and the caption.
+      // Previews only: a visitor hears kept takes or nothing (a kept take that failed to load stays
+      // silent, not a synthetic whisper). Not recorded yet: the words in a voice without words, and
+      // the caption; never once it has been let go.
       fallback: (cue, delay) => {
         const text = cue.text ?? '';
-        const living = this.living;
-        // Previews only: a visitor hears kept takes or nothing. A kept take that failed to load
-        // leaves the memory wordless here, not a synthetic whisper with the words captioned.
-        if (!living?.preview) return;
         setTimeout(() => {
-          // (Not after it has been let go: a sentence not yet begun is never begun then.)
-          if (!living || this.living !== living || (living.memory.state !== 'emerging' && living.memory.state !== 'active')) return;
-          const from = isSpot(cue.place) ? this.spotWorld(cue.place) : this.memoryAudioHost()!.where(cue.place);
-          void voices.playLine('whisper', text, { from }, 0.7, undefined, { synth: true, priority: true }).then((pl) => {
+          if (!previewing()) return;
+          void voices.playLine('whisper', text, { from: where(cue.place) }, 0.7, undefined, { synth: true, priority: true }).then((pl) => {
             if (pl.duration > 0) this.captions.show(text, pl.duration, { kind: 'words', side: cue.side });
           });
         }, delay * 1000);
@@ -501,13 +535,18 @@ export class App {
     this.lighting.leanHome(this.time);
     // Only the latest request plays (two overlapping ones would otherwise both load).
     const gen = ++this.memoryGen;
+    let mine: Living | null = null;
+    const host = this.audioHost(
+      () => !!mine && this.living === mine && mine.preview && (mine.memory.state === 'emerging' || mine.memory.state === 'active'),
+      () => !!this.living?.memory.prepared.voices,
+    );
     let rt: typeof import('./memory/runtime');
     let prepared: Awaited<ReturnType<typeof rt.prepare>>;
     try {
       rt = await this.memoryChunk();
       prepared = await rt.prepare(id, variant, {
         renderer: this.renderer,
-        audio: this.memoryAudioHost(),
+        audio: host,
         quality: this.prefs.quality,
         screen: { width: innerWidth * this.pixelRatio(), height: innerHeight * this.pixelRatio() },
         noise: this.memoryWindow.noise,
@@ -530,12 +569,7 @@ export class App {
       before.memory.dispose(0.3);
       // (Disposed, it completes, and its completion lets go of the window and gives the room its
       // words back (memoryState). Read after that, `this.living` was null: QA, 2026-10-18.)
-      if (this.living === before) {
-        this.memoryWindow.release();
-        this.street.release();
-        for (const k of before.washed) this.text.wash(k, 0);
-        this.living = null;
-      }
+      if (this.living === before) this.giveWallBack(before);
     }
     // Opening from a drawing already on the wall: the painting's own drawn shape lies on it.
     let fixed: { cx: number; cy: number; w: number } | null = null;
@@ -552,7 +586,7 @@ export class App {
     // (Over the whole of its wall: it shows only while a streetlight crosses it.)
     this.street.place(a);
     this.street.reducedMotion = this.prefs.reducedMotion;
-    this.street.strength = this.prefs.intensity === 'gentle' ? STREET_GENTLE : 1;
+    this.street.strength = this.gentle(STREET_GENTLE);
     this.inside.begin(hashString(a.key), this.prefs.reducedMotion);
     const memory = new rt.LivingMemory(prepared, {
       reduced: this.prefs.reducedMotion,
@@ -563,7 +597,9 @@ export class App {
       },
     });
     const sm = SCENE_BY_PHRASE.get(phraseId);
-    this.living = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, awayFor: 0, watched: 0, minHold: Math.max(sm?.minHold ?? 8, prepared.voices ? voicesEnd(id, prepared.variant, prepared.voices.version) + 1 : 0), seenAt: sm?.seenAt, reached: 0, deep: false, why: null, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
+    const minHold = Math.max(sm?.minHold ?? 8, prepared.voices ? voicesEnd(id, prepared.variant, prepared.voices.version) + 1 : 0);
+    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, minHold, seenAt: sm?.seenAt,
+      reached: 0, deep: false, why: null, leftEarly: false, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
     this.memoryClock.reset();
     // The room hushes round it (and its music stops), until it lets go. For the door the white
     // room itself goes to evening, so the landing's light is the brightest thing there. Nothing
@@ -582,6 +618,32 @@ export class App {
     this.memoryClock.prime(performance.now() / 1000, ctx?.currentTime ?? 0, ctx?.state === 'running');
     memory.start(ctx?.currentTime);
     return true;
+  }
+
+  /** A memory's wall as it was: its window and streetlights gone, its writing given back. */
+  private giveWallBack(l: Living) {
+    this.memoryWindow.release();
+    this.street.release();
+    for (const k of l.washed) this.text.wash(k, 0);
+    this.living = null;
+  }
+
+  /** `k` under the gentle intensity setting, else 1. */
+  private gentle(k: number) {
+    return this.prefs.intensity === 'gentle' ? k : 1;
+  }
+
+  /** Gentle intensity keeps half the room's light in any dim. */
+  private dimFloor(to: number) {
+    return this.prefs.intensity === 'gentle' ? Math.max(to, 0.5) : to;
+  }
+
+  /** The memory's light, about to fall across the writing `key`. */
+  private memoryLightOn(key: string, strength: number) {
+    this.memoryLight.reducedMotion = this.prefs.reducedMotion;
+    this.memoryLight.strength = this.gentle(0.6) * strength;
+    this.memoryKey = key;
+    return this.memoryLight;
   }
 
   private memoryState(s: Lifecycle) {
@@ -606,32 +668,21 @@ export class App {
       // Whoever was carried in is back where they stood.
       this.inside.end();
       this.captions.dim = false;
-      this.memoryWindow.release();
-      this.street.release();
-      for (const k of l.washed) this.text.wash(k, 0);
+      this.giveWallBack(l);
       // Its recordings are let go too (a phone keeps little decoded audio; they load again if it returns).
       const p = l.memory.prepared;
       this.voices?.forget(Object.values(p.def.cues(p.variant).cues).map((c) => c.asset).filter((a) => a.startsWith('mem:')));
       l.memory.prepared.dispose();
-      this.living = null;
       // Seen: watched past its first moments (or, if it says where its heart is, played to there).
       // It ran to its end if nobody let it go early. (A tab hidden for long ends it uncounted, as a
       // vignette: it comes back, the same, another time.)
       const seen = l.why !== 'hidden' && entered && (l.seenAt !== undefined ? l.reached >= l.seenAt : l.watched >= Math.min(l.minHold, 8));
-      if (l.preview) this.director.memoryPreviewEnded(l.id);
-      else if (this.director.memoryEnded(l.id, seen, l.why === null || l.why === 'complete') && !this.forgotten) {
-        const counts = readMemoryCounts();
-        counts[l.id] = (counts[l.id] ?? 0) + 1;
-        writeMemoryCounts(counts);
-      }
+      this.ended(l, seen, l.why === null || l.why === 'complete');
       // Its music was the room's last: seen, the room's own never comes back this visit (the
       // drone stays away, and the Director plays nothing); let go before then, the drone returns.
-      if (p.def.lastMusic === p.variant) {
-        if (seen) this.director.withdrawMusic();
-        if (this.ambience && !this.director.musicWithdrawn) this.ambience.score.drone = 1;
-      } else if (p.def.drone === false && this.ambience && !this.director.musicWithdrawn) {
-        this.ambience.score.drone = 1;
-      }
+      const last = p.def.lastMusic === p.variant;
+      if (last && seen) this.director.withdrawMusic();
+      if ((last || p.def.drone === false) && this.ambience && !this.director.musicWithdrawn) this.ambience.score.drone = 1;
       this.ambience?.hold(this.time + Math.max(12, this.director.aftermathLeft()));
     }
   }
@@ -641,7 +692,7 @@ export class App {
    * painted sun is still half there, at the painted pane's size, place and slant, so one becomes
    * the other; then it is the kitchen-light memory's own light, fading on its own time.
    */
-  private bleedMemory(l: NonNullable<App['living']>, frame: { state: Lifecycle; position: number; final: Record<string, number> }) {
+  private bleedMemory(l: Living, frame: { state: Lifecycle; position: number; final: Record<string, number> }) {
     const def = l.memory.prepared.def;
     if (l.bled || def.bleed !== 'kitchen-light' || this.memoryLight.active) return;
     const c = l.memory.controller;
@@ -652,10 +703,7 @@ export class App {
     const pane = l.memory.prepared.pane;
     if (!pane) return;
     const at = this.memoryWindow.toWall(pane.x + (frame.final['layer:sun.x'] ?? 0), pane.y + (frame.final['layer:sun.y'] ?? 0));
-    this.memoryLight.reducedMotion = this.prefs.reducedMotion;
-    this.memoryLight.strength = (this.prefs.intensity === 'gentle' ? 0.6 : 1) * spill;
-    this.memoryLight.startPane(l.anchor.group, at.x, at.y, (pane.w / 2) * at.scale, (pane.h / 2) * at.scale, pane.transom * at.scale, pane.mullion * at.scale, { attack: 3, hold: 4, release: 6 }, this.time, 0);
-    this.memoryKey = l.key;
+    this.memoryLightOn(l.key, spill).startPane(l.anchor.group, at.x, at.y, (pane.w / 2) * at.scale, (pane.h / 2) * at.scale, pane.transom * at.scale, pane.mullion * at.scale, { attack: 3, hold: 4, release: 6 }, this.time, 0);
   }
 
   /**
@@ -684,7 +732,7 @@ export class App {
    * the chair by itself over half a minute (Lighting.leanTo). Not if they are already by the chair
    * (the light is there), never after a let go (compose: `lean`).
    */
-  private leanToVisitor(l: NonNullable<App['living']>, lean: number) {
+  private leanToVisitor(l: Living, lean: number) {
     if (l.leaned || lean < 0.5) return;
     l.leaned = true;
     const eye = this.rig.restingEye;
@@ -781,44 +829,22 @@ export class App {
     }
   }
 
-  private vignetteHost(def: { id: string }): VignetteHost | null {
-    const base = this.memoryAudioHost();
+  private vignetteHost(id: string): VignetteHost | null {
+    const base = this.audioHost(() => this.vignette?.id === id && this.vignette.preview, () => true);
     if (!base || !this.voices) return null;
     const voices = this.voices;
     return {
       ...base,
-      where: (p) => (isSpot(p) ? this.spotWorld(p) : base.where(p)),
       filesOf: (k) => voices.filesOf(k),
-      // Spoken lines arrive at whatever level they were generated; brought level here, so a
-      // score's gains are relative to one voice speaking normally.
-      level: (asset, buf) => (asset.startsWith('vig:') || asset.startsWith('phrase:') ? voices.voicedLevel(buf) : 1),
-      // A vignette's sounds are scored: one that marks a silence (a door closing) is captioned
-      // beneath the words still on screen, never dropped.
-      caption: (text, seconds, words) => {
-        if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
-        else this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
-      },
-      // Not recorded yet (previews only): the words in a voice without words, and the caption.
-      fallback: (cue, delay) => {
-        const text = cue.text ?? '';
-        setTimeout(() => {
-          // Previews only: a visitor hears kept takes or nothing (a take that failed to load stays silent).
-          if (!this.vignette || this.vignette.id !== def.id || !this.vignette.preview) return;
-          const from = isSpot(cue.place) ? this.spotWorld(cue.place) : base.where(cue.place);
-          void voices.playLine('whisper', text, { from }, 0.7, undefined, { synth: true, priority: true }).then((p) => {
-            if (p.duration > 0) this.captions.show(text, p.duration, { kind: 'words', side: cue.side });
-          });
-        }, delay * 1000);
-      },
       effect: (fx, delay) => {
         setTimeout(() => {
-          if (this.vignette?.id === def.id) this.vignetteEffect(fx);
+          if (this.vignette?.id === id) this.vignetteEffect(fx);
         }, delay * 1000);
       },
       gap: (kind, seconds, caption) => this.vignetteGap(kind, seconds, caption),
+      // Interrupted, or let go early (walking off, turning to write): the room's light comes back
+      // (over a few seconds, never a jump).
       letGo: (mode) => {
-        // Interrupted, or let go early (walking off, turning to write): the room's light comes
-        // back (over a few seconds, never a jump).
         if (mode === 'interrupt' || this.vignette?.cutShort) this.lighting.liftDim(this.time);
       },
     };
@@ -826,21 +852,15 @@ export class App {
 
   /** What the room does during a vignette (never a figure, never a cutscene). */
   private vignetteEffect(fx: Effect) {
-    const v = this.vignette;
-    const gentle = this.prefs.intensity === 'gentle' ? 0.6 : 1;
+    const key = this.vignette?.key;
     switch (fx.kind) {
       case 'sun': {
-        const a = v?.key ? this.text.anchorOfKey(v.key) : null;
-        if (!a || this.memoryLight.active) break;
-        this.memoryLight.reducedMotion = this.prefs.reducedMotion;
-        this.memoryLight.strength = gentle * (fx.strength ?? 1);
-        this.memoryLight.start(a.group, a.x, a.y, a.w, a.h, a.minX, a.maxX, a.maxY, fx, this.time, 0);
-        this.memoryKey = a.key;
+        const a = key ? this.text.anchorOfKey(key) : null;
+        if (a && !this.memoryLight.active) this.memoryLightOn(a.key, fx.strength ?? 1).start(a.group, a.x, a.y, a.w, a.h, a.minX, a.maxX, a.maxY, fx, this.time, 0);
         break;
       }
       case 'dim':
-        // Gentle intensity keeps half the room's light, as the held silence's dark does.
-        this.lighting.dimToChair(this.prefs.intensity === 'gentle' ? Math.max(fx.to, 0.5) : fx.to, fx.seconds, this.time);
+        this.lighting.dimToChair(this.dimFloor(fx.to), fx.seconds, this.time);
         break;
       default:
         this.absence(fx);
@@ -882,7 +902,7 @@ export class App {
   async playVignette(id: string, variant: string, preview = false, line?: string): Promise<boolean> {
     const def = VIGNETTE_BY_ID.get(id);
     if (!def || this.living || this.mode !== 'room') return false;
-    const host = this.vignetteHost(def);
+    const host = this.vignetteHost(id);
     if (!host) return false;
     this.vignette?.player.dispose(0.2);
     this.vignette = null;
@@ -899,7 +919,7 @@ export class App {
     const frame = this.spotFrame(a?.key ?? null);
     const player = new VignettePlayer(def, variant, host, hashString(def.id + variant));
     // Its places are fixed from now (the frame is read while preparing, too).
-    this.vignette = { player, id, key: a?.key ?? null, frame, hiddenSince: null, settingsFor: 0, preview, leaving: 0, cutShort: false, uncounted: false, settingsSince: null };
+    this.vignette = { player, id, key: a?.key ?? null, frame, hiddenSince: null, preview, leaving: 0, cutShort: false, uncounted: false, heldSince: null };
     try {
       await player.prepare();
     } catch (e) {
@@ -974,8 +994,8 @@ export class App {
     // In settings, or with the sound stopped (a phone's call, a locked screen), for long: let it go
     // (its light runs on scene time and wouldn't wait).
     const held = this.mode === 'settings' || (!!this.audio && this.audio.ctx.state !== 'running');
-    v.settingsSince = held ? v.settingsSince ?? wallClock() : null;
-    if (v.settingsSince !== null && wallClock() - v.settingsSince > 10 && !p.releasedHow) {
+    v.heldSince = held ? v.heldSince ?? wallClock() : null;
+    if (v.heldSince !== null && wallClock() - v.heldSince > 10 && !p.releasedHow) {
       v.uncounted = true;
       p.release('interrupt');
     }
@@ -995,17 +1015,17 @@ export class App {
     // (The room's sound comes back slowly, over about 20 s: no swell after a memory.)
     this.audio?.memoryHush(0, 20);
     this.voices?.forget(vignetteKeys(p.def));
-    if (v.preview) {
-      this.director.memoryPreviewEnded(v.id);
-      return;
-    }
-    const counted = this.director.memoryEnded(v.id, p.seen && !v.uncounted, p.releasedHow === 'natural' && !v.cutShort);
-    this.ambience?.hold(this.time + Math.max(12, this.director.aftermathLeft()));
-    if (counted && !this.forgotten) {
-      const counts = readMemoryCounts();
-      counts[v.id] = (counts[v.id] ?? 0) + 1;
-      writeMemoryCounts(counts);
-    }
+    this.ended(v, p.seen && !v.uncounted, p.releasedHow === 'natural' && !v.cutShort);
+    if (!v.preview) this.ambience?.hold(this.time + Math.max(12, this.director.aftermathLeft()));
+  }
+
+  /** A memory or vignette over: the Director is told, and a counted one is kept for the next visit. */
+  private ended(h: Held & { id: string }, seen: boolean, whole: boolean) {
+    if (h.preview) return this.director.memoryPreviewEnded(h.id);
+    if (!this.director.memoryEnded(h.id, seen, whole) || this.forgotten) return;
+    const counts = readMemoryCounts();
+    counts[h.id] = (counts[h.id] ?? 0) + 1;
+    writeMemoryCounts(counts);
   }
 
   /** Which vignettes may speak: every line of every version recorded and kept by the artist. */
@@ -1050,7 +1070,7 @@ export class App {
    * looking back cancels it); walking off lets it go; stepping back to see it whole, or coming
    * closer, never does. Looked away from for 6 s before anyone saw it: it withdraws, unspent.
    */
-  private judgeMemoryAttention(l: NonNullable<App['living']>, dt: number) {
+  private judgeMemoryAttention(l: Living, dt: number) {
     const c = l.memory.controller;
     if (dt <= 0 || (c.state !== 'emerging' && c.state !== 'active')) return;
     const cam = this.rig.camera;
@@ -1090,8 +1110,7 @@ export class App {
       if (this.prefetched.has(m.id) || !(this.text.anchorOf(phraseId) || soon.has(m.id))) continue;
       this.prefetched.add(m.id);
       const variant = (readMemoryCounts()[m.id] ?? 0) > 0 ? m.variants.revisit[0] ?? m.variants.first : m.variants.first;
-      const idle = (window as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-      idle(() => void this.memoryChunk().then((rt) => rt.prefetch(m.id, variant, { quality: this.prefs.quality, screen: { width: innerWidth, height: innerHeight } })));
+      whenIdle(() => void this.memoryChunk().then((rt) => rt.prefetch(m.id, variant, { quality: this.prefs.quality, screen: { width: innerWidth, height: innerHeight } })));
     }
   }
   private frameCount = 0;
@@ -1147,7 +1166,7 @@ export class App {
    * part of the painting on the screen. The window is placed first (its painting's place is
    * where the visitor is carried to).
    */
-  private drawLiving(l: NonNullable<App['living']>, f: { t: number; state: Lifecycle; position: number; final: Record<string, number> }, dt: number) {
+  private drawLiving(l: Living, f: { t: number; state: Lifecycle; position: number; final: Record<string, number> }, dt: number) {
     const pl = l.memory.prepared.living;
     // (How far it has played, for variants with no scene too: their seenAt is judged by it.)
     l.reached = Math.max(l.reached, f.position);
@@ -1229,7 +1248,7 @@ export class App {
    * line whose own place is beside it is kept off the walls for the rest of the visit (137). As its
    * position passes the line's moment, or, if no frame was drawn there (one long frame), as it ends.
    */
-  private writeCoda(l: NonNullable<App['living']>): void {
+  private writeCoda(l: Living): void {
     const coda = l.memory.prepared.def.coda;
     if (!coda || l.coda || l.held || coda.variant !== l.memory.prepared.variant || !this.inside.entered || !(l.why === null || l.why === 'complete') || this.mode !== 'room') return;
     l.coda = true;
@@ -1248,7 +1267,7 @@ export class App {
    * goes if it is let go early; reviews of 2026-10-17 and 18). A revisit without its own scene (no
    * order map) has the colour everywhere at once, at the reveal's half way.
    */
-  private washUnderPainting(l: NonNullable<App['living']>, final: Record<string, number>) {
+  private washUnderPainting(l: Living, final: Record<string, number>) {
     const m = washInputs(l.memory.prepared.def, l.memory.prepared.living, final, l.memory.controller.weights.presence);
     if (!m) return;
     for (const it of this.text.items.values()) {
@@ -1263,15 +1282,14 @@ export class App {
   }
 
   private bakeOldDrawings() {
-    const idle = (f: () => void) => ((window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 30)))(f, { timeout: 400 });
     const pending = STATIC_DRAWINGS.filter((d) => !this.text.items.has(d.id));
     const next = () => {
       const d = pending.shift();
       if (!d) return;
       this.text.setShown(d.id);
-      idle(next);
+      whenIdle(next);
     };
-    idle(next);
+    whenIdle(next);
   }
 
   /** One word for the next visit about how this one left the chair; nothing after a forget. */
@@ -1438,27 +1456,27 @@ export class App {
     await new Promise((r) => setTimeout(r, Math.max(0, Math.max(voiceEnd, writtenBy) - wallClock()) * 1000));
   }
 
+  /** The recording just played, its letters' times, and when it is heard (wall clock), if both are known. */
+  private heard(played: Played): { chars: [number, number][]; start: number } | null {
+    const timing = played.file ? (VOICE_TIMINGS as unknown as Record<string, { chars: [number, number][] }>)[played.file] : undefined;
+    if (!timing || played.startAt === undefined || !this.audio) return null;
+    const ctx = this.audio.ctx;
+    const latency = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
+    return { chars: timing.chars, start: wallClock() + (played.startAt - ctx.currentTime) + latency };
+  }
+
   /** Write a piece of writing following the recording just played (or at the hand's own pace if there is none). */
   private writeWithVoice(key: string, played: Played): number {
-    const timing = played.file ? (VOICE_TIMINGS as unknown as Record<string, { chars: [number, number][] }>)[played.file] : undefined;
-    if (timing && played.startAt !== undefined && this.audio) {
-      const ctx = this.audio.ctx;
-      const latency = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
-      return this.text.writeOn(key, { speech: timing.chars, audioStart: wallClock() + (played.startAt - ctx.currentTime) + latency });
-    }
-    return this.text.writeOn(key);
+    const h = this.heard(played);
+    return h ? this.text.writeOn(key, { speech: h.chars, audioStart: h.start }) : this.text.writeOn(key);
   }
 
   /** Finish an unfinished line: the hand goes on as the first missing word is heard. */
   private finishWithVoice(id: string, played: Played) {
-    const timing = played.file ? (VOICE_TIMINGS as unknown as Record<string, { chars: [number, number][] }>)[played.file] : undefined;
-    if (!timing || played.startAt === undefined || !this.audio) return this.text.finish(id, 0.6);
-    const ctx = this.audio.ctx;
-    const latency = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
-    const audioStart = wallClock() + (played.startAt - ctx.currentTime) + latency;
-    const at = this.text.nextWordStart(id);
-    const heard = at !== null && timing.chars[at] ? audioStart + timing.chars[at][0] : wallClock() + 0.6;
-    this.text.finish(id, Math.max(0, heard - wallClock()));
+    const h = this.heard(played);
+    const at = h ? this.text.nextWordStart(id) : null;
+    const when = h && at !== null && h.chars[at] ? h.start + h.chars[at][0] - wallClock() : 0.6;
+    this.text.finish(id, Math.max(0, when));
   }
 
   /** Skip (Esc, the Skip button, a hidden tab): what was to be written is written; the light eases up. */
@@ -1546,17 +1564,7 @@ export class App {
         // (No hint while a memory is forming or playing, painted or heard: it waits. On a phone a
         // hint would sit where a vignette's captions are.)
         const remembering = !!this.living || !!this.vignette;
-        if (!this.hintShown && since > 4 && !(this.touch && this.dragged) && !remembering) this.showHint();
-        // Someone exploring only by eye, still sitting where the opening left them, may not know
-        // they can get up: told once, never moved for them.
-        if (!this.touch && !this.walkHintShown && since > 25 && this.rig.seated && this.mode === 'room' && !remembering) {
-          this.walkHintShown = true;
-          const h = $('hint');
-          h.textContent = '↑ or W to walk · Esc to pause';
-          h.classList.add('on');
-          setTimeout(() => h.classList.remove('on'), 5500);
-        }
-        if (this.touch && this.mode === 'room' && !this.touchHintShown && since > 12 && !this.touched && !remembering) this.showTouchHint();
+        if (!remembering) this.hints(since);
       }
     }
 
@@ -1679,7 +1687,7 @@ export class App {
         break;
       case 'glow': {
         const c = this.chair.group.position;
-        this.lighting.leaveResidue(c.x + cue.x, c.z + cue.z, cue.amount * (this.prefs.intensity === 'gentle' ? 0.6 : 1), cue.seconds, this.time);
+        this.lighting.leaveResidue(c.x + cue.x, c.z + cue.z, cue.amount * this.gentle(0.6), cue.seconds, this.time);
         break;
       }
       case 'chairTurn': {
@@ -1705,12 +1713,9 @@ export class App {
       case 'memory': {
         const a = this.text.anchorOf(cue.phraseId, this.gazeId ?? this.lastTappedKey);
         if (!a) break;
-        this.memoryLight.reducedMotion = this.prefs.reducedMotion;
-        this.memoryLight.strength = this.prefs.intensity === 'gentle' ? 0.6 : 1;
         // The room hushes first; 0.8 s later the light arrives; the present comes back only after it has gone.
         const lead = 0.8, total = cue.attack + cue.hold + cue.release;
-        this.memoryLight.start(a.group, a.x, a.y, a.w, a.h, a.minX, a.maxX, a.maxY, cue, this.time, lead);
-        this.memoryKey = a.key;
+        this.memoryLightOn(a.key, 1).start(a.group, a.x, a.y, a.w, a.h, a.minX, a.maxX, a.maxY, cue, this.time, lead);
         this.audio?.silence(0.55, lead + total, 1.4, 2.5);
         // And the room's own light gives way a little: the memory is brighter than the present.
         this.lighting.dimToChair(0.93, lead + total, this.time);
@@ -1731,13 +1736,15 @@ export class App {
         this.text.writeInAir({ key: `air:${cue.phraseId}`, phraseId: cue.phraseId, at, face: p, light: this.lighting.key.position, now: this.time });
         break;
       }
-      case 'silence':
+      case 'silence': {
+        const depth = cue.depth * this.gentle(0.8);
         // A silence dimmed for its whole length (at the chair): its sound starts back a few seconds
         // before its light does (heard, then seen).
-        if (cue.dim !== undefined && cue.dimSeconds === cue.seconds) this.audio?.silence(cue.depth * (this.prefs.intensity === 'gentle' ? 0.8 : 1), Math.max(1, cue.seconds - 8), cue.fall ?? 1.4, cue.rise ?? 2.5);
-        else this.audio?.silence(cue.depth * (this.prefs.intensity === 'gentle' ? 0.8 : 1), cue.seconds, cue.fall, cue.rise);
-        if (cue.dim !== undefined) this.lighting.dimToChair(this.prefs.intensity === 'gentle' ? Math.max(cue.dim, 0.5) : cue.dim, Math.min(cue.seconds, cue.dimSeconds ?? 11), this.time);
+        if (cue.dim !== undefined && cue.dimSeconds === cue.seconds) this.audio?.silence(depth, Math.max(1, cue.seconds - 8), cue.fall ?? 1.4, cue.rise ?? 2.5);
+        else this.audio?.silence(depth, cue.seconds, cue.fall, cue.rise);
+        if (cue.dim !== undefined) this.lighting.dimToChair(this.dimFloor(cue.dim), Math.min(cue.seconds, cue.dimSeconds ?? 11), this.time);
         break;
+      }
       case 'lift':
         // The room is heard coming back first; its light follows two seconds later.
         this.audio?.lift(cue.seconds);
@@ -1754,17 +1761,15 @@ export class App {
       case 'flinch': {
         // Sound first (a 70 ms fall, held a moment, back soon), then the room's light pulls back
         // toward the chair a quarter-second later: in over 0.9 s, held 1 s, out over 5 s.
-        const gentle = this.prefs.intensity === 'gentle';
-        this.audio?.silence(0.62 * cue.amount * (gentle ? 0.8 : 1), 1.2, 0.07, 1.5);
+        this.audio?.silence(0.62 * cue.amount * this.gentle(0.8), 1.2, 0.07, 1.5);
         // The second time the room stays as it is and the chair's own light goes: the hurt in the chair.
-        const to = cue.chair ? 1 : 1 - 0.28 * cue.amount * (gentle ? 0.55 : 1);
-        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25, fall: 0.9, rise: 5, glow: gentle ? 0.5 : 1, key: cue.chair ? 0.4 * (gentle ? 0.6 : 1) : 0 });
+        const to = cue.chair ? 1 : 1 - 0.28 * cue.amount * this.gentle(0.55);
+        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25, fall: 0.9, rise: 5, glow: this.gentle(0.5), key: cue.chair ? 0.4 * this.gentle(0.6) : 0 });
         break;
       }
     }
   }
 
-  /** Where the centre of view meets a surface, in layout (u, v) coordinates. */
   /** The drawings on a wall (their rectangles in its group's metres). */
   private drawingsOn(group: THREE.Object3D): { x: number; y: number; w: number; h: number }[] {
     const out: { x: number; y: number; w: number; h: number }[] = [];
@@ -1846,7 +1851,7 @@ export class App {
     let dur = 3;
     if (cue.lead && this.audio) {
       // Falls fast enough to be felt before the first word (and never lifts a deeper silence).
-      this.audio.silence(0.4 * (this.prefs.intensity === 'gentle' ? 0.8 : 1), cue.lead + 3.5, 0.4);
+      this.audio.silence(0.4 * this.gentle(0.8), cue.lead + 3.5, 0.4);
       await new Promise((r) => setTimeout(r, cue.lead! * 1000));
       if (this.mode === 'departed') return;
     }
@@ -1879,10 +1884,15 @@ export class App {
     const wallLine = !!this.gazeId && !this.gazeChair && ['north', 'east', 'south', 'west'].includes(this.text.items.get(this.gazeId)?.placement.surface ?? '');
     if (this.gazeChair || (d < 1.2 && !wallLine)) {
       if (d < 1.5) this.rig.setKneel(true);
-      else this.rig.attend(this.chair.group.position.clone().setY(0.35), 0.95);
+      else this.rig.attend(this.chairSeat(), 0.95);
       return;
     }
     this.attendGaze();
+  }
+
+  /** Where the chair is looked at and gone to: its seat. */
+  private chairSeat() {
+    return this.chair.group.position.clone().setY(0.35);
   }
 
   /** Looking: the room's, or (inside a living memory) the memory's. */
@@ -1892,7 +1902,7 @@ export class App {
 
   private attendGaze() {
     if (this.gazeChair) {
-      this.rig.attend(this.chair.group.position.clone().setY(0.35), 0.95);
+      this.rig.attend(this.chairSeat(), 0.95);
       return;
     }
     if (this.gazeId) {
@@ -1996,7 +2006,7 @@ export class App {
         return;
       }
       if (e.code === 'KeyF') this.attendGaze();
-      if (e.code === 'KeyC') this.rig.faceToward(this.chair.group.position.clone().setY(0.35));
+      if (e.code === 'KeyC') this.rig.faceToward(this.chairSeat());
       if (e.code === 'Space' || e.code === 'Enter') {
         this.interact();
         e.preventDefault();
@@ -2242,7 +2252,7 @@ export class App {
       this.touched = true;
       this.director.tapped({ chair: true });
       if (this.rig.distanceToChair() < 1.5) this.rig.setKneel(!this.rig.kneeling);
-      else this.rig.attend(this.chair.group.position.clone().setY(0.35), 0.95);
+      else this.rig.attend(this.chairSeat(), 0.95);
       return;
     }
     const pad = 24;
@@ -2296,41 +2306,36 @@ export class App {
     const c = it.centre;
     // A line that opens into a memory: stop where its painting is seen whole (on a portrait
     // phone 1.25 m shows only about a metre of wall).
-    let stop = 1.25;
-    if (pid && SCENE_BY_PHRASE.has(pid)) {
-      const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * cam.aspect);
-      const w = THREE.MathUtils.clamp(it.placement.w * 0.95, 0.8, 1.3);
-      stop = Math.max(1.25, (1.15 * w) / (2 * Math.tan(hfov / 2)));
-    }
+    const opens = !!pid && SCENE_BY_PHRASE.has(pid);
+    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * cam.aspect);
+    const stop = opens ? Math.max(1.25, (1.15 * clamp(it.placement.w * 0.95, 0.8, 1.3)) / (2 * Math.tan(hfov / 2))) : 1.25;
     // (For a memory's line, aim a little below the words, at the painting that forms under them.)
-    const aim = stop > 1.25 || (pid && SCENE_BY_PHRASE.has(pid)) ? c.clone().setY(c.y - 0.2) : c;
+    const aim = opens ? c.clone().setY(c.y - 0.2) : c;
     // (Touched again while the room lets them go: never a walk on, which would be leaving; see attendGaze.)
     if (it.placement.surface === 'ceiling' || (pid === Director.EXIT && this.director.lettingGo)) this.rig.faceToward(c);
     else this.rig.attend(aim, it.placement.surface === 'floor' ? 0.8 : stop);
   }
 
-  /** Once, if a touch visitor hasn't touched anything yet: that the words and the chair can be touched. */
-  private showTouchHint() {
-    this.touchHintShown = true;
-    if (!firstTouchHint()) return;
-    const h = $('hint');
-    h.textContent = 'touch the words, or the chair';
-    h.classList.add('on');
-    setTimeout(() => h.classList.remove('on'), 4500);
-  }
-
   // ─────────────────────────────── UI ───────────────────────────────
 
-  private walkHintShown = false;
-
-  private showHint() {
-    this.hintShown = true;
-    const h = $('hint');
-    h.textContent = this.touch
-      ? 'drag left to walk · drag right to look'
-      : 'Esc to pause';
-    h.classList.add('on');
-    setTimeout(() => h.classList.remove('on'), 5500);
+  /** Each hint once, `since` seconds after the room was handed over, and only if not found out. */
+  private hints(since: number) {
+    const show = (which: 'controls' | 'walk' | 'touch', text: string, ms: number) => {
+      this.hinted.add(which);
+      const h = $('hint');
+      h.textContent = text;
+      h.classList.add('on');
+      setTimeout(() => h.classList.remove('on'), ms);
+    };
+    if (!this.hinted.has('controls') && since > 4 && !(this.touch && this.dragged)) show('controls', this.touch ? 'drag left to walk · drag right to look' : 'Esc to pause', 5500);
+    // Someone exploring only by eye, still sitting where the opening left them, may not know
+    // they can get up: told once, never moved for them.
+    if (!this.touch && !this.hinted.has('walk') && since > 25 && this.rig.seated && this.mode === 'room') show('walk', '↑ or W to walk · Esc to pause', 5500);
+    // A touch visitor who hasn't touched anything yet: that the words and the chair can be touched.
+    if (this.touch && this.mode === 'room' && !this.hinted.has('touch') && since > 12 && !this.touched) {
+      this.hinted.add('touch');
+      if (firstTouchHint()) show('touch', 'touch the words, or the chair', 4500);
+    }
   }
 
   private bindUI() {
@@ -2424,7 +2429,7 @@ export class App {
     if (this.audio) {
       this.audio.setVolume(p.volume);
       this.audio.setMuted(p.muted);
-      this.audio.intensity = p.intensity === 'gentle' ? 0.5 : 1;
+      this.audio.intensity = this.gentle(0.5);
     }
     if (this.voices) this.voices.speechFallback = p.speech;
     this.captions.enabled = p.captions;
@@ -2436,12 +2441,12 @@ export class App {
     document.documentElement.classList.toggle('reduce-motion', p.reducedMotion);
     // (Changed while The Drive Home plays: its streetlights stop crossing, its light stays put.)
     this.street.reducedMotion = p.reducedMotion;
-    this.street.strength = p.intensity === 'gentle' ? STREET_GENTLE : 1;
+    this.street.strength = this.gentle(STREET_GENTLE);
     if (p.reducedMotion) this.lighting?.cancelLean();
     if (p.muted || !p.speech) this.voices?.stopSpeech();
     if (this.post) {
       this.post.reducedMotion = p.reducedMotion;
-      this.post.intensityScale = p.intensity === 'gentle' ? 0.4 : 1;
+      this.post.intensityScale = this.gentle(0.4);
     }
     if (this.renderer && this.post) {
       this.onResize();
