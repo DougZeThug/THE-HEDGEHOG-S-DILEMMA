@@ -10,7 +10,7 @@ type Priv = {
   memory: { spoken: Map<string, number> };
   memoryQuietUntil: number;
   hesitationOwed: boolean;
-  onMotif: (m: string) => void;
+  onMotif: Record<string, () => void>;
   now: number;
 };
 const make = () => {
@@ -40,7 +40,7 @@ describe('a voice the room declines to say leaves no trace', () => {
   it('owes the hesitation reply until the room can say it', () => {
     const { d, p } = make();
     p.memoryQuietUntil = p.now + 20;
-    p.onMotif('hesitation');
+    p.onMotif.hesitation();
     expect(p.hesitationOwed).toBe(true);
     const during = run(d, 15).filter((c) => c.rule === 'motif-hesitation');
     expect(during).toEqual([]);

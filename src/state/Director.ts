@@ -555,7 +555,7 @@ export class Director {
     this.field.update(dt, v, this.memory, this.phase);
 
     if (!this.departing) {
-      for (const m of formed) this.onMotif(m);
+      for (const m of formed) this.onMotif[m]?.();
       // The turn into a new phase waits for a living memory to end (it would black out the room
       // in the middle of it), and a few seconds more.
       if (phaseChanged) {
@@ -2162,27 +2162,19 @@ export class Director {
     if (this.speakPhrase('motif-hesitation', p, { kind: 'chair' }, 8, 'whisper', 0.6)) this.hesitationOwed = false;
   }
 
-  private onMotif(m: Motif) {
-    switch (m) {
-      case 'hesitation':
-        // Motifs form once: a reply the room declined to say is owed, and said when it can be.
-        this.hesitationOwed = true;
-        this.payHesitation();
-        break;
-      case 'stillness':
-        this.reveal('dont-have-say', this.pacing.repeats('voice', this.now, 20) ? 20 : 2, 'motif-stillness', this.visitor.stillFor > 3 ? 'still' : 'emerge', 10);
-        break;
-      case 'warmth':
-        this.fragment('motif-warmth', FRAGMENT['vf-laugh-next-room'], { kind: 'beyond', surface: 'east' }, 3, 0.45);
-        break;
-      case 'distance':
-        this.reveal(this.rng.chance(0.5) ? 'far-enough' : 'happiest-unneeded', 2, 'motif-distance', 'emerge', 10);
-        break;
-      case 'wandering':
-        this.fragment('motif-wandering', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35);
-        break;
-    }
-  }
+  /** What a motif, as it forms (once a visit), brings. */
+  private readonly onMotif: Partial<Record<Motif, () => void>> = {
+    hesitation: () => {
+      // A reply the room declined to say is owed, and said when it can be.
+      this.hesitationOwed = true;
+      this.payHesitation();
+    },
+    stillness: () => this.reveal('dont-have-say', this.pacing.repeats('voice', this.now, 20) ? 20 : 2, 'motif-stillness', this.visitor.stillFor > 3 ? 'still' : 'emerge', 10),
+    warmth: () => this.fragment('motif-warmth', FRAGMENT['vf-laugh-next-room'], { kind: 'beyond', surface: 'east' }, 3, 0.45),
+    distance: () => this.reveal(this.rng.chance(0.5) ? 'far-enough' : 'happiest-unneeded', 2, 'motif-distance', 'emerge', 10),
+    wandering: () => this.fragment('motif-wandering', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35),
+  };
+
 
   /** When the visit's turn may sound, `want` seconds from now at the earliest, and whether with its dark. */
   private turnClear(want: number): { delay: number; dark: boolean } {
