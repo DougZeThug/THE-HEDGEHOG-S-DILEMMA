@@ -34,7 +34,7 @@ import { THRESHOLD_LINES } from './content/relations';
 import { AudioEngine } from './audio/AudioEngine';
 import { Ambience } from './audio/Ambience';
 import { Music } from './audio/Music';
-import { Voices, type VoicePlacement, type Played } from './audio/Voices';
+import { Voices, type VoicePlacement, type Played, type SfxKind } from './audio/Voices';
 import { openingScore, levelsAt, stageAt, ROOM_LEVELS, OPENING_WRITTEN, OPENING_SPOKEN, OPENING_UNFINISHED, type Score, type Levels, type Stage, type ScoreEvent } from './state/OpeningScore';
 import VOICE_TIMINGS from './content/voice-timings.json';
 import { Captions } from './ui/Captions';
@@ -389,7 +389,6 @@ export class App {
       // Never let a stuck audio session hold the visitor at the door.
       void this.audio.resume().catch(() => {});
       this.ambience = new Ambience(this.audio);
-      this.ambience.start();
       this.music = new Music(this.audio);
       this.voices = new Voices(this.audio);
       // What the opening needs comes first.
@@ -1447,7 +1446,7 @@ export class App {
         const c = this.chair.group.position;
         const place: VoicePlacement =
           ev.where === 'chair' ? { from: [c.x, 0.45, c.z] } : ev.where === 'door' ? { from: [0.9, 1.25, ROOM.halfD - 0.1] } : { from: [0, ROOM.height - 0.1, -0.95] };
-        const kind = ev.key.replace('sfx:', '') as 'switch' | 'chair-creak' | 'door' | 'cup' | 'graphite';
+        const kind = ev.key.replace('sfx:', '') as SfxKind;
         void this.voices.sound(kind, place, ev.gain).then((dur) => {
           if (dur > 0 && ev.caption) this.captions.show(ev.caption, Math.max(1.6, dur), true);
         });
@@ -1505,7 +1504,7 @@ export class App {
     // The room draws breath just before the laugh.
     this.audio?.silence(0.3, 2.6, 0.3);
     if (this.voices && this.audio) {
-      played = await this.voices.playLine('tender', text, writeKey ? { ...this.place({ kind: 'surface', phraseId: writeKey }) } : this.place({ kind: 'chair' }), 0.9, `phrase:${phraseId}`, {
+      played = await this.voices.playLine('tender', text, this.place(writeKey ? { kind: 'surface', phraseId: writeKey } : { kind: 'chair' }), 0.9, `phrase:${phraseId}`, {
         performances: [file], priority: true,
       });
     }
@@ -1707,7 +1706,7 @@ export class App {
       const p = cam.position;
       const f = cam.getWorldDirection(new THREE.Vector3());
       this.audio.updateListener(p.x, p.y, p.z, f.x, f.y, f.z);
-      this.ambience?.update(dt, env, this.time);
+      this.ambience?.update(env, this.time);
     }
 
     this.post.render();
@@ -1937,8 +1936,8 @@ export class App {
     let played: Played = { duration: 0 };
     if (this.voices && this.audio) {
       const assetKey = cue.assetId ?? (cue.phraseId ? `phrase:${cue.phraseId}` : undefined);
-      played = await this.voices.playLine(cue.kind, cue.text, { ...this.place(cue.position), tag: cue.tag }, cue.gain, assetKey, {
-        melody: cue.melody, synth: cue.synth, performances: cue.performances,
+      played = await this.voices.playLine(cue.kind, cue.text, this.place(cue.position), cue.gain, assetKey, {
+        melody: cue.melody, synth: cue.synth, performances: cue.performances, tag: cue.tag,
       });
       dur = played.duration;
     }

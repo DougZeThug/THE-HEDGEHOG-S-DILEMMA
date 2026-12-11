@@ -13,3 +13,5 @@ export const angleDiff = (a: number, b: number) => {
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
 };
+/** MIDI note number to frequency (Hz). */
+export const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);

@@ -2,6 +2,7 @@ import type { AudioEngine } from './AudioEngine';
 import type { Environment } from '../state/Director';
 import { Rng } from '../core/rng';
 import { ROOM } from '../world/layout';
+import { mtof } from '../core/math';
 
 /**
  * Room tone, built from parts:
@@ -18,7 +19,6 @@ const DRONE_CHORDS = [
   [34, 41, 48, 53], // Bb F C F
   [40, 47, 50, 54], // E B D F# — unsettled
 ];
-const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class Ambience {
   private hum: GainNode;
@@ -34,7 +34,6 @@ export class Ambience {
   private nextSwell = 25;
   private nextChord = 50;
   private chordIx = 0;
-  private started = false;
   /** Opening fade multiplier (0 → 1). */
   fade = 0;
   /**
@@ -139,21 +138,16 @@ export class Ambience {
     dl.start();
   }
 
-  start() {
-    this.started = true;
-  }
-
   /** After a memory: nothing passes outside and the drone keeps its chord until `until` (room time). */
   hold(until: number) {
     this.nextSwell = Math.max(this.nextSwell, until + 30 + this.rng.range(0, 15));
     this.nextChord = Math.max(this.nextChord, until + 35);
   }
 
-  update(_dt: number, env: Environment, t: number) {
-    if (!this.started) return;
+  update(env: Environment, t: number) {
     const a = this.a;
     const f = this.fade;
-    const k = 0.6 + 0.4 * a.intensity;
+    const k = a.intensityGain(0.4);
     const sc = this.score;
     a.ramp(this.hum.gain, (0.012 + 0.03 * env.hum) * f * sc.hum, 0.4);
     a.ramp(this.vent.gain, (0.006 + 0.055 * env.vent) * f * sc.vent, 1);

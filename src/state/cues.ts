@@ -1,4 +1,8 @@
-import type { Hand, Size, Surface, VoiceStyle } from '../content/types';
+import type { Hand, Size, Surface } from '../content/types';
+import type { SfxKind, VoiceKind } from '../audio/Voices';
+import type { Mood } from '../audio/Music';
+
+export type { VoiceKind };
 
 /**
  * Cues are the only way the composer talks to the world and the sound.
@@ -12,8 +16,6 @@ export type VoicePosition =
   | { kind: 'surface'; phraseId: string }
   /** Starts far away in a corner and drifts towards the chair while it plays. */
   | { kind: 'approach' };
-
-export type VoiceKind = VoiceStyle | 'laugh' | 'murmur' | 'breath' | 'hum';
 
 export type Cue =
   | { type: 'reveal'; phraseId: string; mode: 'emerge' | 'still'; seconds: number }
@@ -72,7 +74,7 @@ export type Cue =
     }
   | {
       type: 'music';
-      mood: 'warm' | 'tender' | 'uneasy' | 'sparse' | 'memory';
+      mood: Mood;
       notes: number;
       truncate: boolean;
       /** Play exactly these MIDI notes instead of composing. */
@@ -109,7 +111,7 @@ export type Cue =
   | { type: 'chairTurn'; x: number; z: number; amount: number }
   | { type: 'flash'; kind: 'warm' | 'cold'; amount: number; seconds: number }
   /** A small household sound: a door closing somewhere, a cup set down, the chair creaking. */
-  | { type: 'sound'; kind: 'door' | 'chair-creak' | 'cup'; position: VoicePosition; gain: number }
+  | { type: 'sound'; kind: SfxKind; position: VoicePosition; gain: number }
   /** Cut off a tagged sound, with a short fade. */
   | { type: 'stopVoice'; tag: string; fade: number }
   /** A faint warmth left at a place on the floor (chair-relative metres), fading over `seconds`. */

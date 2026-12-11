@@ -6,11 +6,11 @@ import { Voices } from '../src/audio/Voices';
 
 describe('when the room is still sounding a voice', () => {
   const voices = () => {
-    const v = new Voices({} as never);
-    (v as unknown as { play_: () => Promise<{ duration: number }> }).play_ = async () => ({ duration: 6 });
+    const v = new Voices({ intensityGain: () => 1 } as never);
+    (v as unknown as { voice: () => Promise<{ duration: number }> }).voice = async () => ({ duration: 6 });
     return v;
   };
-  const place = { kind: 'beyond' } as never;
+  const place = { nowhere: true } as const;
 
   it('a spoken line holds it', async () => {
     const v = voices();

@@ -1,34 +1,25 @@
-import type { AudioEngine } from './AudioEngine';
-import type { VoiceKind } from '../state/cues';
+import { cancelSpeech, type AudioEngine } from './AudioEngine';
+import type { VoiceStyle } from '../content/types';
 import { Rng, hashString } from '../core/rng';
 import { chooseSource, preloadStages, type Source } from './selection';
 import dialogue from '../content/dialogue.json';
 
 /**
- * Voices.
- *
- * Three sources, in order of preference:
+ * Voices, in order of preference:
  *  1. Recorded assets listed in /voices/manifest.json (keyed by fragment id or "phrase:<id>").
- *  2. Synthesised voice *textures*: formant-filtered whispers shaped by the syllables of
- *     the text, voiced murmurs heard through a wall, breath, laughter, humming. They are
- *     not meant to be intelligible — captions carry the words — they carry the body.
- *  3. Optional browser speech (off by default): intelligible but generic, non-spatial,
- *     and explicitly a fallback rather than the intended voice of the piece.
+ *  2. Synthesised textures for what has no recording: formant-filtered whispers shaped by the
+ *     syllables of the text, voices murmuring through a wall, a hummed tune. Not meant to be
+ *     intelligible (captions carry the words); they carry the body.
+ *  3. Optional browser speech (off by default): intelligible but generic and non-spatial.
+ * A recording that fails to load plays nothing.
  */
 
-export interface VoicePlacement {
-  /** Fixed position, or a path start→end over the duration. */
-  from?: [number, number, number];
-  to?: [number, number, number];
-  /** Behind a wall: muffled. */
-  muffled?: boolean;
-  /** No position at all: inside the head, drifting. */
-  nowhere?: boolean;
-  /** A recorded performance (gentler muffling, narrower drift). */
-  recording?: boolean;
-  /** Handle for cutting the sound off later. */
-  tag?: string;
-}
+export type VoiceKind = VoiceStyle | 'laugh' | 'murmur' | 'breath' | 'hum';
+export type SfxKind = 'door' | 'chair-creak' | 'cup' | 'switch' | 'graphite' | 'eraser';
+export type Vec3 = [number, number, number];
+
+/** A fixed position (or a path `from`→`to` over the duration), or nowhere: inside the head, drifting. */
+export type VoicePlacement = { from: Vec3; to?: Vec3; muffled?: boolean } | { nowhere: true };
 
 export interface PlayOptions {
   /** Recorded performance files for this phrase, best first for this moment. */
@@ -37,6 +28,17 @@ export interface PlayOptions {
   melody?: number[];
   /** Never substitute a recording. */
   synth?: boolean;
+  /** Ignore the limit of four voices at once. */
+  priority?: boolean;
+  /** Handle for cutting the sound off later (`stop`). */
+  tag?: string;
+}
+
+/** What was played: how long, when it starts on the audio clock, and which recording. */
+export interface Played {
+  duration: number;
+  startAt?: number;
+  file?: string;
 }
 
 /** Seconds per note of a given hummed melody (kept in step with the composer). */
@@ -59,7 +61,14 @@ interface Syllable {
   pauseAfter: number;
 }
 
-function measure(buf: AudioBuffer) {
+const LEVEL = (db: number) => Math.pow(10, db / 20);
+
+/**
+ * Gain to bring a recording toward -24 dBFS RMS without pushing its peak past -3 dBFS.
+ * Performances are only half-corrected: a take whispered "very quietly" should stay quieter
+ * than one where the voice rises, and their authored `levelDb` is applied on top.
+ */
+function normaliseGain(buf: AudioBuffer, partial: boolean): number {
   let sum = 0, peak = 0, n = 0;
   for (let ch = 0; ch < buf.numberOfChannels; ch++) {
     const d = buf.getChannelData(ch);
@@ -69,20 +78,8 @@ function measure(buf: AudioBuffer) {
       n++;
     }
   }
-  return { rms: Math.sqrt(sum / Math.max(1, n)) || 1e-6, peak: peak || 1e-6 };
-}
-
-/**
- * Gain to bring a recording toward -24 dBFS RMS without pushing its peak past -3 dBFS.
- * Performances are only half-corrected: a take whispered "very quietly" should stay quieter
- * than one where the voice rises, and their authored `levelDb` is applied on top.
- */
-function normaliseGain(buf: AudioBuffer, partial = false): number {
-  const { rms, peak } = measure(buf);
-  const target = Math.pow(10, -24 / 20);
-  const ceiling = Math.pow(10, -3 / 20);
-  const full = target / rms;
-  return Math.min(partial ? Math.sqrt(full) : full, ceiling / peak, 16);
+  const full = LEVEL(-24) / (Math.sqrt(sum / Math.max(1, n)) || 1e-6);
+  return Math.min(partial ? Math.sqrt(full) : full, LEVEL(-3) / (peak || 1e-6), 16);
 }
 
 /**
@@ -108,13 +105,13 @@ export function voicedGain(buf: AudioBuffer): number {
   if (!loud || !peak) return 1;
   const voiced = frames.filter((f) => f >= loud * 1e-3);
   const rms = Math.sqrt(voiced.reduce((a, f) => a + f, 0) / voiced.length);
-  return Math.min(Math.pow(10, -24 / 20) / rms, Math.pow(10, -3 / 20) / peak, 16);
+  return Math.min(LEVEL(-24) / rms, LEVEL(-3) / peak, 16);
 }
 
 /** Authored relative level of each performance file, in dB. */
 const LEVEL_DB = new Map<string, number>((dialogue.performances as { file: string; levelDb?: number }[]).map((p) => [p.file, p.levelDb ?? 0]));
 
-export function syllabify(text: string): Syllable[] {
+function syllabify(text: string): Syllable[] {
   const out: Syllable[] = [];
   const words = text.toLowerCase().replace(/[^a-z.,?!' ]/g, ' ').split(/\s+/).filter(Boolean);
   for (const raw of words) {
@@ -137,8 +134,6 @@ export function syllabify(text: string): Syllable[] {
 interface StyleDef {
   syll: number;
   formantShift: number;
-  voiced: boolean;
-  f0?: number;
   reverb: number;
   lowpass: number;
   gain: number;
@@ -146,60 +141,62 @@ interface StyleDef {
   attack: number;
 }
 
+/** Whispered manners (a distant voice always has its recorded texture). */
+const STYLES: Partial<Record<VoiceKind, StyleDef>> = {
+  whisper: { syll: 0.2, formantShift: 1, reverb: 0.35, lowpass: 5200, gain: 1, stressAmt: 0.35, attack: 0.03 },
+  tender: { syll: 0.25, formantShift: 0.92, reverb: 0.22, lowpass: 3200, gain: 1.05, stressAmt: 0.45, attack: 0.05 },
+  flat: { syll: 0.17, formantShift: 0.96, reverb: 0.04, lowpass: 7000, gain: 0.95, stressAmt: 0, attack: 0.008 },
+  child: { syll: 0.17, formantShift: 1.2, reverb: 0.3, lowpass: 6000, gain: 0.9, stressAmt: 0.4, attack: 0.025 },
+};
+
 /** Run when the browser has a moment (or soon, where there is no idle callback). */
 const idle = (f: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(() => f(), { timeout: 4000 }) : setTimeout(f, 500));
 
-const STYLES: Record<string, StyleDef> = {
-  whisper: { syll: 0.2, formantShift: 1, voiced: false, reverb: 0.35, lowpass: 5200, gain: 1, stressAmt: 0.35, attack: 0.03 },
-  tender: { syll: 0.25, formantShift: 0.92, voiced: false, reverb: 0.22, lowpass: 3200, gain: 1.05, stressAmt: 0.45, attack: 0.05 },
-  flat: { syll: 0.17, formantShift: 0.96, voiced: false, reverb: 0.04, lowpass: 7000, gain: 0.95, stressAmt: 0, attack: 0.008 },
-  child: { syll: 0.17, formantShift: 1.2, voiced: false, reverb: 0.3, lowpass: 6000, gain: 0.9, stressAmt: 0.4, attack: 0.025 },
-  distant: { syll: 0.19, formantShift: 1, voiced: true, f0: 165, reverb: 0.6, lowpass: 900, gain: 0.9, stressAmt: 0.5, attack: 0.03 },
+const fetchJson = async (url: string): Promise<Record<string, string[]>> => {
+  try {
+    const r = await fetch(url, { cache: 'no-cache' });
+    return r.ok ? await r.json() : {};
+  } catch {
+    return {};
+  }
 };
 
-/** What was played: how long, when it starts on the audio clock, and which recording. */
-export interface Played {
-  duration: number;
-  startAt?: number;
-  file?: string;
+/** Where a sound goes, how loud, and the handle that can cut it off. */
+interface Out {
+  place: VoicePlacement;
+  gain: number;
+  tag?: string;
 }
 
 export class Voices {
   private manifest: Record<string, string[]> = {};
-  private buffers = new Map<string, Promise<AudioBuffer | null>>();
-  private rng = new Rng(31);
-  speechFallback = false;
-  private active = 0;
-
-  constructor(private a: AudioEngine, private base = './voices/') {}
-
-  async loadManifest() {
-    try {
-      const r = await fetch(this.base + 'manifest.json', { cache: 'no-cache' });
-      if (r.ok) this.manifest = await r.json();
-    } catch {
-      this.manifest = {};
-    }
-  }
-
   /**
    * Takes generated but not kept yet, for the artist's previews only (`?vignette=`): read by `raw`
    * and `filesOf` where the manifest has nothing, never by `hasAsset`, so what visitors meet is
    * unchanged.
    */
   private preview: Record<string, string[]> = {};
+  private buffers = new Map<string, Promise<AudioBuffer | null>>();
+  /** Per-file gain that brings recordings to a common loudness (they arrive at arbitrary levels). */
+  private norm = new Map<string, number>();
+  private voiced = new WeakMap<AudioBuffer, number>();
+  private tagged = new Map<string, GainNode[]>();
+  private rng = new Rng(31);
+  private active = 0;
+  speechFallback = false;
+  /** When (performance.now() seconds) the room's last voice finishes sounding, wordless ones too. */
+  busyUntil = 0;
+  /** Where the most recent voice came from (for inspection in the browser playtest). */
+  lastSource: Source | null = null;
 
-  async loadPreview() {
-    try {
-      const r = await fetch(this.base + 'vignette-preview.json', { cache: 'no-cache' });
-      if (r.ok) this.preview = await r.json();
-    } catch {
-      this.preview = {};
-    }
+  constructor(private a: AudioEngine, private base = './voices/') {}
+
+  async loadManifest() {
+    this.manifest = await fetchJson(this.base + 'manifest.json');
   }
 
-  private filesFor(key: string): string[] | undefined {
-    return this.manifest[key]?.length ? this.manifest[key] : this.preview[key];
+  async loadPreview() {
+    this.preview = await fetchJson(this.base + 'vignette-preview.json');
   }
 
   get assetCount() {
@@ -210,21 +207,17 @@ export class Voices {
     return !!this.manifest[key]?.length;
   }
 
-  private voiced = new WeakMap<AudioBuffer, number>();
+  /** The recordings kept for a key, in manifest order (what `raw`'s take indexes). */
+  filesOf(key: string): readonly string[] {
+    return (this.manifest[key]?.length ? this.manifest[key] : this.preview[key]) ?? [];
+  }
+
   /** `voicedGain` of a decoded recording, measured once. */
   voicedLevel(buf: AudioBuffer): number {
     let g = this.voiced.get(buf);
     if (g === undefined) this.voiced.set(buf, (g = voicedGain(buf)));
     return g;
   }
-
-  /** The recordings kept for a key, in manifest order (what `raw`'s take indexes). */
-  filesOf(key: string): readonly string[] {
-    return this.filesFor(key) ?? [];
-  }
-
-  /** Per-file gain that brings recordings to a common loudness (they arrive at arbitrary levels). */
-  private norm = new Map<string, number>();
 
   private loadBuffer(file: string): Promise<AudioBuffer | null> {
     let p = this.buffers.get(file);
@@ -233,7 +226,7 @@ export class Voices {
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((b) => this.a.ctx.decodeAudioData(b))
         .then((buf) => {
-          this.norm.set(file, normaliseGain(buf, file.startsWith('dialogue/')) * Math.pow(10, (LEVEL_DB.get(file) ?? 0) / 20));
+          this.norm.set(file, normaliseGain(buf, file.startsWith('dialogue/')) * LEVEL(LEVEL_DB.get(file) ?? 0));
           return buf;
         })
         .catch(() => null);
@@ -247,317 +240,58 @@ export class Voices {
    * the take asked for, or the first. Kept decoded until `forget` lets it go.
    */
   async raw(key: string, take = 0): Promise<AudioBuffer | null> {
-    const files = this.filesFor(key);
-    if (!files?.length) return null;
-    return this.loadBuffer(files[Math.min(files.length - 1, Math.max(0, take))]);
+    const files = this.filesOf(key);
+    return files.length ? this.loadBuffer(files[Math.min(files.length - 1, Math.max(0, take))]) : null;
   }
 
   /** Let a memory's recordings go once it has finished (phones keep little decoded audio). */
   forget(keys: string[]): void {
-    for (const k of keys) for (const f of this.filesFor(k) ?? []) this.buffers.delete(f);
-  }
-
-  /** Loudness diagnostics for QA: file → [rms dBFS, peak dBFS, seconds]. */
-  async levels(): Promise<Record<string, [number, number, number]>> {
-    const out: Record<string, [number, number, number]> = {};
-    for (const files of Object.values(this.manifest))
-      for (const f of files) {
-        const b = await this.loadBuffer(f);
-        if (b) {
-          const { rms, peak } = measure(b);
-          out[f] = [+(20 * Math.log10(rms)).toFixed(1), +(20 * Math.log10(peak)).toFixed(1), +b.duration.toFixed(2)];
-        }
-      }
-    return out;
+    for (const k of keys) for (const f of this.filesOf(k)) this.buffers.delete(f);
   }
 
   /** Preload in stages, so a phone isn't asked to download every take on arrival. */
   preload(priority: string[] = []) {
-    // What the opening needs, before anything else.
     for (const k of priority) for (const f of this.manifest[k] ?? (k.endsWith('.mp3') ? [k] : [])) void this.loadBuffer(f);
     const { first, rest } = preloadStages(this.manifest);
     const later = () => {
       const next = rest.splice(0, 3);
-      if (!next.length) return;
-      void Promise.all(next.map((f) => this.loadBuffer(f))).then(() => idle(later));
+      if (next.length) void Promise.all(next.map((f) => this.loadBuffer(f))).then(() => idle(later));
     };
     void Promise.all(first.map((f) => this.loadBuffer(f))).then(() => idle(later));
   }
 
-  /** Build the spatial tail: [input] → (muffle) → panner/stereo → bus (+ reverb send). Returns input node. */
-  private chain(place: VoicePlacement, reverb: number, dur: number, gain: number): GainNode {
-    const c = this.a.ctx;
-    const t = c.currentTime;
-    const input = c.createGain();
-    input.gain.value = gain;
-    if (place.tag) {
-      const list = this.tagged.get(place.tag) ?? [];
-      list.push(input);
-      this.tagged.set(place.tag, list);
-      setTimeout(() => {
-        const l = this.tagged.get(place.tag!);
-        if (l) this.tagged.set(place.tag!, l.filter((n) => n !== input));
-      }, (dur + 6) * 1000);
-    }
-    let node: AudioNode = input;
-    if (place.muffled) {
-      // Through a wall. Recorded performances keep their breath and catches (they live at
-      // 1–3 kHz), so they are muffled more gently and made quieter instead.
-      const lp = c.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = place.recording ? 2200 : 750;
-      lp.Q.value = 0.4;
-      node.connect(lp);
-      node = lp;
-      if (place.recording) {
-        const wall = c.createGain();
-        wall.gain.value = 0.42;
-        node.connect(wall);
-        node = wall;
-      }
-    }
-    let outNode: AudioNode;
-    if (place.nowhere || !place.from) {
-      // Drifting, from no particular place — starting anywhere, not always toward the right.
-      const sp = c.createStereoPanner();
-      const depth = place.recording ? 0.2 : 0.55;
-      const phase = Math.random() * Math.PI * 2;
-      const len = Math.max(0.5, dur + 4);
-      const curve = new Float32Array(64);
-      for (let i = 0; i < curve.length; i++) curve[i] = depth * Math.sin(phase + 2 * Math.PI * 0.07 * (len * i) / (curve.length - 1));
-      sp.pan.setValueCurveAtTime(curve, t, len);
-      node.connect(sp);
-      outNode = sp;
-    } else {
-      const [x, y, z] = place.from;
-      // Speech stays intelligible across the room (and on a phone speaker): its place is
-      // carried by direction more than by distance loss.
-      const p = place.recording ? this.a.panner(x, y, z, 2.0, 0.6) : this.a.panner(x, y, z, 0.8, 1.15);
-      if (place.to) {
-        const [x2, y2, z2] = place.to;
-        p.positionX.setValueAtTime(x, t);
-        p.positionY.setValueAtTime(y, t);
-        p.positionZ.setValueAtTime(z, t);
-        p.positionX.linearRampToValueAtTime(x2, t + dur);
-        p.positionY.linearRampToValueAtTime(y2, t + dur);
-        p.positionZ.linearRampToValueAtTime(z2, t + dur);
-      }
-      node.connect(p);
-      outNode = p;
-    }
-    outNode.connect(this.a.buses.voices);
-    const send = c.createGain();
-    send.gain.value = reverb;
-    outNode.connect(send).connect(this.a.reverbIn);
-    // Detach after the sound is done.
-    setTimeout(() => {
-      try {
-        input.disconnect();
-        outNode.disconnect();
-        send.disconnect();
-      } catch {
-        /* already gone */
-      }
-    }, (dur + 6) * 1000);
-    return input;
-  }
-
-  /**
-   * Play a voice event. Returns its approximate duration (seconds) for captions.
-   */
-  async play(kind: VoiceKind, text: string | null, place: VoicePlacement, gain: number, assetKey?: string, opts: PlayOptions = {}): Promise<number> {
-    return (await this.playLine(kind, text, place, gain, assetKey, opts)).duration;
-  }
-
-  /**
-   * Play, and say what was played and when it starts (in the AudioContext's time), so writing
-   * can follow the words. The file may differ from the one asked for (a fallback take).
-   */
-  async playLine(kind: VoiceKind, text: string | null, place: VoicePlacement, gain: number, assetKey?: string, opts: PlayOptions & { priority?: boolean } = {}): Promise<Played> {
-    if (this.active >= 4 && !opts.priority) return { duration: 0 }; // never a crowd
+  /** Never a crowd: at most four voices at once (unless `priority`); the slot is held until the sound ends. */
+  private async slot<T extends { duration: number }>(priority: boolean, play: () => Promise<T>, none: T): Promise<T> {
+    if (this.active >= 4 && !priority) return none;
     this.active++; // reserve the slot before anything asynchronous
-    let out: Played = { duration: 0 };
+    let out = none;
     try {
-      out = await this.play_(kind, text, place, gain, opts.synth ? undefined : assetKey, opts);
+      out = await play();
     } finally {
       setTimeout(() => this.active--, out.duration * 1000 + 500);
     }
+    return out;
+  }
+
+  /**
+   * Play a voice, and say what was played and when it starts (in the AudioContext's time), so
+   * writing can follow the words. The file may differ from the one asked for (a fallback take).
+   */
+  async playLine(kind: VoiceKind, text: string | null, place: VoicePlacement, gain: number, assetKey?: string, opts: PlayOptions = {}): Promise<Played> {
+    const out = await this.slot(!!opts.priority, () => this.voice(kind, text, { place, gain: gain * this.a.intensityGain(0.45), tag: opts.tag }, assetKey, opts), { duration: 0 });
     this.busyUntil = Math.max(this.busyUntil, performance.now() / 1000 + out.duration);
     return out;
   }
 
-  /** When (performance.now() seconds) the room's last voice finishes sounding, wordless ones too. */
-  busyUntil = 0;
-
-  private tagged = new Map<string, GainNode[]>();
-  /** Where the most recent voice came from (for inspection and tests). */
-  lastSource: Source | null = null;
-
-  /**
-   * A small household sound somewhere: a door closing in another room, a cup set down,
-   * the chair creaking. Recorded if a clip exists (`sfx:<kind>`), otherwise synthesised.
-   */
-  async sound(kind: 'door' | 'chair-creak' | 'cup' | 'switch' | 'graphite' | 'eraser', place: VoicePlacement, gain: number): Promise<number> {
-    if (this.active >= 4) return 0;
-    this.active++;
-    let dur = 0;
-    try {
-      const g = gain * (0.55 + 0.45 * this.a.intensity);
-      const key = `sfx:${kind}`;
-      if (this.hasAsset(key)) {
-        const files = this.manifest[key];
-        const file = files[this.rng.int(0, files.length - 1)];
-        const buf = await this.loadBuffer(file);
-        if (buf) return (dur = this.playBuffer(buf, place, g * (this.norm.get(file) ?? 1), 0.45));
-      }
-      // No recording: a synthetic stand-in where one exists (a pencil has none: silence is better).
-      if (kind === 'graphite') return (dur = 0);
-      dur = kind === 'door' ? this.synthDoor(place, g) : kind === 'cup' ? this.synthCup(place, g) : kind === 'switch' ? this.synthClick(place, g) : kind === 'eraser' ? this.synthEraser(place, g) : this.synthCreak(place, g);
-      return dur;
-    } finally {
-      setTimeout(() => this.active--, dur * 1000 + 500);
-    }
-  }
-
-  /** A door closing: a soft low thud, then the latch. */
-  private synthDoor(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t = c.currentTime + 0.05;
-    const out = c.createGain();
-    const thud = c.createOscillator();
-    thud.frequency.setValueAtTime(78, t);
-    thud.frequency.exponentialRampToValueAtTime(48, t + 0.3);
-    const tg = c.createGain();
-    tg.gain.setValueAtTime(0, t);
-    tg.gain.linearRampToValueAtTime(0.9, t + 0.006);
-    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
-    thud.connect(tg).connect(out);
-    thud.start(t);
-    thud.stop(t + 0.5);
-    const n = this.a.noiseSource();
-    const nl = c.createBiquadFilter();
-    nl.type = 'lowpass';
-    nl.frequency.value = 260;
-    const ng = c.createGain();
-    ng.gain.setValueAtTime(0, t);
-    ng.gain.linearRampToValueAtTime(0.7, t + 0.004);
-    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    n.connect(nl).connect(ng).connect(out);
-    const latch = t + 0.11;
-    const lh = c.createBiquadFilter();
-    lh.type = 'bandpass';
-    lh.frequency.value = 2600;
-    lh.Q.value = 4;
-    const lg = c.createGain();
-    lg.gain.setValueAtTime(0, latch);
-    lg.gain.linearRampToValueAtTime(0.35, latch + 0.002);
-    lg.gain.exponentialRampToValueAtTime(0.0001, latch + 0.03);
-    n.connect(lh).connect(lg).connect(out);
-    n.start(t);
-    n.stop(t + 0.6);
-    const tail = this.chain({ ...place, muffled: place.muffled ?? true }, 0.55, 1.6, gain * 0.9);
-    out.connect(tail);
-    return 1.6;
-  }
-
-  /** An eraser: three short, uneven rubbing strokes of filtered noise, the last one shorter. */
-  private synthEraser(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t0 = c.currentTime + 0.02;
-    const src = this.a.noiseSource();
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2900;
-    bp.Q.value = 0.9;
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 5200;
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t0);
-    let t = t0;
-    for (const [len, peak] of [[0.16, 0.5], [0.13, 0.42], [0.09, 0.3]]) {
-      env.gain.setValueAtTime(0, t);
-      env.gain.linearRampToValueAtTime(gain * peak, t + len * 0.3);
-      env.gain.linearRampToValueAtTime(gain * peak * 0.6, t + len * 0.8);
-      env.gain.linearRampToValueAtTime(0, t + len);
-      t += len + 0.05 + this.rng.next() * 0.05;
-    }
-    src.connect(bp).connect(lp).connect(env).connect(this.chain(place, 0.15, t - t0 + 0.2, 1));
-    src.start(t0);
-    src.stop(t + 0.05);
-    return t - t0;
-  }
-
-  /** A cup set down: a short ceramic ring. */
-  /** A dry click: a few milliseconds of shaped noise. */
-  private synthClick(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t = c.currentTime + 0.01;
-    const src = this.a.noiseSource();
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2600;
-    bp.Q.value = 1.2;
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(gain * 0.9, t + 0.002);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-    src.connect(bp).connect(env).connect(this.chain(place, 0.2, 0.3, 1));
-    src.start(t);
-    src.stop(t + 0.08);
-    return 0.1;
-  }
-
-  private synthCup(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t = c.currentTime + 0.05;
-    const out = c.createGain();
-    for (const [f, a, d] of [[2380, 0.4, 0.35], [3710, 0.25, 0.22], [5620, 0.12, 0.12], [920, 0.18, 0.08]] as const) {
-      const o = c.createOscillator();
-      o.frequency.value = f * this.rng.range(0.98, 1.02);
-      const g = c.createGain();
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(a, t + 0.002);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(g).connect(out);
-      o.start(t);
-      o.stop(t + d + 0.05);
-    }
-    const tail = this.chain(place, 0.4, 1.2, gain * 0.35);
-    out.connect(tail);
-    return 1.2;
-  }
-
-  /** Old wood taking weight: a slow, rough creak. */
-  private synthCreak(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t = c.currentTime + 0.05;
-    const n = this.a.noiseSource();
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 14;
-    bp.frequency.setValueAtTime(310, t);
-    bp.frequency.linearRampToValueAtTime(540, t + 0.7);
-    const g = c.createGain();
-    g.gain.value = 0;
-    const flutter = c.createOscillator();
-    flutter.frequency.value = 23;
-    const fg = c.createGain();
-    fg.gain.value = 0.5;
-    flutter.connect(fg).connect(g.gain);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(1, t + 0.12);
-    env.gain.linearRampToValueAtTime(0.6, t + 0.55);
-    env.gain.linearRampToValueAtTime(0, t + 0.8);
-    n.connect(bp).connect(g).connect(env);
-    const tail = this.chain(place, 0.2, 1.2, gain * 1.6);
-    env.connect(tail);
-    n.start(t);
-    n.stop(t + 0.9);
-    flutter.start(t);
-    flutter.stop(t + 0.9);
-    return 1.2;
+  /** A small household sound somewhere (`sfx:<kind>`): a door in another room, a cup set down, the chair. */
+  async sound(kind: SfxKind, place: VoicePlacement, gain: number): Promise<number> {
+    const files = this.manifest[`sfx:${kind}`] ?? [];
+    const played = await this.slot(false, async () => {
+      const file = files.length ? files[this.rng.int(0, files.length - 1)] : '';
+      const buf = file ? await this.loadBuffer(file) : null;
+      return { duration: buf ? this.playBuffer(buf, { place, gain: gain * this.a.intensityGain(0.45) * (this.norm.get(file) ?? 1) }, 0.45) : 0 };
+    }, { duration: 0 });
+    return played.duration;
   }
 
   /** Cut off every sound carrying this tag, with a short fade (no click). */
@@ -572,49 +306,110 @@ export class Voices {
   }
 
   stopSpeech() {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    cancelSpeech();
   }
 
-  private async play_(kind: VoiceKind, text: string | null, place: VoicePlacement, gain: number, assetKey: string | undefined, opts: PlayOptions): Promise<Played> {
-    const g = gain * (0.55 + 0.45 * this.a.intensity);
+  private async voice(kind: VoiceKind, text: string | null, out: Out, assetKey: string | undefined, opts: PlayOptions): Promise<Played> {
     const src = chooseSource({
       manifest: this.manifest, assetKey, performances: opts.performances, text, kind,
       speechFallback: this.speechFallback, speechAvailable: 'speechSynthesis' in window, synthOnly: opts.synth,
       pick: (n) => this.rng.int(0, n - 1),
     });
     this.lastSource = src;
-    if (src.kind === 'recording' || src.kind === 'texture') {
-      const file = src.kind === 'recording' ? src.file : this.manifest[src.key][this.rng.int(0, this.manifest[src.key].length - 1)];
-      const buf = await this.loadBuffer(file);
-      if (buf) {
+    switch (src.kind) {
+      case 'recording':
+      case 'texture': {
+        const buf = await this.loadBuffer(src.file);
+        if (!buf) return { duration: 0 };
+        const recording = src.kind === 'recording';
         // Intelligible recordings sit a little above the room tone so words aren't masked.
-        const level = (this.norm.get(file) ?? 1) * (src.kind === 'recording' ? 1.35 : 1);
         // Recorded speech is dry; the room supplies the space. Flat delivery stays closest.
         const startAt = this.a.ctx.currentTime + 0.01;
-        const duration = this.playBuffer(buf, place, g * level, kind === 'flat' ? 0.05 : src.kind === 'recording' ? 0.22 : 0.3);
-        return { duration, startAt, file: src.kind === 'recording' ? file : undefined };
+        const duration = this.playBuffer(buf, { ...out, gain: out.gain * (this.norm.get(src.file) ?? 1) * (recording ? 1.35 : 1) }, kind === 'flat' ? 0.05 : recording ? 0.22 : 0.3);
+        return { duration, startAt, file: recording ? src.file : undefined };
       }
-    }
-    if (src.kind === 'speech' && text) return { duration: this.speak(text, kind, g) };
-    switch (kind) {
-      case 'breath':
-        return { duration: this.breath(place, g) };
-      case 'laugh':
-        return { duration: this.laugh(place, g) };
-      case 'murmur':
-        return { duration: this.murmur(place, g) };
-      case 'hum':
-        return { duration: opts.melody?.length ? this.humTune(place, g, opts.melody) : this.hum(place, g) };
-      default:
-        return { duration: this.utter(text ?? '...', STYLES[kind] ?? STYLES.whisper, place, g, hashString(text ?? kind)) };
+      case 'speech':
+        return { duration: this.speak(text ?? '', kind, out.gain) };
+      case 'synth': {
+        if (kind === 'murmur') return { duration: this.murmur(out) };
+        if (kind === 'hum') return { duration: opts.melody?.length ? this.humTune(out, opts.melody) : 0 };
+        const style = STYLES[kind];
+        return { duration: style ? this.utter(text ?? '...', style, out, hashString(text ?? kind)) : 0 };
+      }
     }
   }
 
-  private playBuffer(buf: AudioBuffer, place: VoicePlacement, gain: number, reverb: number): number {
+  /**
+   * The spatial tail: [input] → (muffle) → panner or drifting stereo → voices bus (+ reverb send).
+   * Returns the input. A recorded performance is muffled more gently and drifts less.
+   */
+  private chain({ place, gain, tag }: Out, reverb: number, dur: number, recording: boolean, muffled = 'from' in place && !!place.muffled): GainNode {
+    const c = this.a.ctx;
+    const t = c.currentTime;
+    const input = c.createGain();
+    input.gain.value = gain;
+    if (tag) this.tagged.set(tag, [...(this.tagged.get(tag) ?? []), input]);
+    let node: AudioNode = input;
+    if (muffled) {
+      // Through a wall. Recorded performances keep their breath and catches (they live at
+      // 1–3 kHz), so they are muffled more gently and made quieter instead.
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = recording ? 2200 : 750;
+      lp.Q.value = 0.4;
+      node = node.connect(lp);
+      if (recording) {
+        const wall = c.createGain();
+        wall.gain.value = 0.42;
+        node = node.connect(wall);
+      }
+    }
+    let outNode: AudioNode;
+    if ('nowhere' in place) {
+      // Drifting, from no particular place — starting anywhere, not always toward the right.
+      const sp = c.createStereoPanner();
+      const depth = recording ? 0.2 : 0.55;
+      const phase = Math.random() * Math.PI * 2;
+      const len = Math.max(0.5, dur + 4);
+      const curve = new Float32Array(64);
+      for (let i = 0; i < curve.length; i++) curve[i] = depth * Math.sin(phase + 2 * Math.PI * 0.07 * (len * i) / (curve.length - 1));
+      sp.pan.setValueCurveAtTime(curve, t, len);
+      outNode = node.connect(sp);
+    } else {
+      const [x, y, z] = place.from;
+      // Speech stays intelligible across the room (and on a phone speaker): its place is
+      // carried by direction more than by distance loss.
+      const p = recording ? this.a.panner(x, y, z, 2.0, 0.6) : this.a.panner(x, y, z, 0.8, 1.15);
+      if (place.to) {
+        const [x2, y2, z2] = place.to;
+        p.positionX.setValueAtTime(x, t);
+        p.positionY.setValueAtTime(y, t);
+        p.positionZ.setValueAtTime(z, t);
+        p.positionX.linearRampToValueAtTime(x2, t + dur);
+        p.positionY.linearRampToValueAtTime(y2, t + dur);
+        p.positionZ.linearRampToValueAtTime(z2, t + dur);
+      }
+      outNode = node.connect(p);
+    }
+    outNode.connect(this.a.buses.voices);
+    const send = c.createGain();
+    send.gain.value = reverb;
+    outNode.connect(send).connect(this.a.reverbIn);
+    // Let go once the sound is done.
+    setTimeout(() => {
+      if (tag) this.tagged.set(tag, (this.tagged.get(tag) ?? []).filter((n) => n !== input));
+      input.disconnect();
+      outNode.disconnect();
+      send.disconnect();
+    }, (dur + 6) * 1000);
+    return input;
+  }
+
+  private playBuffer(buf: AudioBuffer, out: Out, reverb: number): number {
     const c = this.a.ctx;
     const src = c.createBufferSource();
     src.buffer = buf;
-    const input = this.chain({ ...place, muffled: place.muffled, recording: true }, reverb, buf.duration, gain * 0.9);
+    const input = this.chain({ ...out, gain: out.gain * 0.9 }, reverb, buf.duration, true);
     // A few milliseconds of fade at each end: no clicks, whatever the file's edges are like.
     const env = c.createGain();
     const t = c.currentTime + 0.01;
@@ -627,35 +422,18 @@ export class Voices {
     return buf.duration;
   }
 
-
   private speak(text: string, kind: VoiceKind, gain: number): number {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = kind === 'flat' ? 0.95 : 0.8;
     u.pitch = kind === 'child' ? 1.3 : kind === 'flat' ? 0.8 : 0.95;
-    u.volume = Math.min(1, gain * (this.a.isMuted ? 0 : this.a.vol) * 0.8);
-    window.speechSynthesis.cancel();
+    u.volume = Math.min(1, gain * this.a.speechVolume * 0.8);
+    cancelSpeech();
     window.speechSynthesis.speak(u);
-    const dur = Math.max(1.5, text.split(/\s+/).length * 0.42);
-    return dur;
+    return Math.max(1.5, text.split(/\s+/).length * 0.42);
   }
 
-  /** Formant bank shared by whisper and voiced styles. */
-  private formantBank(source: AudioNode, shift: number, q: number, out: AudioNode): BiquadFilterNode[] {
-    const c = this.a.ctx;
-    const gains = [1, 0.7, 0.35];
-    return VOWELS['@'].map((f, i) => {
-      const bp = c.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = f * shift;
-      bp.Q.value = q * (i === 0 ? 0.8 : 1);
-      const g = c.createGain();
-      g.gain.value = gains[i] * (1 + i * 0.6);
-      source.connect(bp).connect(g).connect(out);
-      return bp;
-    });
-  }
-
-  private utter(text: string, st: StyleDef, place: VoicePlacement, gain: number, seed: number): number {
+  /** A whisper: noise through a formant bank that moves from vowel to vowel, with consonant hiss. */
+  private utter(text: string, st: StyleDef, out: Out, seed: number): number {
     const c = this.a.ctx;
     const r = new Rng(seed);
     const syl = syllabify(text);
@@ -669,27 +447,22 @@ export class Voices {
     lp.frequency.value = st.lowpass;
     const hp = c.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = st.voiced ? 90 : 350;
+    hp.frequency.value = 350;
     const sum = c.createGain();
-    sum.gain.value = st.voiced ? 0.5 : 2.2;
-    const tail = this.chain(place, st.reverb, dur + 1, gain * st.gain * 0.5);
-    sum.connect(env).connect(hp).connect(lp).connect(tail);
+    sum.gain.value = 2.2;
+    sum.connect(env).connect(hp).connect(lp).connect(this.chain({ ...out, gain: out.gain * st.gain * 0.5 }, st.reverb, dur + 1, false));
 
     const noise = this.a.noiseSource();
-    let osc: OscillatorNode | null = null;
-    let src: AudioNode = noise;
-    if (st.voiced) {
-      osc = c.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = (st.f0 ?? 160) * r.range(0.85, 1.2);
-      const mix = c.createGain();
-      const ng = c.createGain();
-      ng.gain.value = 0.12;
-      osc.connect(mix);
-      noise.connect(ng).connect(mix);
-      src = mix;
-    }
-    const bank = this.formantBank(src, st.formantShift, st.voiced ? 6 : 9, sum);
+    const bank = VOWELS['@'].map((f, i) => {
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f * st.formantShift;
+      bp.Q.value = 9 * (i === 0 ? 0.8 : 1);
+      const g = c.createGain();
+      g.gain.value = [1, 0.7, 0.35][i] * (1 + i * 0.6);
+      noise.connect(bp).connect(g).connect(sum);
+      return bp;
+    });
 
     // Consonant layer.
     const fric = c.createBiquadFilter();
@@ -718,51 +491,14 @@ export class Voices {
       env.gain.linearRampToValueAtTime(lvl, on + st.attack);
       env.gain.setTargetAtTime(lvl * 0.75, on + st.attack, d * 0.4);
       env.gain.setTargetAtTime(0, on + d * 0.8, 0.025);
-      if (osc) osc.frequency.setTargetAtTime((st.f0 ?? 160) * (s.stress ? 1.08 : 0.96) * (1 - (t - t0) / (dur * 6)), t, 0.04);
       t += d + s.pauseAfter;
     }
     noise.start(t0);
     noise.stop(t + 0.5);
-    if (osc) {
-      osc.start(t0);
-      osc.stop(t + 0.5);
-    }
     return dur;
   }
 
-  private breath(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t0 = c.currentTime + 0.05;
-    const n = this.a.noiseSource();
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 0.9;
-    const g = c.createGain();
-    g.gain.value = 0;
-    const cycles = 2;
-    const dur = cycles * 3.4;
-    const tail = this.chain(place, 0.15, dur, gain * 0.55);
-    n.connect(bp).connect(g).connect(tail);
-    for (let i = 0; i < cycles; i++) {
-      const t = t0 + i * 3.4;
-      // inhale
-      bp.frequency.setValueAtTime(900, t);
-      bp.frequency.linearRampToValueAtTime(1600, t + 1.1);
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.35, t + 0.9);
-      g.gain.linearRampToValueAtTime(0, t + 1.2);
-      // exhale
-      bp.frequency.setValueAtTime(1300, t + 1.5);
-      bp.frequency.linearRampToValueAtTime(700, t + 3.1);
-      g.gain.setValueAtTime(0, t + 1.4);
-      g.gain.linearRampToValueAtTime(0.5, t + 1.7);
-      g.gain.linearRampToValueAtTime(0, t + 3.1);
-    }
-    n.start(t0);
-    n.stop(t0 + dur + 0.2);
-    return dur;
-  }
-
+  /** One voiced syllable: a sawtooth through a vowel's formants, with a breathy onset. */
   private voicedPulse(f0: number, out: AudioNode, vowel: Formants, t: number, d: number, lvl: number) {
     const c = this.a.ctx;
     const o = c.createOscillator();
@@ -784,7 +520,6 @@ export class Voices {
       fg.gain.value = [1, 0.6, 0.3][i];
       o.connect(bp).connect(fg).connect(sum);
     });
-    // breathy aspiration on the onset
     const n = this.a.noiseSource();
     const hg = c.createGain();
     hg.gain.setValueAtTime(0.08 * lvl, t);
@@ -797,36 +532,12 @@ export class Voices {
     n.stop(t + 0.08);
   }
 
-  private laugh(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const t0 = c.currentTime + 0.05;
-    const r = this.rng;
-    let end = t0;
-    const out = c.createGain();
-    out.gain.value = 1;
-    const voices = r.chance(0.6) ? 2 : 1;
-    for (let v = 0; v < voices; v++) {
-      const f0 = v === 0 ? r.range(210, 270) : r.range(140, 180);
-      let t = t0 + v * r.range(0.25, 0.7);
-      const pulses = r.int(5, 9);
-      for (let i = 0; i < pulses; i++) {
-        const d = r.range(0.08, 0.12);
-        this.voicedPulse(f0 * (1 - i * 0.025), out, VOWELS.a, t, d, (1 - i / (pulses + 2)) * 0.5);
-        t += d + r.range(0.06, 0.1);
-      }
-      end = Math.max(end, t);
-    }
-    const dur = end - t0 + 0.5;
-    const tail = this.chain({ ...place, muffled: place.muffled ?? true }, 0.45, dur, gain * 0.6);
-    out.connect(tail);
-    return dur;
-  }
-
-  private murmur(place: VoicePlacement, gain: number): number {
+  /** Two people talking through a wall: turns of voiced syllables, a low voice and a higher one. */
+  private murmur(out: Out): number {
     const c = this.a.ctx;
     const r = this.rng;
     const turns = r.int(3, 5);
-    const out = c.createGain();
+    const sum = c.createGain();
     let t = c.currentTime + 0.1;
     const t0 = t;
     for (let i = 0; i < turns; i++) {
@@ -835,61 +546,18 @@ export class Voices {
       for (let k = 0; k < n; k++) {
         const d = r.range(0.11, 0.2);
         const v = r.pick(Object.values(VOWELS));
-        this.voicedPulse(f0 * (1 + 0.1 * Math.sin(k * 0.9)) * (1 - k / (n * 8)), out, v, t, d, k === 0 ? 0.45 : 0.32);
+        this.voicedPulse(f0 * (1 + 0.1 * Math.sin(k * 0.9)) * (1 - k / (n * 8)), sum, v, t, d, k === 0 ? 0.45 : 0.32);
         t += d + r.range(0.01, 0.06);
       }
       t += r.range(0.3, 0.8);
     }
     const dur = t - t0;
-    const tail = this.chain({ ...place, muffled: true }, 0.4, dur, gain * 0.55);
-    out.connect(tail);
+    sum.connect(this.chain({ ...out, gain: out.gain * 0.55 }, 0.4, dur, false, true));
     return dur;
   }
 
-  private hum(place: VoicePlacement, gain: number): number {
-    const c = this.a.ctx;
-    const r = this.rng;
-    const scale = [0, 2, 4, 7, 9, 12];
-    const base = r.range(190, 230);
-    const o = c.createOscillator();
-    o.type = 'triangle';
-    const g = c.createGain();
-    g.gain.value = 0;
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 900;
-    const nasal = c.createBiquadFilter();
-    nasal.type = 'peaking';
-    nasal.frequency.value = 270;
-    nasal.gain.value = 8;
-    let t = c.currentTime + 0.1;
-    const t0 = t;
-    let idx = 2;
-    const notes = r.int(6, 10);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.4, t + 0.3);
-    for (let i = 0; i < notes; i++) {
-      idx = Math.max(0, Math.min(scale.length - 1, idx + r.pick([-1, 1, -2, 1, 0])));
-      o.frequency.setTargetAtTime(base * Math.pow(2, scale[idx] / 12), t, 0.06);
-      const d = r.range(0.35, 0.8) * (i === notes - 1 ? 1.8 : 1);
-      g.gain.setTargetAtTime(r.range(0.25, 0.4), t, 0.05);
-      t += d;
-      if (r.chance(0.2)) {
-        g.gain.setTargetAtTime(0.02, t - 0.05, 0.04);
-        t += 0.2;
-      }
-    }
-    g.gain.setTargetAtTime(0, t, 0.2);
-    const dur = t - t0 + 0.8;
-    const tail = this.chain({ ...place, muffled: place.muffled ?? true }, 0.4, dur, gain * 0.5);
-    o.connect(nasal).connect(lp).connect(g).connect(tail);
-    o.start(t0);
-    o.stop(t + 1);
-    return dur;
-  }
-
-  /** Hum a given tune, one note per HUM_NOTE seconds, legato, with breaths at the rests. */
-  private humTune(place: VoicePlacement, gain: number, melody: number[]): number {
+  /** Hum a given tune through a wall, one note per HUM_NOTE seconds, legato, with breaths at the rests. */
+  private humTune(out: Out, melody: number[]): number {
     const c = this.a.ctx;
     const base = 205;
     const o = c.createOscillator();
@@ -916,8 +584,7 @@ export class Voices {
     }
     g.gain.setTargetAtTime(0, t, 0.25);
     const dur = t - t0 + 0.6;
-    const tail = this.chain({ ...place, muffled: place.muffled ?? true }, 0.4, dur, gain * 0.5);
-    o.connect(nasal).connect(lp).connect(g).connect(tail);
+    o.connect(nasal).connect(lp).connect(g).connect(this.chain({ ...out, gain: out.gain * 0.5 }, 0.4, dur, false, true));
     o.start(t0);
     o.stop(t + 1);
     return dur;
