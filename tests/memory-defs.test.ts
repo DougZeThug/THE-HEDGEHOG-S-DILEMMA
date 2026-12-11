@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEMORIES, sheetId } from '../src/memory/defs';
+import { MEMORIES } from '../src/memory/defs';
 import { memorySchema } from '../src/memory/sheets';
 import { cueKind } from '../src/memory/cueSheet';
-import state from '../src/memory/theatre-state.json';
 import { SYNTH_KINDS } from '../src/memory/synthSounds';
 import { WOODS_KINDS } from '../src/memory/synthWoods';
 
@@ -12,14 +11,10 @@ const ROOT = join(__dirname, '..');
 const manifest = JSON.parse(readFileSync(join(ROOT, 'public/voices/manifest.json'), 'utf8')) as Record<string, string[]>;
 
 describe('the living memories, as defined and committed', () => {
-  // What plays (the committed timeline), as [start, end, ease] of a window track's first segment.
-  type Key = { position: number; handles: number[] };
-  const committed = (id: string, prop: string) => {
-    const sheet = (state as unknown as { sheetsById: Record<string, { sequence: { tracksByObject: Record<string, { trackData: Record<string, { keyframes: Key[] }>; trackIdByPropPath: Record<string, string> }> } }> }).sheetsById[id];
-    const o = sheet.sequence.tracksByObject.window;
-    const [a, b] = o.trackData[o.trackIdByPropPath[`["${prop}"]`]].keyframes;
-    // (A straight segment leaves its key with the handle (1/3, 1/3).)
-    return [a.position, b.position, Math.abs(a.handles[3] - 1 / 3) < 1e-6 ? 'linear' : 'soft'];
+  // What plays (the timeline), as [start, end, ease] of a window track's first segment.
+  const committed = (art: string, variant: string, prop: string) => {
+    const [a, b] = MEMORIES[art].seed(variant).tracks[`window.${prop}`];
+    return [a[0], b[0], a[2] === 'linear' ? 'linear' : 'soft'];
   };
   // A script's own copy of the clocks, so running it again keeps them.
   const scriptClock = (file: string, name: string) => {
@@ -38,10 +33,10 @@ describe('the living memories, as defined and committed', () => {
       // What the baked map was timed on (the script writes it to the manifest).
       const manifest = JSON.parse(readFileSync(join(ROOT, `public/memories/${art}/manifest.json`), 'utf8'));
       const clocks = manifest.living[variant].orderClocks as { drawn: unknown[]; coloured: unknown[] };
-      expect(clocks.drawn).toEqual(committed(id, 'sketch'));
-      expect(clocks.coloured).toEqual(committed(id, 'reveal'));
-      expect(scriptClock(script, 'DRAWN')).toEqual(committed(id, 'sketch'));
-      expect(scriptClock(script, 'COLOURED')).toEqual(committed(id, 'reveal'));
+      expect(clocks.drawn).toEqual(committed(art, variant, 'sketch'));
+      expect(clocks.coloured).toEqual(committed(art, variant, 'reveal'));
+      expect(scriptClock(script, 'DRAWN')).toEqual(committed(art, variant, 'sketch'));
+      expect(scriptClock(script, 'COLOURED')).toEqual(committed(art, variant, 'reveal'));
     });
   }
   for (const def of Object.values(MEMORIES)) {
@@ -94,8 +89,6 @@ describe('the living memories, as defined and committed', () => {
           for (const [t, f] of (seed.tracks['figure:b.turn'] ?? []) as [number, number][]) expect(f, `figure:b.turn at ${t}`).toBeLessThanOrEqual(near && near.heads.cells >= 2 ? 1 : 0);
           for (const [f, sizes] of files) for (const s of sizes) expect(existsSync(join(ROOT, 'public/memories', def.art, `${f}${s}.webp`)), f + s).toBe(true);
         }
-        // And the committed timeline has the sheet (production never plays the fallbacks).
-        expect((state as { sheetsById: Record<string, unknown> }).sheetsById[sheetId(def.id, v)]).toBeDefined();
       }
     });
   }

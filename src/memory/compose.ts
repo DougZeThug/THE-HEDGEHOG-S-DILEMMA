@@ -1,8 +1,8 @@
 import type { Values } from './types';
 
 /**
- * The one place authored and procedural values meet. Theatre.js writes the authored base (where a
- * layer is, how opaque, how warm the light); GSAP's behaviours write transient envelopes (the
+ * The one place authored and procedural values meet. The timeline gives the authored base (where a
+ * layer is, how opaque, how warm the light); behaviours.ts gives transient envelopes (the
  * emergence, the dissolve, a graceful exit, the curtain's breathing). Each field has one writer;
  * this function composes them deterministically into what is drawn and heard.
  *

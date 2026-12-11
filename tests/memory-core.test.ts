@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import gsap from 'gsap';
 import { compose, FULL, weightsFor } from '../src/memory/compose';
-import { lifeTimeline, leaveTimeline } from '../src/memory/behaviours';
+import { lifeEnv, leaveEnv } from '../src/memory/behaviours';
 import { CueDispatch } from '../src/memory/cueDispatch';
 import { MemoryPlaybackController, type AudioSink } from '../src/memory/MemoryPlaybackController';
 import type { Marker, Sections, TimelineSource, Values } from '../src/memory/types';
@@ -74,7 +73,6 @@ function controller(extra: Partial<ConstructorParameters<typeof MemoryPlaybackCo
     entrance: 1.5,
     sways: [{ key: 'sway:curtain.x', amp: 0.02, period: 5, at: 6 }],
     exit: 1.2,
-    residue: { rise: 1.5, hold: 3, fall: 3 },
     maxHold: 40,
     tail: 2,
     onState: (s) => states.push(s),
@@ -107,63 +105,26 @@ describe('compose: one writer per field', () => {
   });
 });
 
-describe('behaviours: paused GSAP timelines on the room clock', () => {
-  it('seeking forward and back gives the same values; killing leaves nothing behind', () => {
-    const before = gsap.globalTimeline.getChildren().length;
-    const env: Values = {};
-    const tl = lifeTimeline(env, { reduced: false, entrance: 2, sways: [{ key: 'sway:curtain.x', amp: 0.02, period: 4, at: 2 }] });
-    expect(tl.paused()).toBe(true);
-    expect(tl.labels.in).toBe(0);
-    expect(tl.labels.living).toBe(2);
-    const sample = (t: number) => (tl.time(t, true), [env.emerge, env['sway:curtain.x']]);
-    const a = sample(3.1), b = sample(9), c = sample(3.1);
-    expect(c).toEqual(a);
-    expect(b[0]).toBe(1);
-    tl.kill();
-    expect(gsap.globalTimeline.getChildren().length).toBe(before);
-  });
-
+describe('behaviours: envelopes as functions of the memory\'s own time', () => {
+  const sway = (at: number) => [{ key: 'sway:curtain.x', amp: 0.02, period: 4, at }];
   it('a breath starts from stillness, never from its full amplitude', () => {
-    const env: Values = {};
-    const tl = lifeTimeline(env, { reduced: false, entrance: 2, sways: [{ key: 'sway:curtain.x', amp: 0.02, period: 4, at: 5 }] });
-    for (const t of [0, 2, 4.9]) {
-      tl.time(t, true);
-      expect(env['sway:curtain.x']).toBe(0);
-    }
-    tl.time(5.4, true);
-    expect(Math.abs(env['sway:curtain.x'])).toBeLessThan(0.005);
-    tl.time(7, true);
-    expect(env['sway:curtain.x']).toBeCloseTo(0.02, 6);
-    tl.time(2, true); // seeking back is still again
-    expect(env['sway:curtain.x']).toBe(0);
-    tl.kill();
+    const at = (t: number) => lifeEnv(t, { reduced: false, entrance: 2, sways: sway(5) })['sway:curtain.x'];
+    for (const t of [0, 2, 4.9]) expect(at(t)).toBe(0);
+    expect(Math.abs(at(5.4))).toBeLessThan(0.005);
+    expect(at(7)).toBeCloseTo(0.02, 6);
+    expect(at(9)).toBeCloseTo(-0.02, 6);
+    expect(lifeEnv(9, { reduced: false, entrance: 2, sways: [] }).emerge).toBe(1);
   });
 
   it('reduced motion: no sway at all, and a slower entrance', () => {
-    const env: Values = {};
-    const tl = lifeTimeline(env, { reduced: true, entrance: 2, sways: [{ key: 'sway:curtain.x', amp: 0.02, period: 4, at: 0 }] });
-    tl.time(2, true);
-    expect(env.emerge).toBeLessThan(1);
-    tl.time(10, true);
-    expect(env['sway:curtain.x']).toBe(0);
-    tl.kill();
+    expect(lifeEnv(2, { reduced: true, entrance: 2, sways: sway(0) }).emerge).toBeLessThan(1);
+    expect(lifeEnv(10, { reduced: true, entrance: 2, sways: sway(0) })['sway:curtain.x']).toBe(0);
   });
 
-  it('leaving: natural dissolves, interrupted exits; the residue rises and falls', () => {
-    const env: Values = {};
-    const nat = leaveTimeline(env, { reduced: false, mode: 'natural', dissolve: 4, exit: 1.2, residue: { rise: 1, hold: 2, fall: 2 } });
-    nat.time(4, true);
-    expect(env.dissolve).toBeCloseTo(1, 6);
-    expect(env.exit).toBe(1);
-    nat.time(2.4 + 1 + 1, true);
-    expect(env.residue).toBeCloseTo(1, 3);
-    nat.time(nat.duration(), true);
-    expect(env.residue).toBeCloseTo(0, 3);
-    nat.kill();
-    const int = leaveTimeline(env, { reduced: false, mode: 'interrupt', dissolve: 4, exit: 1.2 });
-    int.time(1.2, true);
-    expect(env.exit).toBeCloseTo(0, 6);
-    int.kill();
+  it('leaving: natural dissolves, interrupted exits', () => {
+    expect(leaveEnv(4, { mode: 'natural', seconds: 4 })).toEqual({ dissolve: 1, exit: 1 });
+    expect(leaveEnv(1.2, { mode: 'interrupt', seconds: 1.2 }).exit).toBe(0);
+    expect(leaveEnv(0.6, { mode: 'interrupt', seconds: 1.2 }).dissolve).toBeCloseTo(0.3, 6);
   });
 });
 
@@ -342,20 +303,7 @@ describe('the playback controller: one clock, a clear lifecycle', () => {
     expect(c.scrub(21).state).toBe('residue');
   });
 
-  it("GSAP's ticker never runs a loop of its own, however the memory is stepped or scrubbed", async () => {
-    const { c } = controller();
-    c.start();
-    run(c, 30);
-    c.scrub(4);
-    c.scrub(19);
-    const frame = gsap.ticker.frame;
-    await new Promise((r) => setTimeout(r, 150));
-    expect(gsap.ticker.frame).toBe(frame);
-    c.dispose();
-  });
-
-  it('a hundred rapid starts and stops leave no timelines and no sound behind', () => {
-    const before = gsap.globalTimeline.getChildren().length;
+  it('a hundred rapid starts and stops leave no sound behind', () => {
     let live = 0;
     for (let i = 0; i < 100; i++) {
       const { c, audio } = controller();
@@ -368,6 +316,5 @@ describe('the playback controller: one clock, a clear lifecycle', () => {
       live += audio.live;
     }
     expect(live).toBe(0);
-    expect(gsap.globalTimeline.getChildren().length).toBe(before);
   });
 });

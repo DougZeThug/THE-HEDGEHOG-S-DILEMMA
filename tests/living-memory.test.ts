@@ -4,15 +4,14 @@ import { WASH, washInputs, washOf } from '../src/world/living/wash';
 import { MemoryWindow } from '../src/world/MemoryWindow';
 import { compose, FULL, weightsFor } from '../src/memory/compose';
 import { coverQuad, squareToQuad, visiblePart } from '../src/world/living/Immersion';
-import { useInitialState, sheetSource } from '../src/memory/theatre';
+import { timeline } from '../src/memory/timeline';
 import { memorySchema } from '../src/memory/sheets';
-import { CUT as CUT_AT, MEMORIES, SHOTS, WOODLAND as WOODLAND_DEF, WOODLAND_FILM, sheetId } from '../src/memory/defs';
+import { CUT as CUT_AT, MEMORIES, SHOTS, WOODLAND as WOODLAND_DEF, WOODLAND_FILM } from '../src/memory/defs';
 import { FilmScene } from '../src/memory/living/FilmScene';
 import { WOODLAND_FILM_SPEC, closeCover } from '../src/memory/living/woodlandFilm';
 import { SCENE_MEMORIES } from '../src/content/memories';
 import { MemoryPlaybackController } from '../src/memory/MemoryPlaybackController';
 import { renderCicadas, renderWoods, cicada, midPhrases, RATE, TIMES } from '../src/memory/synthWoods';
-import state from '../src/memory/theatre-state.json';
 import manifest from '../public/memories/woodland/manifest.json';
 
 // The woodland memory (docs/reviews/2026-10-woodland.md): its people's involuntary life, the
@@ -70,9 +69,8 @@ describe('the way in: one homography from the wall to the view', () => {
 });
 
 describe('the ending: a cut, on one frame', () => {
-  useInitialState(state as never);
   const def = MEMORIES.woodland;
-  const src = sheetSource(sheetId('woodland', 'afternoon'), memorySchema(def.layers, true), { sections: def.sections, markers: def.markers });
+  const src = timeline(def.seed('afternoon'), memorySchema(def.layers, true), { sections: def.sections, markers: def.markers });
   const CUT = CUT_AT;
   const F = WOODLAND_FILM;
   /** The film's frame where the dusk begins (its fourth shot's first). */
@@ -241,7 +239,7 @@ describe("which memories lie under the room's writing (the App's wiring, through
   // writing washed as the App washes it (src/App.ts, washUnderPainting).
   const play = (id: string, variant: string, gentle = false) => {
     const def = MEMORIES[id];
-    const src = sheetSource(sheetId(id, variant), memorySchema(def.layers, def.living), { sections: def.sections, markers: def.markers });
+    const src = timeline(MEMORIES[id].seed(variant), memorySchema(def.layers, def.living), { sections: def.sections, markers: def.markers });
     const scene = def.living && scenes[variant] ? { colourAt: () => 0.2 } : null;
     const c = new MemoryPlaybackController({ timeline: src, weights: weightsFor(false, gentle), reduced: false, entrance: Math.min(2, src.sections.active * 0.4), sways: def.sways, exit: def.exit, maxHold: Math.max(def.maxHold, src.sections.exit), tail: def.tail, living: !!scene });
     c.start();
@@ -335,7 +333,7 @@ describe("which memories lie under the room's writing (the App's wiring, through
 describe('the afternoon as a film: its shots at their own speed, the two of them close, her glance', () => {
   // (The committed timeline: the state was set for the cut's tests, above.)
   const def = MEMORIES.woodland;
-  const src = sheetSource(sheetId('woodland', 'afternoon'), memorySchema(def.layers, true), { sections: def.sections, markers: def.markers });
+  const src = timeline(def.seed('afternoon'), memorySchema(def.layers, true), { sections: def.sections, markers: def.markers });
   const F = WOODLAND_FILM;
   const seconds = F.frames / F.fps;
 

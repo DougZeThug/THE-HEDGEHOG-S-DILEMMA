@@ -1,5 +1,5 @@
 /**
- * What a memory's sounds are. Timing lives on the authored timeline (Theatre markers such as
+ * What a memory's sounds are. Timing lives on the authored timeline (markers such as
  * `sfx:spoon`, `bed:kitchen`, `music:kitchen`, which the artist moves in Studio); the cue sheet
  * says what each marker sounds like and where it is. A marker with no entry is silent.
  *

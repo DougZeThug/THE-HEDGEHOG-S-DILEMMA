@@ -1,13 +1,12 @@
-import { lifeTimeline, leaveTimeline, type Sway } from './behaviours';
+import { leaveEnv, lifeEnv, type Leave, type Sway } from './behaviours';
 import { compose, type Weights } from './compose';
-import { seek } from './gsapClock';
 import { CueDispatch, type Due } from './cueDispatch';
-import type { Lifecycle, Marker, MemoryFrame, ReleaseReason, Sections, TimelineSource, Values } from './types';
+import type { Lifecycle, Marker, MemoryFrame, ReleaseReason, Sections, TimelineSource } from './types';
 
 /**
  * The one owner of a playing memory: its lifecycle and its local time. The App steps it once a
  * frame with the room's dt (0 while hidden or paused); it positions the authored timeline
- * (Theatre.js, through a TimelineSource), positions its procedural behaviours (paused GSAP
+ * (through a TimelineSource), positions its procedural behaviours (envelopes of
  * timelines), composes the two, and hands the audio the events that fall due. Nothing else
  * advances a memory.
  *
@@ -53,8 +52,6 @@ export interface PlaybackOptions {
   sways: Sway[];
   /** Seconds of a graceful early exit. */
   exit: number;
-  /** The residue envelope (sunlight staying in the room), only after a natural close. */
-  residue?: { rise: number; hold: number; fall: number };
   /** The longest the living scene is held before the memory closes itself (the Director usually releases it first). */
   maxHold: number;
   /** Seconds sound may run on after the image has gone. */
@@ -71,9 +68,7 @@ export class MemoryPlaybackController {
   private _t = 0;
   private pos = 0;
   private paused = false;
-  private env: Values = {};
-  private life: gsap.core.Timeline;
-  private leave: gsap.core.Timeline | null = null;
+  private leave: Leave | null = null;
   private released = 0;
   private mode: 'natural' | 'interrupt' = 'natural';
   private hard = false;
@@ -87,7 +82,6 @@ export class MemoryPlaybackController {
   private still = false;
 
   constructor(private o: PlaybackOptions) {
-    this.life = lifeTimeline(this.env, { reduced: o.reduced, entrance: o.entrance, sways: o.sways });
     // (Handed out up to 0.75 s ahead: the sound is sent ahead of the picture by up to 0.3 s, and
     // a slow frame just before the cut must not leave the evening to come in late: QA, 2026-10-20.)
     this.dispatch = new CueDispatch(o.timeline.markers, 0.75);
@@ -155,13 +149,7 @@ export class MemoryPlaybackController {
     this.mode = !hard && this.pos >= this.holdAt - 0.05 ? 'natural' : 'interrupt';
     this.released = this._t;
     const dissolve = Math.max(0.5, this.s.residue - this.s.exit);
-    this.leave = leaveTimeline(this.env, {
-      reduced: this.o.reduced,
-      mode: this.mode,
-      dissolve,
-      exit: hard ? 0.3 : this.o.exit,
-      residue: this.mode === 'natural' ? this.o.residue : undefined,
-    });
+    this.leave = { mode: this.mode, seconds: (this.mode === 'natural' ? dissolve : hard ? 0.3 : this.o.exit) * (this.o.reduced ? 1.6 : 1) };
     // The sound goes with the picture: under reduced motion the picture's withdrawal is slower, and so is its fade.
     this.o.audio?.release(this.mode, hard ? 0.3 : (this.mode === 'natural' ? dissolve : this.o.exit) * (this.o.reduced ? 1.6 : 1), !hard);
     this.set('withdrawing');
@@ -243,7 +231,7 @@ export class MemoryPlaybackController {
         if (this.mode === 'natural') this.pos = Math.min(s.end, s.exit + since);
         const exitTime = this.hard ? 0.3 : this.o.exit * (this.o.reduced ? 1.6 : 1);
         if (this._state === 'withdrawing' && (this.mode === 'natural' ? this.pos >= s.residue : since >= exitTime)) this.set('residue');
-        const leaveEnd = Math.max(this.leave?.duration() ?? 0, this.mode === 'natural' ? s.end - s.exit : 0);
+        const leaveEnd = Math.max(this.leave?.seconds ?? 0, this.mode === 'natural' ? s.end - s.exit : 0);
         // A hard release (a switch, leaving, a long hide) has no tail.
         if (since >= leaveEnd + (this.hard ? 0 : this.o.tail)) {
           this.complete();
@@ -252,11 +240,7 @@ export class MemoryPlaybackController {
         break;
       }
     }
-    seek(this.life, t);
-    if (this.leave) seek(this.leave, t - this.released);
-    const base = this.o.timeline.at(this.pos);
-    const env = { ...this.env };
-    const frame: MemoryFrame = { state: this._state, t, position: this.pos, base, env, final: compose(base, env, this.o.weights, this.o.living) };
+    const frame = this.frameAt(t, this.pos);
     this.last = frame;
     const due = this.dispatch.advance(this.pos, limit);
     if (due.length) for (const m of this.o.audio?.play(due, now) ?? []) this.dispatch.unfire(m);
@@ -264,7 +248,7 @@ export class MemoryPlaybackController {
   }
 
   /**
-   * The editor scrubbing (Theatre Studio, or the editor's slider): show the sequence at `position`
+   * Held at a position (a playtest's capture): show the sequence at `position`
    * as if played naturally, with nothing audible fired by the jump.
    */
   scrub(position: number): MemoryFrame {
@@ -278,41 +262,23 @@ export class MemoryPlaybackController {
     else if (p < s.residue) this.set('withdrawing');
     else this.set('residue');
     if (p >= s.exit) {
-      if (!this.leave || this.mode !== 'natural') {
-        this.leave?.kill();
-        this.mode = 'natural';
-        this.leave = leaveTimeline(this.env, { reduced: this.o.reduced, mode: 'natural', dissolve: Math.max(0.5, s.residue - s.exit), exit: this.o.exit, residue: this.o.residue });
-      }
+      this.mode = 'natural';
+      this.leave = { mode: 'natural', seconds: Math.max(0.5, s.residue - s.exit) * (this.o.reduced ? 1.6 : 1) };
       this.released = s.exit;
-      seek(this.leave, p - s.exit);
-    } else if (this.leave) {
-      this.leave.kill();
-      this.leave = null;
-      this.env.dissolve = 0;
-      this.env.exit = 1;
-      this.env.residue = 0;
-    }
-    seek(this.life, this._t);
+    } else this.leave = null;
     this.dispatch.seek(p);
     this.o.audio?.seek(p);
     this.resyncDue = true;
-    const base = this.o.timeline.at(p);
-    const env = { ...this.env };
-    const frame: MemoryFrame = { state: this._state, t: this._t, position: p, base, env, final: compose(base, env, this.o.weights, this.o.living) };
+    const frame = this.frameAt(this._t, p);
     this.last = frame;
     return frame;
   }
 
-  /**
-   * Recompute the frame where the sequence is, without moving it or touching sound (the editor:
-   * an edit in Studio shows at once on a held memory).
-   */
-  refresh(): MemoryFrame | null {
-    if (!this.last) return null;
-    const base = this.o.timeline.at(this.pos);
-    const env = { ...this.env };
-    this.last = { ...this.last, base, env, final: compose(base, env, this.o.weights, this.o.living) };
-    return this.last;
+  /** The frame at local time `t`, the sequence at `position`: authored values and envelopes, composed. */
+  private frameAt(t: number, position: number): MemoryFrame {
+    const base = this.o.timeline.at(position);
+    const env = { ...lifeEnv(t, { reduced: this.o.reduced, entrance: this.o.entrance, sways: this.o.sways }), ...(this.leave ? leaveEnv(t - this.released, this.leave) : {}) };
+    return { state: this._state, t, position, base, env, final: compose(base, env, this.o.weights, this.o.living) };
   }
 
   private complete(): void {
@@ -322,8 +288,6 @@ export class MemoryPlaybackController {
   /** End now and let everything go: timelines killed, sounds faded and disconnected. */
   dispose(fade = 0.3): void {
     if (this._state === 'complete') return;
-    this.life.kill();
-    this.leave?.kill();
     this.leave = null;
     this.o.audio?.dispose(fade);
     this.o.timeline.dispose();

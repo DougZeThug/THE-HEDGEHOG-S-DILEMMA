@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { MemoryPlaybackController } from './MemoryPlaybackController';
 import { MemoryAudio, type MemoryAudioHost } from './MemoryAudio';
 import { weightsFor } from './compose';
-import { MEMORIES, sheetId, type MemoryDef } from './defs';
+import { MEMORIES, type MemoryDef } from './defs';
 import { memorySchema } from './sheets';
-import { sheetSource } from './theatre';
+import { timeline } from './timeline';
 import type { Lifecycle, MemoryFrame, ReleaseReason, TimelineSource } from './types';
 import type { WindowLayer, LayerKind } from '../world/MemoryWindow';
 import { ALMOST } from './living/almost';
@@ -17,7 +17,7 @@ import { fetchBlob } from './fetched';
 import { withVoices } from '../content/memory-voices';
 
 /**
- * The memories' runtime: a lazy chunk (GSAP, Theatre.js, the controller and the memory's audio),
+ * The memories' runtime: a lazy chunk (the controller and the memory's audio),
  * loaded at idle after the opening, or when a memory is prepared. The App owns the one clock and
  * the renderer; this prepares a memory (its art and its sounds, before anything is due) and
  * plays it, a step at a time.
@@ -123,6 +123,8 @@ export interface Prepared {
   /** Where the painting's drawn shape is (to register it on a drawing on the wall). */
   register: { x: number; y: number; h: number } | null;
   layers: WindowLayer[];
+  /** Its authored timeline, its voices' markers among its own. */
+  timeline: TimelineSource;
   audio: MemoryAudio | null;
   /** The voices laid in (memory-voices.ts), or null. */
   voices: { version: string; filesOf?: (key: string) => readonly string[] } | null;
@@ -238,13 +240,11 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
   const suffix = host.quality === 'low' ? '@low' : '';
   let audio: MemoryAudio | null = null;
   const voices = host.voices?.version ? { version: host.voices.version, filesOf: host.voices.filesOf } : null;
-  if (host.audio) {
-    const sid = sheetId(def.id, v);
-    const src = sheetSource(sid, memorySchema(def.layers, def.living), { sections: def.sections, markers: def.markers });
-    // Its voices, if any, are its own cues on its own markers: one clock, one dispatch.
-    const sound = withVoices(def.cues(v), src.markers, def.id, v, voices?.version, voices?.filesOf);
-    audio = new MemoryAudio(host.audio, sound.sheet, sound.markers, id.length * 7 + v.length);
-  }
+  const sheet = timeline(def.seed(v), memorySchema(def.layers, def.living), { sections: def.sections, markers: def.markers });
+  // Its voices, if any, are its own cues on its own markers: one clock, one dispatch.
+  const sound = withVoices(def.cues(v), sheet.markers, def.id, v, voices?.version, voices?.filesOf);
+  const tl: TimelineSource = { ...sheet, markers: sound.markers };
+  if (host.audio) audio = new MemoryAudio(host.audio, sound.sheet, sound.markers, id.length * 7 + v.length);
   // A living variant draws its painting itself: the wall's flattened poster is only its fallback.
   const lm = def.living && host.noise ? manifest.living?.[v] ?? null : null;
   const wallLayers = manifest.variants[v].filter((l) => !(lm && l.name === 'scene'));
@@ -338,6 +338,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     pane: manifest.pane ?? null,
     register: manifest.register ?? null,
     layers: loaded.map((l) => ({ name: l.name, kind: l.kind, texture: l.texture })),
+    timeline: tl,
     audio,
     voices,
     living,
@@ -365,13 +366,7 @@ export class LivingMemory {
   readonly controller: MemoryPlaybackController;
 
   constructor(readonly prepared: Prepared, o: PlayOptions) {
-    const { def, variant } = prepared;
-    const sheet = sheetSource(sheetId(def.id, variant), memorySchema(def.layers, def.living), { sections: def.sections, markers: def.markers });
-    // The voices' markers join the timeline's (the controller hands out the audio's cues from them).
-    const vo = prepared.voices;
-    const timeline: TimelineSource = vo
-      ? { sections: sheet.sections, markers: withVoices(def.cues(variant), sheet.markers, def.id, variant, vo.version, vo.filesOf).markers, at: (p) => sheet.at(p), dispose: () => sheet.dispose() }
-      : sheet;
+    const { def, timeline } = prepared;
     this.controller = new MemoryPlaybackController({
       timeline,
       audio: prepared.audio ?? undefined,
@@ -381,7 +376,6 @@ export class LivingMemory {
       entrance: Math.min(2, timeline.sections.active * 0.4),
       sways: def.sways,
       exit: def.exit,
-      // If the artist moves the exit later in Studio, the memory still closes naturally there.
       maxHold: Math.max(def.maxHold, timeline.sections.exit),
       tail: def.tail,
       living: !!prepared.living,

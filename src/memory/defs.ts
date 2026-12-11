@@ -1,11 +1,11 @@
 import type { CueSheet } from './cueSheet';
-import type { SheetSeed } from './seed';
+import type { SheetSeed } from './timeline';
 import type { Sway } from './behaviours';
 import type { Marker, Sections } from './types';
 
 /**
  * The living memories' playable definitions (docs/memories.md): what each one's authored
- * timeline starts as (its Theatre seed, saved over in Studio), what it sounds like (its cue
+ * timeline is (its keyframes), what it sounds like (its cue
  * sheet; timing is on the timeline's markers), and the few procedural choices. Which phrase
  * opens which memory, and when, is the Director's (src/content/memories.ts).
  *
@@ -79,7 +79,6 @@ export interface MemoryDef {
   living?: boolean;
 }
 
-export const sheetId = (id: string, variant: string) => `${id}-${variant}`;
 
 /**
  * Cereal: 22 s from the first graphite to the withdrawal, then the light goes down.

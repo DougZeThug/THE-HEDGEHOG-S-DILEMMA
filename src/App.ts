@@ -158,13 +158,11 @@ export class App {
   private previewMemory: { id: string; variant: string; voices: string | null; at: number | null } | null = (() => {
     const p = new URLSearchParams(location.search);
     const id = p.get('memory');
-    if (!id || p.has('studio')) return null;
+    if (!id) return null;
     const variant = p.get('variant') ?? (SCENE_MEMORIES.find((m) => m.id === id)?.variants.first ?? 'first');
     return { id, variant, voices: p.get('voices') ?? chooseVoices(id, variant, { seen: 0, visits: 1, field: {}, motifs: [], withdrew: false }), at: null };
   })();
   private prefetched = new Set<string>();
-  /** Theatre Studio's ticker, while the Memory Editor is open (development only). */
-  studioTick: ((now: number) => void) | null = null;
   private memoryRuntime: Promise<typeof import('./memory/runtime')> | null = null;
   private memoryKey: string | null = null;
   /** How far the memory's light washes its line this frame. */
@@ -290,8 +288,6 @@ export class App {
     // The artist's panel: only with ?tune, loaded only then.
     if (params.has('tune')) void import('./ui/Tune').then(({ mountTune }) => this.mountTune(mountTune));
     (window as unknown as { __hedgehog: unknown }).__hedgehog = this;
-    // The Memory Editor (Theatre Studio): development builds only, never shipped.
-    if (import.meta.env.DEV && /[?&]studio\b/.test(location.search)) void import('./memory/editor/MemoryEditor').then((m) => m.openEditor(this));
 
     // Warm up behind the black threshold: compile every shader now (with every light present,
     // so nothing recompiles when the light comes on), then render one black frame.
@@ -478,7 +474,7 @@ export class App {
 
   // ─────────────────────────────── living memories ───────────────────────────────
 
-  /** The memories' runtime (GSAP, Theatre.js, the controller): a lazy chunk, loaded once. */
+  /** The memories' runtime (the controller and the memory's audio): a lazy chunk, loaded once. */
   private memoryChunk() {
     return (this.memoryRuntime ??= import('./memory/runtime'));
   }
@@ -1162,17 +1158,6 @@ export class App {
   }
 
   /**
-   * Studio's playhead moved (the editor). The memory's own playing also moves it (the controller
-   * sets the sequence's position each frame): that is not a scrub, and doesn't hold it.
-   */
-  followPlayhead(position: number) {
-    const l = this.living;
-    if (!l) return;
-    if (!l.held && Math.abs(l.memory.controller.position - position) < 1e-3) return;
-    this.heldAt(position);
-  }
-
-  /**
    * A memory's line is on a wall: fetch the runtime and its art now (at idle), so that when it is
    * asked for it begins without a wait.
    */
@@ -1191,13 +1176,11 @@ export class App {
   private frameCount = 0;
 
   private stepLivingMemory() {
-    this.studioTick?.(performance.now());
     this.prefetchMemories();
     const l = this.living;
     if (!l) return;
     if (l.held) {
-      // In the editor, re-read the timeline every frame so an edit shows as it is made.
-      const f = this.studioTick ? l.memory.controller.refresh() : l.memory.controller.frame;
+      const f = l.memory.controller.frame;
       if (f) {
         this.memoryWindow.update(f.final, this.rig.restingEye, 1 / 60);
         this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));

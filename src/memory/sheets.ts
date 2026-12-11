@@ -1,7 +1,7 @@
-import type { Schema } from './theatre';
+import type { Schema } from './timeline';
 
 /**
- * What the artist can author for a memory in Theatre Studio, and nothing else: every prop has a
+ * What a memory's timeline can key (defs.ts), and nothing else: every prop has a
  * defined meaning in the renderer (src/world/MemoryWindow.ts) or the room. Undefined knobs
  * become effects, so there are none.
  *
