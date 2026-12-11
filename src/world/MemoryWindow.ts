@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Values } from '../memory/types';
 import type { Anchor } from './WallText';
+import { QUAD_VERT } from './MemoryLight';
 
 /**
  * A living memory, in the plaster (docs/memories.md).
@@ -32,11 +33,6 @@ export interface WindowLayer {
 
 export const SLOTS = 6;
 const KIND: Record<LayerKind, number> = { pigment: 0, light: 1, sketch: 2, shade: 3 };
-
-const VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-`;
 
 const FRAG = /* glsl */ `
   uniform sampler2D uL0, uL1, uL2, uL3, uL4, uL5, uNoise;
@@ -321,7 +317,7 @@ export class MemoryWindow {
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
-      vertexShader: VERT,
+      vertexShader: QUAD_VERT,
       fragmentShader: FRAG,
       transparent: true,
       depthWrite: false,
