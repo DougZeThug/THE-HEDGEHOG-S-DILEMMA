@@ -48,6 +48,8 @@ import { hashString } from './core/rng';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** When the page is idle (Safari has no requestIdleCallback: soon, then). */
 const whenIdle = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
+/** Keys held to walk and turn (they repeat; every other key acts once). */
+const WALK_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
 /** The settings' checkboxes and the preference each sets. */
 const CHECKS = [['opt-mute', 'muted'], ['opt-captions', 'captions'], ['opt-speech', 'speech'], ['opt-motion', 'reducedMotion']] as const;
 /** Antialiasing samples for each quality setting. */
@@ -205,13 +207,11 @@ export class App {
   private lightWash = 0;
   /** The piece of writing last touched (the memory's light falls where the visitor touched). */
   private lastTappedKey: string | null = null;
-  /** How dark the chair's contact with the floor is, at full light (the look sets it). */
-  chairContact = 1;
   /** The room's look (Style.ts): ?style=original|subtle|reference; reference unless asked. */
   readonly look = LOOK;
-  /** The opening while it plays: its score, when it started (wall clock), what has been done. */
   /** The visitor asked to be forgotten: nothing of this visit is written from then on. */
   private forgotten = false;
+  /** The opening while it plays: its score, when it started (wall clock), what has been done. */
   private opening: { score: Score; start: number; fired: Set<number>; skip?: { at: number; from: Levels } } | null = null;
   /** When the room was handed to the Director (scene time), for hints and the inspector. */
   private handoffAt = Infinity;
@@ -307,7 +307,9 @@ export class App {
     const immersion = new Immersion(this.memoryWindow.noise);
     this.post.addOverlay(immersion.pass);
     this.inside = new Inside(this.rig, this.memoryWindow, immersion, this.post);
-    this.applyLook();
+    this.lighting.look = this.look;
+    this.room.setLook(this.look);
+    Object.assign(this.post, { grain: this.look.grain, vignette: this.look.vignette, vigLow: this.look.vigLow });
     this.applyPrefs();
     this.onResize();
     addEventListener('resize', () => this.onResize());
@@ -343,17 +345,6 @@ export class App {
     enter.textContent = this.visits > 0 ? 'go in again' : 'go in';
     enter.focus();
     this.renderer.setAnimationLoop(() => this.frame());
-  }
-
-  /** Push the current look's values to the lights, the room, the grade and the chair. */
-  private applyLook() {
-    const l = this.look;
-    this.lighting.look = l;
-    this.room.setLook(l);
-    this.post.grain = l.grain;
-    this.post.vignette = l.vignette;
-    this.post.vigLow = l.vigLow;
-    this.chairContact = l.contact;
   }
 
   private setupRenderer() {
@@ -1593,8 +1584,8 @@ export class App {
     this.post.contrast = this.look.contrast * room;
     this.room.setWarmth(this.lighting.warmthNow);
     // The chair's contact with the floor is there as the light on it is: none in the dark.
-    (this.chair.contact.material as THREE.MeshBasicMaterial).opacity = this.chairContact * Math.min(1, this.lighting.keyLevel);
-    (this.chair.seatShade.material as THREE.MeshBasicMaterial).opacity = this.chairContact * Math.min(1, this.lighting.panelLevel);
+    (this.chair.contact.material as THREE.MeshBasicMaterial).opacity = this.look.contact * Math.min(1, this.lighting.keyLevel);
+    (this.chair.seatShade.material as THREE.MeshBasicMaterial).opacity = this.look.contact * Math.min(1, this.lighting.panelLevel);
     this.lightWash = 0;
     if (this.memoryKey) {
       // The light washes the words out a little (to about half their strength), then gives them back.
@@ -1937,70 +1928,70 @@ export class App {
     if (words) this.say(`${where}: ${words}`);
   }
 
+  /** A key pressed: true if it was the room's (its default is then prevented). */
+  private onKey(e: KeyboardEvent): boolean {
+    const code = e.code, o = this.opening;
+    if (this.mode === 'threshold' || this.mode === 'departed') return false;
+    // Held keys repeat: walking keys are tracked as held, everything else acts once.
+    if (e.repeat && !code.startsWith('Arrow') && !WALK_KEYS.includes(code)) return false;
+    // During the opening, Esc is the way out of it (settings come afterwards; Esc inside settings
+    // or the writing field closes them as usual).
+    if (o && code === 'Escape' && this.mode === 'room') {
+      this.skipOpening();
+      return true;
+    }
+    if (o && o.score.name === 'first' && (code === 'Enter' || code === 'Space') && stageAt(o.score, wallClock() - o.start) === 'title') {
+      this.advanceTitle();
+      return true;
+    }
+    // Before the visitor can walk, the room's keys wait: they would act in the dark, or queue for later.
+    if (o && !this.rig.walk && ['KeyT', 'KeyF', 'KeyC', 'Space', 'Tab', 'Enter'].includes(code)) return true;
+    if (code === 'Escape') {
+      if (this.mode === 'contribute') this.closeContribute();
+      else if (this.mode === 'settings') this.closeSettings();
+      else this.openSettings();
+      return true;
+    }
+    const field = document.activeElement?.tagName;
+    if (field === 'INPUT' || field === 'SELECT' || this.mode !== 'room') return false;
+    if (code === 'KeyM') this.setPref('muted', !this.prefs.muted);
+    // Inside a living memory: a new turn or step is the visitor's way out (Inside.ts); the room's
+    // other keys wait.
+    if (this.inside.locked) {
+      if (!e.repeat) this.inside.freshKeys.add(code);
+      this.rig.keys.add(code);
+      return code.startsWith('Arrow') || code === 'Tab' || code === 'Space';
+    }
+    switch (code) {
+      case 'Tab':
+        this.cyclePhrase(e.shiftKey ? -1 : 1);
+        return true;
+      case 'KeyT':
+        this.openContribute();
+        return true;
+      case 'KeyF':
+        this.attendGaze();
+        break;
+      case 'KeyC':
+        this.rig.faceToward(this.chairSeat());
+        break;
+      case 'KeyK':
+        this.rig.setKneel(!this.rig.kneeling);
+        break;
+      case 'Space':
+      case 'Enter':
+        this.interact();
+        this.rig.keys.add(code);
+        return true;
+    }
+    this.rig.keys.add(code);
+    return code.startsWith('Arrow');
+  }
+
   private bindInput() {
     const canvas = this.renderer.domElement;
-    const typing = () =>
-      this.mode === 'contribute' || document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'SELECT' || !!(document.activeElement as HTMLElement | null)?.closest?.('#tune');
-
     addEventListener('keydown', (e) => {
-      if (this.mode === 'threshold' || this.mode === 'departed') return;
-      // Held keys repeat: walking keys are tracked as held, everything else acts once.
-      if (e.repeat && !e.code.startsWith('Arrow') && !['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'].includes(e.code)) return;
-      if (e.code === 'Escape' && this.opening && this.mode === 'room') {
-        // During the opening, Esc is the way out of it (settings come afterwards; Esc inside
-        // settings or the writing field closes them as usual).
-        this.skipOpening();
-        e.preventDefault();
-        return;
-      }
-      if (this.opening && this.opening.score.name === 'first' && stageAt(this.opening.score, wallClock() - this.opening.start) === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
-        this.advanceTitle();
-        e.preventDefault();
-        return;
-      }
-      // Before the visitor can walk, the room's keys (write, approach, turn to the chair, kneel,
-      // turn to writing) wait: they would act in the dark, or queue for later.
-      if (this.opening && !this.rig.walk && ['KeyT', 'KeyF', 'KeyC', 'Space', 'Tab', 'Enter'].includes(e.code)) {
-        e.preventDefault();
-        return;
-      }
-      if (e.code === 'Escape') {
-        if (this.mode === 'contribute') this.closeContribute();
-        else if (this.mode === 'settings') this.closeSettings();
-        else this.openSettings();
-        e.preventDefault();
-        return;
-      }
-      if (typing() || this.mode !== 'room') return;
-      // Inside a living memory: a new turn or step is the visitor's way out (Inside.ts); the
-      // room's other keys wait.
-      if (this.inside.locked) {
-        if (e.code === 'KeyM') this.setPref('muted', !this.prefs.muted);
-        if (!e.repeat) this.inside.freshKeys.add(e.code);
-        this.rig.keys.add(e.code);
-        if (e.code.startsWith('Arrow') || e.code === 'Tab' || e.code === 'Space') e.preventDefault();
-        return;
-      }
-      if (e.code === 'Tab') {
-        this.cyclePhrase(e.shiftKey ? -1 : 1);
-        e.preventDefault();
-        return;
-      }
-      if (e.code === 'KeyT') {
-        this.openContribute();
-        e.preventDefault();
-        return;
-      }
-      if (e.code === 'KeyF') this.attendGaze();
-      if (e.code === 'KeyC') this.rig.faceToward(this.chairSeat());
-      if (e.code === 'Space' || e.code === 'Enter') {
-        this.interact();
-        e.preventDefault();
-      }
-      if (e.code === 'KeyK') this.rig.setKneel(!this.rig.kneeling);
-      if (e.code === 'KeyM') this.setPref('muted', !this.prefs.muted);
-      this.rig.keys.add(e.code);
-      if (e.code.startsWith('Arrow')) e.preventDefault();
+      if (this.onKey(e)) e.preventDefault();
     });
     addEventListener('keyup', (e) => {
       this.rig.keys.delete(e.code);
