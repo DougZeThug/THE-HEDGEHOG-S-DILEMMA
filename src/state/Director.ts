@@ -1,13 +1,13 @@
 import { DRAWINGS, DRAWING_BY_ID } from '../content/drawings';
-import { MemoryDirector, type PendingEcho } from './MemoryDirector';
-import { VIGNETTE_BY_ID, lineKey } from '../content/vignettes';
+import { MemoryDirector } from './MemoryDirector';
+import { VIGNETTE_BY_ID } from '../content/vignettes';
 import { HEART_AFTER_RECOIL, HEART_ANSWER, HEART_DECIDE, heartOf, SCENE_MEMORIES, type HeartShape } from '../content/memories';
 import { Rng } from '../core/rng';
 import { EventScheduler } from '../core/scheduler';
 import { clamp, smoothstep } from '../core/math';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import { DEPARTURE_BY_VISIT, DEPARTURE_STILL, RECONTEXTS, VOICE_FRAGMENTS, type VoiceFragment } from '../content/relations';
-import type { Phase, Phrase, Surface, Tier } from '../content/types';
+import type { Hand, Phase, Phrase, Surface, Tier } from '../content/types';
 import { VisitorModel, type VisitorInput } from './VisitorModel';
 import { Memory, warmthOf, type Motif } from './Memory';
 import { EmotionalField } from './EmotionalField';
@@ -87,7 +87,10 @@ export interface DirectorOptions {
   inView?: (phraseId: string) => boolean;
 }
 
+/** Typed lines are written by hand in pencil. */
+const handOf = (p: Phrase): Hand => (p.hand === 'typed' ? 'pencil' : p.hand);
 const SURFACES: Surface[] = ['north', 'east', 'south', 'west'];
+const FRAGMENT: Record<string, VoiceFragment> = Object.fromEntries(VOICE_FRAGMENTS.map((f) => [f.id, f]));
 /** Lines with several directed readings, kept for their own meetings and a second hearing. */
 const KEPT_READINGS = new Set(['stay', 'love-go-away', 'happy-then']);
 
@@ -409,6 +412,11 @@ export class Director {
   /** The visitor is in the middle of meeting a line: its beat is waiting or about to sound. */
   private attending(): boolean {
     return this.heldBeats.size > 0 || this.memoryAwaited() || !!this.scenes.active || this.scheduler.pending().some((e) => e.payload.rule.startsWith('encounter:') && e.payload.cue.type === 'voice');
+  }
+
+  /** A phrase chosen for the moment, among those not on the walls nor kept back (unless `q` says otherwise). */
+  private pick(q: SelectQuery = {}): Phrase | null {
+    return this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), ...q });
   }
 
   private ctx(): SelectContext {
@@ -793,6 +801,24 @@ export class Director {
   /** Phrases kept for particular moments; they never just drift onto the walls. */
   static readonly RESERVED = new Set(['thank-staying', 'moving-chair', 'glad-came', 'dont-have-say']);
 
+  /**
+   * A line written alone in front of the visitor (or beneath a drawing), in its own hand, and
+   * counted as on the wall at once.
+   */
+  private writeAlone(p: Phrase, kind: 'moved' | 'memory', rule: string, under?: { id: string; surface: Surface }) {
+    this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
+    this.memory.surfaced.set(p.id, this.now);
+    this.queue(0, {
+      type: 'write', key: `${kind}:${p.id}`, text: p.text, hand: handOf(p), size: 's', surface: under ? under.surface : this.facing, purpose: 'recall', ttl: 0, source: p.id,
+      ...(under ? { under: under.id } : {}),
+    }, rule);
+  }
+
+  /** The heart's answer, beside the room's first line. */
+  private writeAnswer(a: Phrase, rule: string, found?: { found: true }) {
+    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id, ...found }, rule);
+  }
+
   /** Kept for its moment: the reserved lines, and the memory's line until the memory offers it. */
   private reserved(id: string): boolean {
     // (The door's line belongs beneath the drawn door, the woodland's to its own offer: never
@@ -846,9 +872,7 @@ export class Director {
     // Usually where the visitor is looking; sometimes behind them, to be found on turning round.
     const towardFacing = this.rng.chance(0.6);
     const surfaces = towardFacing ? [this.facing] : SURFACES.filter((s) => s !== this.facing);
-    const q: SelectQuery = { exclude: this.hiddenExcluding(), surfaces, contrast: this.phase === 'contradiction' ? 0.35 : 0.15 };
-    let p = this.selector.select(this.ctx(), q);
-    if (!p) p = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding() });
+    const p = this.pick({ surfaces, contrast: this.phase === 'contradiction' ? 0.35 : 0.15 }) ?? this.pick();
     if (p) this.reveal(p.id, 0, 'drift', 'emerge', this.rng.range(8, 14));
   }
 
@@ -887,14 +911,14 @@ export class Director {
     }
     if (s > t1 && this.stillStage < 1 && !held) {
       this.stillStage = 1;
-      const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding(), surfaces: [this.facing] }) ??
-        this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding() });
+      const p = this.pick({ tiers: ['still'], surfaces: [this.facing] }) ??
+        this.pick({ tiers: ['still'] });
       if (p) this.reveal(p.id, 0, 'still-1', 'still', 7);
     }
     if (s > t2 && this.stillStage < 2 && !held) {
       this.stillStage = 2;
       if (this.rng.chance(0.6)) {
-        const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding() });
+        const p = this.pick({ tiers: ['still'] });
         if (p) this.reveal(p.id, 0, 'still-2', 'still', 9);
       }
       this.stillVoiceOwed = this.stillVoice;
@@ -922,7 +946,7 @@ export class Director {
         this.scheduler.mark('music', this.now);
         this.queue(0, { type: 'music', mood: 'sparse', notes: 4, truncate: true }, 'still-music', { major: true, ttl: 40 });
       } else if (this.memory.warmMemories.length && this.rng.chance(0.5)) {
-        this.fragment('still-hum', VOICE_FRAGMENTS.find((f) => f.id === 'vf-hum')!, { kind: 'beyond', surface: 'east' }, 4, 0.4);
+        this.fragment('still-hum', FRAGMENT['vf-hum'], { kind: 'beyond', surface: 'east' }, 4, 0.4);
       }
     }
   }
@@ -947,7 +971,7 @@ export class Director {
         this.creaks++;
         this.queue(2.5, { type: 'sound', kind: 'chair-creak', position: { kind: 'chair' }, gain: 0.3 }, 'first-approach');
       } else if (r < 0.45 && this.phase === 'transform' && !this.situations.claimed('chair-voice'))
-        this.fragment('first-approach', VOICE_FRAGMENTS.find((f) => f.id === 'vf-breath')!, { kind: 'chair' }, 5, 0.4);
+        this.fragment('first-approach', FRAGMENT['vf-breath'], { kind: 'chair' }, 5, 0.4);
       return;
     }
     const f = this.field.v;
@@ -1130,19 +1154,14 @@ export class Director {
         this.lastAccumulateAt = this.now;
         this.moved.add(moved.id);
         this.accumulating.add(moved.id);
-        this.visible.set(moved.id, { mode: 'shown', since: this.now, base: true });
-        this.memory.surfaced.set(moved.id, this.now);
-        this.queue(0, {
-          type: 'write', key: `moved:${moved.id}`, text: moved.text, hand: moved.hand === 'typed' ? 'pencil' : moved.hand, size: 's',
-          surface: this.facing, purpose: 'recall', ttl: 0, source: moved.id,
-        }, rule);
+        this.writeAlone(moved, 'moved', rule);
         return;
       }
     }
     if (!id) {
       const there = facing ? pool.filter((p) => p.surface === this.facing) : pool;
       const from = there.length ? there : pool;
-      id = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [...new Set(from.map((p) => p.surface))] })?.id ?? from[0].id;
+      id = this.pick({ surfaces: [...new Set(from.map((p) => p.surface))] })?.id ?? from[0].id;
     }
     this.accumulated++;
     this.lastAccumulateAt = this.now;
@@ -1277,7 +1296,7 @@ export class Director {
       return true;
     }
     // Otherwise something near it in feeling, on the same wall.
-    const q = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [p.surface], bias: (x) => (x.keywords ?? []).some((k) => (p.keywords ?? []).includes(k)) ? 0.4 : 0 });
+    const q = this.pick({ surfaces: [p.surface], bias: (x) => (x.keywords ?? []).some((k) => (p.keywords ?? []).includes(k)) ? 0.4 : 0 });
     if (!q) return false;
     this.reveal(q.id, 2, 'respond-line', 'emerge', 7);
     return true;
@@ -1291,7 +1310,7 @@ export class Director {
       return true;
     }
     const p = PHRASES.find((x) => x.tier === 'near' && !this.visible.has(x.id)) ??
-      this.selector.select(this.ctx(), { tiers: ['still', 'familiar'], exclude: this.hiddenExcluding(), surfaces: ['floor', this.facing] });
+      this.pick({ tiers: ['still', 'familiar'], surfaces: ['floor', this.facing] });
     if (!p) return false;
     this.reveal(p.id, 0.5, 'respond-chair', 'emerge', 7);
     return true;
@@ -1304,7 +1323,7 @@ export class Director {
     // Early on, the room's next layer of writing is already within reach.
     const tiers: Tier[] | undefined = this.phase === 'arrival' ? ['arrival', 'familiar'] : undefined;
     for (const w of walls) {
-      const p = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [w], tiers });
+      const p = this.pick({ surfaces: [w], tiers });
       if (p) {
         this.reveal(p.id, 0, 'respond-behind', 'emerge', 8);
         return true;
@@ -1314,8 +1333,8 @@ export class Director {
   }
 
   private respondStill(): boolean {
-    const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding(), surfaces: [this.facing] }) ??
-      this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [this.facing] });
+    const p = this.pick({ tiers: ['still'], surfaces: [this.facing] }) ??
+      this.pick({ surfaces: [this.facing] });
     if (!p) return false;
     this.reveal(p.id, 0, 'respond-still', p.tier === 'still' ? 'still' : 'emerge', 8);
     return true;
@@ -1506,12 +1525,7 @@ export class Director {
       // who stays with it gets the light, not whatever else happened at the same moment.
       this.memoryHoldTo = this.now + 2.4;
       this.pacing.holdFor(this.now, 2.4);
-      this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
-      this.memory.surfaced.set(p.id, this.now);
-      this.queue(0, {
-        type: 'write', key: `memory:${p.id}`, text: p.text, hand: p.hand === 'typed' ? 'pencil' : p.hand, size: 's',
-        surface: this.facing, purpose: 'recall', ttl: 0, source: p.id,
-      }, 'memory-offer');
+      this.writeAlone(p, 'memory', 'memory-offer');
       return;
     }
     const v = this.visitor;
@@ -1604,15 +1618,9 @@ export class Director {
       if (!p) return;
       // The door's line is written beneath the room's drawn door, which its memory opens from.
       const under = offer.id === 'door' ? DRAWING_BY_ID.get('ghost-door') : undefined;
-      this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
-      this.memory.surfaced.set(p.id, this.now);
       this.pacing.holdFor(this.now, 2.4);
       this.offerHoldTo = this.now + 2.4;
-      this.queue(0, {
-        type: 'write', key: `memory:${p.id}`, text: p.text, hand: p.hand === 'typed' ? 'pencil' : p.hand, size: 's',
-        surface: under ? under.surface : this.facing, purpose: 'recall', ttl: 0, source: p.id,
-        ...(under ? { under: under.id } : {}),
-      }, 'memory-offer');
+      this.writeAlone(p, 'memory', 'memory-offer', under);
     }
   }
 
@@ -1737,8 +1745,7 @@ export class Director {
     this.keptWaits = false;
     // (This visit's own heart has already written the same line there.)
     if (this.heartAnswer === this.pastAnswer) return;
-    const a = PHRASE_BY_ID.get(this.pastAnswer)!;
-    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id, found: true }, 'heart-kept');
+    this.writeAnswer(PHRASE_BY_ID.get(this.pastAnswer)!, 'heart-kept', { found: true });
   }
   private keptFound = false;
   private keptAgainAt = 0;
@@ -1763,7 +1770,7 @@ export class Director {
     this.answerWaits = false;
     // (The last visit left the same line, and it has been found there: it is already written.)
     if (this.keptFound && this.pastAnswer === a.id) return;
-    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id }, 'heart-answer');
+    this.writeAnswer(a, 'heart-answer');
   }
 
   /**
@@ -1878,15 +1885,15 @@ export class Director {
     this.scheduler.mark('withdraw', this.now);
     const f = this.field.v;
     if (this.memory.strength.hesitation > 0.5) {
-      const p = this.selector.select(this.ctx(), {
-        exclude: this.hiddenExcluding(),
+      const p = this.pick({
+        
         tiers: ['familiar', 'contradiction', 'arrival'],
         bias: (x) => ((x.keywords ?? []).some((k) => /stay|close|leave|come/.test(k)) ? 0.5 : 0),
       });
       if (p) this.reveal(p.id, 1, 'withdraw-hesitant', 'emerge', 6);
     } else if (f.relief > 0.3) {
-      const p = this.selector.select(this.ctx(), {
-        exclude: this.hiddenExcluding(),
+      const p = this.pick({
+        
         surfaces: [this.facing],
         bias: (x) => (x.dims.relief ?? 0) * 0.5,
       });
@@ -2027,7 +2034,7 @@ export class Director {
       type: 'write', key: `recall:${id}:${Math.round(this.now)}`, text: p.text, hand: 'cyan', size: 'xs', surface: this.facing, purpose: 'recall', ttl: 60, source: id,
     }, 'resurface');
     const f2 = this.rng.chance(0.5) ? 'vf-laugh-next-room' : 'vf-hum';
-    this.fragment('resurface', VOICE_FRAGMENTS.find((x) => x.id === f2)!, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 4, 0.45);
+    this.fragment('resurface', FRAGMENT[f2], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 4, 0.45);
   }
 
   /** Music arrives sometimes, and sometimes leaves before it resolves. */
@@ -2095,10 +2102,7 @@ export class Director {
         this.heldMoved = true;
         this.used('stray');
         this.strays.set(held.id, 'south');
-        this.queue(0, {
-          type: 'write', key: `stray:${held.id}`, text: held.text, hand: held.hand === 'typed' ? 'pencil' : held.hand, size: 'xs',
-          surface: 'south', purpose: 'recontext', ttl: 0, source: held.id,
-        }, 'stray-held');
+        this.queue(0, { type: 'write', key: `stray:${held.id}`, text: held.text, hand: handOf(held), size: 'xs', surface: 'south', purpose: 'recontext', ttl: 0, source: held.id }, 'stray-held');
         return;
       }
     }
@@ -2202,13 +2206,13 @@ export class Director {
         this.reveal('dont-have-say', this.pacing.repeats('voice', this.now, 20) ? 20 : 2, 'motif-stillness', this.visitor.stillFor > 3 ? 'still' : 'emerge', 10);
         break;
       case 'warmth':
-        this.fragment('motif-warmth', VOICE_FRAGMENTS.find((f) => f.id === 'vf-laugh-next-room')!, { kind: 'beyond', surface: 'east' }, 3, 0.45);
+        this.fragment('motif-warmth', FRAGMENT['vf-laugh-next-room'], { kind: 'beyond', surface: 'east' }, 3, 0.45);
         break;
       case 'distance':
         this.reveal(this.rng.chance(0.5) ? 'far-enough' : 'happiest-unneeded', 2, 'motif-distance', 'emerge', 10);
         break;
       case 'wandering':
-        this.fragment('motif-wandering', VOICE_FRAGMENTS.find((f) => f.id === 'vf-two-voices')!, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35);
+        this.fragment('motif-wandering', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35);
         break;
       default:
         break;
@@ -2240,7 +2244,7 @@ export class Director {
       const delay = this.now + d0 > this.heldSilenceUntil ? Math.max(d0, this.heldSilenceUntil + 15 - this.now) : d0;
       if (this.now + d0 > this.heldSilenceUntil)
         this.queue(delay, { type: 'silence', depth: 0.7, seconds: 14, ...(dark ? { dim: 0.15, dimSeconds: 11 } : {}) }, 'phase-transform', { major: true, ttl: 30 });
-      const late = this.selector.select(this.ctx(), { tiers: ['transform'], exclude: this.hiddenExcluding() });
+      const late = this.pick({ tiers: ['transform'] });
       if (late) this.reveal(late.id, 10, 'phase-transform', 'emerge', 14);
     }
   }
@@ -2305,7 +2309,7 @@ export class Director {
       case 'distantRecollection': {
         const p = it.related.map((id) => PHRASE_BY_ID.get(id)).find((x) => x?.voice && !this.memory.spoken.has(x.id));
         if (p) this.speakPhrase('contribution-recollection', p, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, later, 'distant', 0.45);
-        else this.fragment('contribution-recollection', VOICE_FRAGMENTS.find((f) => f.id === 'vf-two-voices')!, { kind: 'beyond', surface: 'west' }, later, 0.35);
+        else this.fragment('contribution-recollection', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: 'west' }, later, 0.35);
         break;
       }
       case 'rearrange': {
@@ -2608,66 +2612,17 @@ export class Director {
     if (this.departing || this.scenes.active || this.attending()) return;
     if (!this.scheduler.majorFree(this.now) || this.pacing.holding(this.now) || !this.pacing.intenseFree(this.now) || this.now < this.memoryQuietUntil) return;
     for (const p of this.scenes.dueEchoes(this.now)) {
-      const cue = this.echoCue(p);
-      if (!cue) continue;
+      const def = VIGNETTE_BY_ID.get(p.vignette);
+      if (!def) continue;
+      const { id, when, write: w } = p.echo;
+      // On a wall the visitor isn't facing: found, never watched being written.
+      if (this.facing === 'south' || (when?.notFacing && def.anchor.phrase && PHRASE_BY_ID.get(def.anchor.phrase)?.surface === this.facing)) continue;
       this.scenes.echoDone(p);
-      for (const [delay, c, opts] of cue) this.queue(delay, c, `echo:${p.vignette}`, opts);
+      const key = `echo:${def.id}:${id}`;
+      // (Under the drawing alone, never beside the door's own line: two lines together read as a caption.)
+      this.queue(0, { type: 'write', key, text: w.text, hand: w.hand, size: w.size, under: 'ghost-door', surface: 'south', purpose: 'recall', ttl: 0, found: true }, `echo:${p.vignette}`, { key });
       return;
     }
-  }
-
-  private echoCue(p: PendingEcho): [number, Cue, { major?: boolean; ttl?: number; key?: string }][] | null {
-    const def = VIGNETTE_BY_ID.get(p.vignette);
-    if (!def) return null;
-    const e = p.echo;
-    const anchor = def.anchor.phrase ? PHRASE_BY_ID.get(def.anchor.phrase) : undefined;
-    const w = e.when ?? {};
-    if (w.notFacing && anchor && anchor.surface === this.facing) return null;
-    if (w.facing && w.facing !== this.facing) return null;
-    if (w.nearChair && this.visitor.distance > 1.4) return null;
-    if (e.write) {
-      const walls: Surface[] = ['north', 'east', 'south', 'west'];
-      // Another wall, and not the one being looked at: it is found, not watched being written.
-      // The one behind them first (a wall beside can be at the edge of the view).
-      const opposite: Partial<Record<Surface, Surface>> = { north: 'south', south: 'north', east: 'west', west: 'east' };
-      const behind = opposite[this.facing];
-      // Beside the room's drawn door (B's "tomorrow"): found there, never watched being written.
-      if (e.write.atDoor) {
-        if (this.facing === 'south') return null;
-        // (Under the drawing alone, never beside the door's own line: two lines together read as a caption.)
-        return [[0, {
-          type: 'write', key: `echo:${def.id}:${e.id}`, text: e.write.text, hand: e.write.hand, size: e.write.size,
-          under: 'ghost-door', surface: 'south',
-          purpose: 'recall', ttl: 0, found: true,
-        }, { key: `echo:${def.id}:${e.id}` }]];
-      }
-      const surface = e.write.otherWall
-        ? behind && behind !== anchor?.surface ? behind : walls.find((s) => s !== this.facing && s !== anchor?.surface)
-        : undefined;
-      return [[0, {
-        type: 'write', key: `echo:${def.id}:${e.id}`, text: e.write.text, hand: e.write.hand, size: e.write.size,
-        ...(e.write.beside ? { beside: e.write.beside } : {}), ...(surface ? { surface } : {}),
-        purpose: e.write.beside ? 'annotation' : 'recall', ...(e.write.strike && e.write.beside ? { strike: e.write.beside } : {}), ttl: 0,
-        // Found on a wall later, not watched being written.
-        found: true,
-      }, { key: `echo:${def.id}:${e.id}` }]];
-    }
-    if (e.voice) {
-      // A voice comes back only if it was recorded and kept.
-      if (!this.scenes.isAvailable(def.id)) return null;
-      const line = def.lines.find((l) => l.id === e.voice!.line);
-      if (!line) return null;
-      const position: VoicePosition = e.voice.place === 'beyond' ? { kind: 'beyond', surface: anchor?.surface ?? this.facing } : { kind: e.voice.place };
-      const tag = `echo:${def.id}:${e.id}`;
-      const laugh = !!e.voice.asLaugh;
-      const out: [number, Cue, { major?: boolean; ttl?: number; key?: string }][] = [[0, {
-        type: 'voice', kind: laugh ? 'laugh' : 'whisper', text: laugh ? null : line.text, caption: e.voice.caption ?? line.text, position, gain: 0.6,
-        assetId: lineKey(def, line), tag,
-      }, { major: true, ttl: 10 }]];
-      if (e.voice.stopAfter) out.push([e.voice.stopAfter, { type: 'stopVoice', tag, fade: 0.6 }, {}]);
-      return out;
-    }
-    return null;
   }
 
   /** Returning within the same session: the room has kept everything. */
@@ -2679,8 +2634,8 @@ export class Director {
     this.letGo = null;
     this.letGoAsked = -Infinity;
     this.keptAt = this.now;
-    const p = this.selector.select(this.ctx(), {
-      exclude: this.hiddenExcluding(),
+    const p = this.pick({
+      
       tiers: ['familiar', 'contradiction', 'transform', 'arrival'],
       bias: (x) => (x.id === 'glad-came' || x.id === 'remember-me' ? 0.6 : 0),
     });

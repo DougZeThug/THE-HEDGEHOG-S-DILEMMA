@@ -12,7 +12,7 @@
  * audition sheet. The texts live in vignettes.json and nowhere else.
  */
 import DATA from './vignettes.json';
-import type { Phase, Surface } from './types';
+import type { Phase } from './types';
 import type { Cue, CueSheet, SpotPlace } from '../memory/cueSheet';
 import type { Marker } from '../memory/types';
 
@@ -123,10 +123,9 @@ export interface Echo {
   id: string;
   /** Seconds after the vignette ended: the earliest and the latest it may come. */
   after: [number, number];
-  when?: { notFacing?: boolean; nearChair?: boolean; facing?: Surface };
-  /** Written on a wall (in another hand, faint), or heard (a line, or a sound). */
-  write?: { text: string; hand: 'faint' | 'pencil' | 'pen'; size: 'xs' | 's'; beside?: string; otherWall?: boolean; strike?: boolean; atDoor?: boolean };
-  voice?: { line: string; place: 'chair' | 'beyond' | 'behind'; stopAfter?: number; caption?: string; asLaugh?: boolean };
+  when?: { notFacing?: boolean };
+  /** Written (in another hand, faint) beneath the room's drawn door on the south wall: found there, never watched being written. */
+  write: { text: string; hand: 'faint' | 'pencil' | 'pen'; size: 'xs' | 's'; atDoor: true };
 }
 
 export interface Anchor {
@@ -282,9 +281,5 @@ export function vignetteKeys(def: VignetteDef): string[] {
         if (l) keys.add(lineKey(def, l));
       } else if (('sfx' in e || 'bed' in e) && !e.asset.startsWith('synth:') && !e.asset.startsWith('music/')) keys.add(e.asset);
     }
-  for (const e of def.echoes ?? []) {
-    const l = e.voice && def.lines.find((x) => x.id === e.voice!.line);
-    if (l) keys.add(lineKey(def, l));
-  }
   return [...keys];
 }

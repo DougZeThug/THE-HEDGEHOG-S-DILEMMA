@@ -40,7 +40,7 @@ export function affinity(p: Phrase, d: Record<Dimension, number>): number {
   return w > 0 ? s / Math.sqrt(w) : 0;
 }
 
-const TIER_OPEN: Record<Phase, Tier[]> = {
+export const TIER_OPEN: Record<Phase, Tier[]> = {
   arrival: ['arrival', 'near'],
   familiar: ['arrival', 'near', 'familiar'],
   contradiction: ['arrival', 'near', 'familiar', 'contradiction'],
@@ -58,7 +58,6 @@ export interface SelectQuery {
   bias?: (p: Phrase) => number;
   /** 0 = follow the field, 1 = go against it. */
   contrast?: number;
-  pool?: readonly Phrase[];
 }
 
 export interface SelectContext {
@@ -72,8 +71,6 @@ export interface SelectContext {
 }
 
 export class PhraseSelector {
-  temperature = 0.12;
-
   score(p: Phrase, ctx: SelectContext, q: SelectQuery = {}): number {
     const d = desireVector(ctx.field, ctx.phase);
     let max = 0;
@@ -110,29 +107,16 @@ export class PhraseSelector {
     return s;
   }
 
-  candidates(ctx: SelectContext, q: SelectQuery = {}): Phrase[] {
-    const tiers = q.tiers ?? TIER_OPEN[ctx.phase].filter((t) => t !== 'near');
-    const pool = q.pool ?? PHRASES;
-    return pool.filter(
-      (p) =>
-        tiers.includes(p.tier) &&
-        (!q.surfaces || q.surfaces.includes(p.surface)) &&
-        !(q.exclude && q.exclude.has(p.id)) &&
-        (!q.voiced || !!p.voice),
-    );
-  }
-
   /** Deterministic weighted choice among the best candidates. */
   select(ctx: SelectContext, q: SelectQuery = {}): Phrase | null {
-    const cands = this.candidates(ctx, q);
+    const tiers = q.tiers ?? TIER_OPEN[ctx.phase].filter((t) => t !== 'near');
+    const cands = PHRASES.filter((p) => tiers.includes(p.tier) && (!q.surfaces || q.surfaces.includes(p.surface)) && !q.exclude?.has(p.id) && (!q.voiced || !!p.voice));
     if (!cands.length) return null;
     const scored = cands.map((p) => ({ p, s: this.score(p, ctx, q) })).sort((a, b) => b.s - a.s || (a.p.id < b.p.id ? -1 : 1));
     const top = scored.slice(0, 8);
     const best = top[0].s;
-    const weights = top.map((x) => Math.exp((x.s - best) / this.temperature));
+    const weights = top.map((x) => Math.exp((x.s - best) / 0.12));
     const i = ctx.rng.weighted(weights);
     return i < 0 ? null : top[i].p;
   }
 }
-
-export { TIER_OPEN };
