@@ -1,3 +1,5 @@
+import { canvas } from './textures';
+
 /**
  * Detail from real material scans (CC0, Poly Haven; `public/textures/scan`, made by
  * `scripts/scan-detail.py`). The room's colour, warmth and marks stay its own: a scan gives only
@@ -27,8 +29,8 @@ const BASE = './textures/scan/';
 const SIZES = { plaster: 1.0, concrete: 3.0, 'wood-grain': 0.6, 'wood-seat': 0.55 } as const;
 type Name = keyof typeof SIZES;
 
-const details: Partial<Record<Name | 'concrete-rough', Detail>> = {};
-const normals: Partial<Record<Name, NormalTile>> = {};
+const details = new Map<Name | 'concrete-rough', Detail>();
+const normals = new Map<Name, NormalTile>();
 /** Once the room is baked, anything still arriving is dropped (and what was used is released). */
 let closed = false;
 
@@ -37,10 +39,7 @@ async function pixels(url: string): Promise<ImageData | null> {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    const g = c.getContext('2d', { willReadFrequently: true })!;
+    const [c, g] = canvas(img.naturalWidth, img.naturalHeight, true);
     g.drawImage(img, 0, 0);
     return g.getImageData(0, 0, c.width, c.height);
   } catch {
@@ -57,7 +56,7 @@ export async function loadScans(): Promise<void> {
         if (!d || closed) return;
         const z = new Float32Array(d.width * d.height);
         for (let i = 0; i < z.length; i++) z[i] = (d.data[i * 4] - 128) / 40;
-        details[key] = { w: d.width, h: d.height, metres, z };
+        details.set(key, { w: d.width, h: d.height, metres, z });
       }),
     );
   for (const n of Object.keys(SIZES) as Name[]) detail(n, `${n}-detail.jpg`, SIZES[n]);
@@ -67,7 +66,7 @@ export async function loadScans(): Promise<void> {
   for (const n of ['wood-grain', 'wood-seat'] as const)
     jobs.push(
       pixels(BASE + `${n}-normal.jpg`).then((d) => {
-        if (d && !closed) normals[n] = { w: d.width, h: d.height, metres: SIZES[n], rgba: d.data };
+        if (d && !closed) normals.set(n, { w: d.width, h: d.height, metres: SIZES[n], rgba: d.data });
       }),
     );
   await Promise.all(jobs);
@@ -76,15 +75,15 @@ export async function loadScans(): Promise<void> {
 /** The room and the chair are baked: let the decoded scans go, and drop any still arriving. */
 export function releaseScans(): void {
   closed = true;
-  for (const k of Object.keys(details) as (keyof typeof details)[]) delete details[k];
-  for (const k of Object.keys(normals) as (keyof typeof normals)[]) delete normals[k];
+  details.clear();
+  normals.clear();
 }
 
 export function scanDetail(name: Name | 'concrete-rough'): Detail | null {
-  return details[name] ?? null;
+  return details.get(name) ?? null;
 }
 export function scanNormal(name: 'wood-grain' | 'wood-seat'): NormalTile | null {
-  return normals[name] ?? null;
+  return normals.get(name) ?? null;
 }
 
 /** The detail at a point given in metres (it tiles), bilinear. */

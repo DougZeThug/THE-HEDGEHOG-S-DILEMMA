@@ -38,12 +38,23 @@ export function defaultPrefs(): Prefs {
   return { volume: 0.75, muted: false, captions: false, speech: false, intensity: 'full', reducedMotion: reduced, quality: touch ? 'low' : 'medium' };
 }
 
+/** A stored JSON value, if it parses and `valid` accepts it; otherwise `fallback`. */
+function readJson<T>(key: string, valid: (v: unknown) => T | null, fallback: T): T {
+  try {
+    return valid(JSON.parse(safeGet(key) ?? 'null')) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+type Stored = Record<string, unknown> | null;
+const asObject = (v: unknown): Stored => (v && typeof v === 'object' ? (v as Record<string, unknown>) : null);
+
 export function loadPrefs(): Prefs {
   const d = defaultPrefs();
-  const raw = safeGet(KEY);
-  if (!raw) return d;
-  try {
-    const p = JSON.parse(raw) as Partial<Prefs>;
+  return readJson(KEY, (v) => {
+    const p = asObject(v) as Partial<Prefs> | null;
+    if (!p) return null;
     return {
       volume: typeof p.volume === 'number' ? Math.min(1, Math.max(0, p.volume)) : d.volume,
       muted: typeof p.muted === 'boolean' ? p.muted : d.muted,
@@ -59,9 +70,7 @@ export function loadPrefs(): Prefs {
       reducedMotionChosen: !!p.reducedMotionChosen,
       quality: p.quality === 'low' || p.quality === 'medium' || p.quality === 'high' ? p.quality : d.quality,
     };
-  } catch {
-    return d;
-  }
+  }, d);
 }
 
 export function savePrefs(p: Prefs) {
@@ -78,12 +87,7 @@ export function writeVisits(n: number) {
 const MEMORY_COUNTS = 'hh.memories';
 /** How many times each living memory has been seen, across visits (its revisit variant). */
 export function readMemoryCounts(): Record<string, number> {
-  try {
-    const v = JSON.parse(safeGet(MEMORY_COUNTS) ?? '{}');
-    return v && typeof v === 'object' ? v : {};
-  } catch {
-    return {};
-  }
+  return readJson(MEMORY_COUNTS, (v) => asObject(v) as Record<string, number> | null, {});
 }
 export function writeMemoryCounts(c: Record<string, number>) {
   safeSet(MEMORY_COUNTS, JSON.stringify(c));
@@ -96,12 +100,7 @@ const TRACE = 'hh.trace.v1';
  */
 export type Leaving = 'close';
 export function readTrace(): Leaving | null {
-  try {
-    const v = JSON.parse(safeGet(TRACE) ?? 'null');
-    return v && v.v === 1 && v.leaving === 'close' ? v.leaving : null;
-  } catch {
-    return null;
-  }
+  return readJson(TRACE, (v) => (asObject(v)?.v === 1 && asObject(v)?.leaving === 'close' ? 'close' : null), null);
 }
 export function writeTrace(leaving: Leaving | null) {
   safeSet(TRACE, leaving ? JSON.stringify({ v: 1, leaving }) : null);
@@ -114,25 +113,13 @@ const HEART = 'hh.heart.v1';
  * The Director checks it is one it knows. Versioned; anything unexpected reads as nothing.
  */
 export function readHeartAnswer(): string | null {
-  try {
-    const v = JSON.parse(safeGet(HEART) ?? 'null');
-    return v && v.v === 1 && typeof v.answer === 'string' && /^[a-z-]{1,40}$/.test(v.answer) ? v.answer : null;
-  } catch {
-    return null;
-  }
+  return readJson(HEART, (v) => {
+    const o = asObject(v);
+    return o?.v === 1 && typeof o.answer === 'string' && /^[a-z-]{1,40}$/.test(o.answer) ? o.answer : null;
+  }, null);
 }
 export function writeHeartAnswer(answer: string) {
   safeSet(HEART, JSON.stringify({ v: 1, answer }));
-}
-
-/** Everything the room remembers about having been visited (preferences aside). */
-export function forgetVisits() {
-  safeSet(VISITS, null);
-  safeSet(MEMORY_COUNTS, null);
-  safeSet('hh.opening-seen', null);
-  safeSet(TRACE, null);
-  safeSet(HEART, null);
-  safeSet('hh.touch-hint', null);
 }
 
 const OPENING_SEEN = 'hh.opening-seen';
@@ -142,4 +129,17 @@ export function readOpeningSeen(): boolean {
 }
 export function writeOpeningSeen() {
   safeSet(OPENING_SEEN, '1');
+}
+
+const TOUCH_HINT = 'hh.touch-hint';
+/** True the first time it is asked (on this device): the touch hint is shown once. */
+export function firstTouchHint(): boolean {
+  if (safeGet(TOUCH_HINT)) return false;
+  safeSet(TOUCH_HINT, '1');
+  return true;
+}
+
+/** Everything the room remembers about having been visited (preferences aside). */
+export function forgetVisits() {
+  for (const k of [VISITS, MEMORY_COUNTS, OPENING_SEEN, TRACE, HEART, TOUCH_HINT]) safeSet(k, null);
 }

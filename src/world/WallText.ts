@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import type { Phrase, Surface, Hand, Size } from '../content/types';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import type { Room } from './Room';
-import { layoutPhrases, layoutOf, surfaceSize, drawingSpots, drawingBeside, type Placement, type SurfaceLayout } from './layout';
-import { HANDS, measureText, wordPosition, textTexture, pencilLineTexture, inkTexture } from './textures';
+import { layoutPhrases, surfaceSize, drawingSpots, drawingBeside, tilt, isWall, type Placement, type Rect, type SurfaceLayout } from './layout';
+import { HANDS, measureText, wordPosition, textTexture, pencilLineTexture, inkTexture, type TextBake } from './textures';
 import { DRAWINGS, DRAWING_BY_ID, type DrawingDef } from '../content/drawings';
 import { bakeDrawing, bakedSize } from './sketch';
 import { wordRanges } from './handwriting';
 import { approach, clamp, smoothstep } from '../core/math';
 import { hashString } from '../core/rng';
 import type { Environment } from '../state/Director';
+import { must, present } from '../core/must';
 
 /**
  * Writing on the walls. Every piece of writing is a textured plane lying on its surface, lit
@@ -19,21 +20,13 @@ import type { Environment } from '../state/Director';
  * patches, the way pencil does under an eraser.
  */
 
-const VERT_HEAD = /* glsl */ `
-uniform float uReveal;
-uniform float uOpacity;
-uniform float uEmphasis;
-uniform float uSeed;
-uniform float uAspect;
-`;
-
 /**
  * The hand keeps real time (the same clock the audio plays on), not the scene's clock, which
  * slows when frames are dropped: writing that follows a voice must not drift from it.
  */
 export const wallClock = () => performance.now() / 1000;
 
-const FRAG_NOISE = /* glsl */ `
+const FRAG_HEAD = /* glsl */ `
 uniform float uLod;
 uniform float uThin;
 uniform vec3 uGap;
@@ -52,6 +45,43 @@ float hhNoise(vec2 p){
 }
 float hhFbm(vec2 p){ return 0.6*hhNoise(p) + 0.3*hhNoise(p*2.3) + 0.1*hhNoise(p*5.1); }
 `;
+
+const FRAG_MAP = /* glsl */ `
+float hhR = 0.0;
+{
+  // Alpha is the ink; red is when the hand reaches it.
+  // A fixed, softer level for a shadow (uLod ≥ 0), so it doesn't sharpen as you come close.
+  // (The top of the words is further from the floor: its shadow is softer.)
+  vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv);
+  hhR = hhTx.r;
+  // Drawings' fine lines would mip away on a phone: hold their ink as they get small.
+  if (uThin > 0.0) hhTx.a = min(1.0, hhTx.a * (1.0 + uThin * clamp(log2(fwidth(vMapUv.x) * float(textureSize(map, 0).x)), 0.0, 2.0)));
+  if (hhTx.a < 0.004) discard;
+  float hhLeft = uWrite - hhTx.r;
+  float hhInk = smoothstep(-0.004, 0.006, hhLeft);
+  if (hhInk <= 0.0) discard;
+  // Just-written ink sits a little heavier for a moment, like a pen pressed down.
+  float hhFreshInk = 1.0 - smoothstep(0.0, uFresh, hhLeft);
+  diffuseColor.a *= hhTx.a * hhInk;
+  diffuseColor.rgb *= 1.0 - 0.25 * hhFreshInk;
+}
+// Rubbing out: patches, uneven, like an eraser on plaster (only while it happens).
+if (uReveal < 0.999) {
+  float n = hhFbm(vMapUv * vec2(uAspect * 5.0, 5.0) + uSeed);
+  float edge = uReveal * 1.25 - 0.12;
+  diffuseColor.a *= 1.0 - smoothstep(edge - 0.1, edge + 0.02, n);
+}
+// A word gone: rubbed out unevenly, as an eraser leaves graphite on plaster: patches of a
+// faint smudge, most of it gone (never a clean, even grey).
+if (uGap.z > 0.0) {
+  float hhBand = step(uGap.x, hhR) * step(hhR, uGap.y);
+  float hhRub = hhFbm(vMapUv * vec2(uAspect * 8.0, 12.0) + uSeed * 1.7);
+  diffuseColor.a *= mix(1.0, 0.08 + 0.2 * smoothstep(0.45, 0.85, hhRub), uGap.z * hhBand);
+}
+diffuseColor.a *= uOpacity;
+diffuseColor.rgb *= 1.0 - 0.45 * uEmphasis;`;
+
+type Ink = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 
 function makeTextMaterial(tex: THREE.Texture, hand: Hand, aspect: number, seed: number, duration: number) {
   const st = HANDS[hand];
@@ -89,84 +119,56 @@ function makeTextMaterial(tex: THREE.Texture, hand: Hand, aspect: number, seed: 
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = VERT_HEAD + shader.vertexShader;
-    shader.fragmentShader = FRAG_NOISE + shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      /* glsl */ `
-      float hhR = 0.0;
-      {
-        // Alpha is the ink; red is when the hand reaches it.
-        // A fixed, softer level for a shadow (uLod ≥ 0), so it doesn't sharpen as you come close.
-        // (The top of the words is further from the floor: its shadow is softer.)
-        vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv);
-        hhR = hhTx.r;
-        // Drawings' fine lines would mip away on a phone: hold their ink as they get small.
-        if (uThin > 0.0) hhTx.a = min(1.0, hhTx.a * (1.0 + uThin * clamp(log2(fwidth(vMapUv.x) * float(textureSize(map, 0).x)), 0.0, 2.0)));
-        if (hhTx.a < 0.004) discard;
-        float hhLeft = uWrite - hhTx.r;
-        float hhInk = smoothstep(-0.004, 0.006, hhLeft);
-        if (hhInk <= 0.0) discard;
-        // Just-written ink sits a little heavier for a moment, like a pen pressed down.
-        float hhFreshInk = 1.0 - smoothstep(0.0, uFresh, hhLeft);
-        diffuseColor.a *= hhTx.a * hhInk;
-        diffuseColor.rgb *= 1.0 - 0.25 * hhFreshInk;
-      }
-      // Rubbing out: patches, uneven, like an eraser on plaster (only while it happens).
-      if (uReveal < 0.999) {
-        float n = hhFbm(vMapUv * vec2(uAspect * 5.0, 5.0) + uSeed);
-        float edge = uReveal * 1.25 - 0.12;
-        diffuseColor.a *= 1.0 - smoothstep(edge - 0.1, edge + 0.02, n);
-      }
-      // A word gone: rubbed out unevenly, as an eraser leaves graphite on plaster: patches of a
-      // faint smudge, most of it gone (never a clean, even grey).
-      if (uGap.z > 0.0) {
-        float hhBand = step(uGap.x, hhR) * step(hhR, uGap.y);
-        float hhRub = hhFbm(vMapUv * vec2(uAspect * 8.0, 12.0) + uSeed * 1.7);
-        diffuseColor.a *= mix(1.0, 0.08 + 0.2 * smoothstep(0.45, 0.85, hhRub), uGap.z * hhBand);
-      }
-      diffuseColor.a *= uOpacity;
-      diffuseColor.rgb *= 1.0 - 0.45 * uEmphasis;`,
-    );
+    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader.replace('#include <map_fragment>', FRAG_MAP);
   };
   mat.customProgramCacheKey = () => 'hh-text4';
   return { mat, uniforms };
 }
 
+type Uniforms = ReturnType<typeof makeTextMaterial>['uniforms'];
+
 type Purpose = 'phrase' | 'annotation' | 'recall' | 'recontext' | 'contribution' | 'drawing';
+
+/** [wall from, wall to, hand from, hand to] (seconds). */
+type Segment = [number, number, number, number];
 
 /**
  * How the hand is moving: on its own from `start` (wall-clock seconds), or following a voice
- * through `segments` ([wall from, wall to, hand from, hand to], in order). It never goes
- * below `floor` (what is already written stays) or past `cap` (a sentence nobody finished).
+ * through `segments` (in order). It never goes below `floor` (what is already written stays)
+ * or past `cap` (a sentence nobody finished).
  */
 export interface WritePlan {
   start: number;
-  segments?: [number, number, number, number][];
+  segments: Segment[] | null;
   floor: number;
   cap: number;
 }
 
 export interface TextItem {
   key: string;
-  phrase?: Phrase;
-  /** For writing that repeats a phrase elsewhere: the phrase it repeats. */
-  source?: string;
+  /** What is written ('' for a drawing). */
+  text: string;
   purpose: Purpose;
+  /** The phrase as authored, for a phrase's own writing. */
+  phrase: Phrase | null;
+  /** The phrase this writing is, or repeats, or stands for. */
+  source: string | null;
   hand: Hand;
   size: Size;
   placement: Placement;
-  mesh: THREE.Mesh;
-  uniforms: ReturnType<typeof makeTextMaterial>['uniforms'];
+  mesh: Ink;
+  uniforms: Uniforms;
   vis: number;
   target: number;
   rate: number;
   shy: number;
   emphasis: number;
   /** A touch on the words, felt in the ink: darker at once, settling back over about a second. */
-  pressed?: number;
+  pressed: number;
   /** Touched, and it shows a little afterwards, like handled paper (fades over minutes). */
-  handled?: number;
-  presses?: number;
+  handled: number;
+  presses: number;
+  /** Scene time it fades by itself (Infinity: never). Writing that isn't a phrase is let go once gone, unless it never expires. */
   expires: number;
   centre: THREE.Vector3;
   normal: THREE.Vector3;
@@ -176,13 +178,36 @@ export interface TextItem {
   /** The hand at work, or null once the writing simply exists. */
   plan: WritePlan | null;
   /** A fraction of the hand's usual strength (drawings are fainter than writing). */
-  strength?: number;
+  strength: number;
   /** Washed out by light falling across it (0–1): a memory's sun on the wall. */
-  wash?: number;
+  wash: number;
   /** One word going (or gone), as a vignette leaves it: its band of the hand's time. */
-  gap?: { lo: number; hi: number; gone: number; target: number; rate: number };
+  gap: { lo: number; hi: number; gone: number; target: number; rate: number } | null;
   /** Harder to read the closer one comes (0–1), and how far it is receding now. */
-  recede?: RecedeState;
+  recede: RecedeState | null;
+}
+
+/** Where a piece of writing is on its wall, to lay light across it: its centre and size, and the wall's extent (writing-group metres). */
+/** Distance legibility (0..1) of an item `dist` metres from the eye. */
+function legibility(it: TextItem, dist: number): number {
+  if (it.purpose === 'drawing') return 0.5 + 0.5 * smoothstep(5.5, 1.6, dist);
+  if (it.phrase?.tier === 'near') return smoothstep(2.8, 1.1, dist);
+  if (it.size === 'xs') return 0.35 + 0.65 * smoothstep(5.5, 2.2, dist);
+  if (it.hand === 'faint') return 0.45 + 0.55 * smoothstep(6, 2.5, dist);
+  return 1;
+}
+
+export interface Anchor {
+  key: string;
+  group: THREE.Object3D;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
 }
 
 /**
@@ -215,23 +240,20 @@ export interface RecedeState {
 export function recedeStep(r: RecedeState, dist: number, dt: number): RecedeState {
   const near = dist < 1.7 ? r.near + dt : 0;
   const far = dist > 2.6 ? r.far + dt : 0;
-  let away = r.away, once = r.once;
-  if (!away && near >= 0.6) away = true;
-  if (away && far >= 1.5) {
-    away = false;
-    once = true;
-  }
+  const back = r.away && far >= 1.5;
+  const away = back ? false : r.away || near >= 0.6;
+  const once = r.once || back;
   const target = away ? r.amount : 0;
-  const tau = target > r.k ? (once ? 0.8 : 3) : 2;
+  const rise = once ? 0.8 : 3;
+  const tau = target > r.k ? rise : 2;
   const k = target + (r.k - target) * Math.exp(-dt / tau);
   return { ...r, near, far, away, once, k };
 }
 
 /** Where the hand is (its own seconds) at wall-clock time `now`. */
 export function handAt(plan: WritePlan, now: number): number {
-  let h: number;
-  if (!plan.segments) h = now - plan.start;
-  else {
+  let h = now - plan.start;
+  if (plan.segments) {
     h = plan.floor;
     for (const [a, b, h0, h1] of plan.segments) {
       if (now < a) break;
@@ -248,68 +270,124 @@ export function handAt(plan: WritePlan, now: number): number {
  * so a long word may run on a little, and the next one waits — pauses in the speech stay
  * pauses in the writing.
  */
-export function speechPlan(text: string, words: [number, number][], speech: [number, number][], audioStart: number, speedUp = 1.3): [number, number, number, number][] {
-  const ranges = wordRanges(text);
-  const out: [number, number, number, number][] = [];
+export function speechPlan(text: string, words: [number, number][], speech: [number, number][], audioStart: number, speedUp = 1.3): Segment[] {
+  const out: Segment[] = [];
   let free = -Infinity;
-  ranges.forEach(([i0, i1], k) => {
+  for (const [k, [i0, i1]] of wordRanges(text).entries()) {
     const hw = words[k];
-    if (!hw) return;
+    if (!hw) continue;
     const s = audioStart + (speech[i0]?.[0] ?? 0);
     const e = audioStart + (speech[i1 - 1]?.[1] ?? 0);
     const start = Math.max(s, free);
     const end = start + Math.max(e - s, (hw[1] - hw[0]) / speedUp);
     out.push([start, end, hw[0], hw[1]]);
     free = end + 0.04;
-  });
+  }
   return out;
 }
 
+/** The hand moved on to now: the plan it still has (null once all of it is written). */
+function writeStep(plan: WritePlan | null, duration: number, u: Uniforms): WritePlan | null {
+  if (!plan) return null;
+  const h = handAt(plan, wallClock());
+  u.uWrite.value = h < duration ? h / Math.max(1e-3, duration) : 2;
+  return h < duration ? plan : null;
+}
+
+const toward = (v: number, target: number, by: number) => (v < target ? Math.min(target, v + by) : Math.max(target, v - by));
+
+function drop(mesh: THREE.Mesh, ...owned: ({ dispose(): void } | null)[]) {
+  mesh.removeFromParent();
+  for (const o of owned) o?.dispose();
+}
+
+/** A faint pencil line: joining two pieces of writing on one surface, or striking one through. */
 interface LineItem {
   key: string;
-  mesh: THREE.Mesh;
-  mat: THREE.MeshStandardMaterial;
+  mesh: Ink;
   vis: number;
   target: number;
   expires: number;
+  shape: { kind: 'link'; a: Placement; b: Placement } | { kind: 'strike'; of: Placement };
+}
+
+interface AirShadow {
+  mesh: Ink;
+  uniforms: Uniforms;
+  light: THREE.Vector3;
+  local: Float32Array;
+}
+
+interface AirItem {
+  key: string;
+  mesh: Ink;
+  uniforms: Uniforms;
+  duration: number;
+  plan: WritePlan | null;
+  vis: number;
+  target: number;
+  rate: number;
+  opacity: number;
+  centre: THREE.Vector3;
+  /** Which way it faces (world x, z), unit. */
+  facing: THREE.Vector2;
+  born: number;
+  goesAt: number;
+  expires: number;
+  shadow: AirShadow | null;
+}
+
+interface WriteOptions {
+  key: string;
+  text: string;
+  hand: Hand;
+  size: Size;
+  purpose: Exclude<Purpose, 'phrase'>;
+  now: number;
+  source?: string | undefined;
+  /** False: made, but written later (by a voice). */
+  start?: boolean;
+}
+
+interface Spot {
   surface: Surface;
-  from: Placement;
-  to?: Placement;
-  strikeOf?: Placement;
+  rect: Rect;
+  size: Size;
+  /** How far off level it may be written (radians, either way). */
+  tilt: number;
 }
 
 /** How much of a touch the words keep (of the emphasis, 0–1; a long look reaches 0.7). */
 const HANDLED = 0.25;
 
+const idle = (f: () => void) => ((globalThis as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 200)))(f);
+
 export class WallText {
   readonly items = new Map<string, TextItem>();
-  private lines = new Map<string, LineItem>();
-  private layout: SurfaceLayout;
-  private placements: Map<string, Placement>;
+  private readonly lines = new Map<string, LineItem>();
+  private readonly layout: SurfaceLayout;
+  private readonly placements: Map<string, Placement>;
+  private readonly drawingPlaces: Map<string, Placement>;
   private lastScale = 1;
-  private lineTex: THREE.CanvasTexture[];
-  private geo = new THREE.PlaneGeometry(1, 1);
+  private readonly lineTex: THREE.CanvasTexture[];
+  private readonly geo = new THREE.PlaneGeometry(1, 1);
   reducedMotion = false;
   /** How much faint writing is strengthened (the look's, with the room's light; 1 = as written). */
   faintBoost = 1;
   /** Writing in the air (add to the scene): at most one piece, which goes when approached. */
   readonly air = new THREE.Group();
-  private airItem: {
-    key: string; mesh: THREE.Mesh; uniforms: ReturnType<typeof makeTextMaterial>['uniforms'];
-    duration: number; plan: WritePlan | null; vis: number; target: number; rate: number; opacity: number; centre: THREE.Vector3;
-    shadow: { mesh: THREE.Mesh; uniforms: ReturnType<typeof makeTextMaterial>['uniforms']; light: THREE.Vector3; local: Float32Array } | null;
-  } | null = null;
+  private airItem: AirItem | null = null;
   /** The key light's strength relative to the room's usual (the shadow follows it). */
   airShadowLight = 1;
   /** Told once when the writing in the air goes: rubbed out by someone coming close, or simply fading. */
   onAirGone: ((how: 'approach' | 'faded', at: THREE.Vector3) => void) | null = null;
 
-  constructor(private room: Room, seed: number) {
+  private readonly room: Room;
+  constructor(room: Room, seed: number) {
+    this.room = room;
     // The drawings already on the walls have their places first: nothing is written over them.
-    const spots = drawingSpots(DRAWINGS);
-    this.placements = layoutPhrases(PHRASES, (p) => measureText(p.text, p.hand, p.size), seed, spots);
-    DRAWINGS.filter((d) => d.at).forEach((d, i) => this.drawingPlaces.set(d.id, spots[i]));
-    this.layout = layoutOf(this.placements);
+    this.drawingPlaces = drawingSpots(DRAWINGS);
+    ({ placements: this.placements, layout: this.layout } = layoutPhrases(PHRASES, (p) => measureText(p.text, p.hand, p.size), seed, [...this.drawingPlaces.values()]));
     this.lineTex = [pencilLineTexture(1), pencilLineTexture(2), pencilLineTexture(3)];
     // Writing is made when it is first needed: the room begins nearly empty, and baking every
     // phrase up front would cost a phone seconds and tens of megabytes.
@@ -319,27 +397,24 @@ export class WallText {
   private ensure(id: string): TextItem | undefined {
     const have = this.items.get(id);
     if (have) return have;
-    const dd = DRAWING_BY_ID.get(id);
-    if (dd) return this.createDrawing(dd);
-    // A drawing made beside this line later: bake it now, when the browser is idle, not in the
-    // frame it is drawn.
-    for (const d of DRAWINGS) {
-      if (d.when === 'start' || d.when.seen !== id) continue;
-      const idle = (globalThis as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-      idle(() => void this.ensure(d.id));
-    }
+    const def = DRAWING_BY_ID.get(id);
+    if (def) return this.createDrawing(def);
     const p = PHRASE_BY_ID.get(id);
     const pl = this.placements.get(id);
     if (!p || !pl) return undefined;
-    return this.create(p.id, p.text, p.hand, p.size, pl, 'phrase', p);
+    // A drawing made beside this line later: baked now, when the browser is idle, not in the frame it is drawn.
+    const later = DRAWINGS.find((d) => d.when !== 'start' && d.when.seen === id);
+    if (later) idle(() => void this.ensure(later.id));
+    const it = this.make(p.id, p.text, 'phrase', p.hand, p.size, pl);
+    it.phrase = p;
+    it.source = p.id;
+    return it;
   }
 
   /** Make the writing for these phrases now (e.g. while the screen is dark), so writing them later costs nothing. */
   prepare(ids: string[]) {
     for (const id of ids) this.ensure(id);
   }
-
-  private drawingPlaces = new Map<string, Placement>();
 
   /** A drawing: baked once from its strokes, on the wall in the writing's own material. */
   private createDrawing(def: DrawingDef): TextItem | undefined {
@@ -351,25 +426,11 @@ export class WallText {
     if (!pl) return undefined;
     const bake = bakeDrawing(def);
     const [w, h] = bakedSize(def, bake);
-    const tex = inkTexture(bake.data, bake.W, bake.H);
-    const { mat, uniforms } = makeTextMaterial(tex, def.hand, w / h, hashString(def.id), bake.duration);
-    uniforms.uThin.value = def.style === 'ghost' ? 0 : 0.5;
-    const mesh = new THREE.Mesh(this.geo, mat);
-    mesh.scale.set(w, h, 1);
-    mesh.userData.text = '';
-    mesh.renderOrder = 2;
-    mesh.visible = false;
-    mesh.receiveShadow = true;
-    this.room.frames[pl.surface].writing.add(mesh);
-    const item: TextItem = {
-      key: def.id, purpose: 'drawing', hand: def.hand, size: 's', placement: { ...pl, rot: def.upright ? 0 : ((hashString(def.id) % 7) - 3) * 0.012 }, mesh, uniforms,
-      vis: 0, target: 0, rate: 0.1, shy: 1, emphasis: 0, expires: 0,
-      centre: new THREE.Vector3(), normal: new THREE.Vector3(),
-      words: bake.words, duration: bake.duration, plan: null, strength: def.strength,
-    };
-    this.position(item);
-    this.items.set(def.id, item);
-    return item;
+    const placement = { ...pl, rot: def.upright ? 0 : ((hashString(def.id) % 7) - 3) * 0.012 };
+    const it = this.make(def.id, '', 'drawing', def.hand, 's', placement, { tex: inkTexture(bake.data, bake.W, bake.H), w, h, words: bake.words, duration: bake.duration });
+    it.uniforms.uThin.value = def.style === 'ghost' ? 0 : 0.5;
+    it.strength = def.strength;
+    return it;
   }
 
   /** A drawing drawn while someone watches: stroke by stroke, the hand's own pace. False if there was no room for it. */
@@ -379,25 +440,23 @@ export class WallText {
     return true;
   }
 
-  private create(key: string, text: string, hand: Hand, size: Size, pl: Placement, purpose: Purpose, phrase?: Phrase): TextItem {
-    const { tex, w, h, words, duration } = textTexture(text, hand, size, key);
-    const { mat, uniforms } = makeTextMaterial(tex, hand, w / h, hashString(key), duration);
+  private make(key: string, text: string, purpose: Purpose, hand: Hand, size: Size, placement: Placement, bake: TextBake = textTexture(text, hand, size, key)): TextItem {
+    const { mat, uniforms } = makeTextMaterial(bake.tex, hand, bake.w / bake.h, hashString(key), bake.duration);
     const mesh = new THREE.Mesh(this.geo, mat);
-    mesh.scale.set(w, h, 1);
-    mesh.userData.text = text;
+    mesh.scale.set(bake.w, bake.h, 1);
     mesh.renderOrder = 2;
     mesh.visible = false;
     mesh.receiveShadow = true;
-    this.room.frames[pl.surface].writing.add(mesh);
-    const item: TextItem = {
-      key, phrase, purpose, hand, size, placement: pl, mesh, uniforms,
-      vis: 0, target: 0, rate: 0.1, shy: 1, emphasis: 0, expires: 0,
+    this.room.frames[placement.surface].writing.add(mesh);
+    const it: TextItem = {
+      key, text, purpose, phrase: null, source: null, hand, size, placement, mesh, uniforms,
+      vis: 0, target: 0, rate: 0.1, shy: 1, emphasis: 0, pressed: 0, handled: 0, presses: 0, expires: Infinity,
       centre: new THREE.Vector3(), normal: new THREE.Vector3(),
-      words, duration, plan: null,
+      words: bake.words, duration: bake.duration, plan: null, strength: 1, wash: 0, gap: null, recede: null,
     };
-    this.position(item);
-    this.items.set(key, item);
-    return item;
+    this.position(it);
+    this.items.set(key, it);
+    return it;
   }
 
   private position(it: TextItem) {
@@ -426,39 +485,35 @@ export class WallText {
       this.writeOn(id);
       return;
     }
-    it.target = 1;
-    it.rate = 1 / Math.max(0.5, seconds);
+    this.fadeTo(it, 1, seconds);
     it.mesh.visible = true;
   }
 
-  /** Write a line again: it is gone at once and the hand writes it anew. */
-  redraw(id: string, seconds: number) {
-    void seconds;
-    this.writeOn(id);
+  private fadeTo(it: { target: number; rate: number }, target: number, seconds: number) {
+    it.target = target;
+    it.rate = 1 / Math.max(0.5, seconds);
   }
 
   /**
-   * A hand writes this. On its own (starting after `delay` seconds), or — with `speech` (the
-   * recording's character timing for this exact text) and `audioStart` (wall-clock time the
-   * recording starts) — following the voice. `upto` stops after that many words: a sentence
-   * nobody finished. Returns the wall-clock time the hand will be done.
+   * A hand writes this (again, if it was there: it is gone at once and written anew). On its own,
+   * or — with `speech` (the recording's character timing for this exact text) and `audioStart`
+   * (wall-clock time the recording starts) — following the voice. `upto` stops after that many
+   * words: a sentence nobody finished; `instant`: as far as it goes, at once (a skipped opening).
+   * Returns the wall-clock time the hand will be done.
    */
-  writeOn(id: string, o: { delay?: number; speech?: [number, number][]; audioStart?: number; upto?: number; instant?: boolean } = {}): number {
+  writeOn(id: string, o: { speech?: [number, number][]; audioStart?: number; upto?: number | undefined; instant?: boolean } = {}): number {
     const it = this.ensure(id);
     if (!it) return 0;
-    const text = (it.mesh.userData.text as string) ?? '';
-    const now = wallClock();
+    const start = wallClock();
     const cap = o.upto !== undefined && o.upto < it.words.length ? it.words[Math.max(0, o.upto - 1)][1] : it.duration;
     // Reduced motion: no stroke-by-stroke animation; the writing is simply there, word by word, quickly.
-    const plan: WritePlan = { start: now + (o.delay ?? 0), floor: 0, cap };
-    if (o.speech && o.speech.length === text.length && o.audioStart !== undefined) plan.segments = speechPlan(text, it.words, o.speech, o.audioStart);
-    else if (this.reducedMotion) plan.segments = it.words.map(([a, b], k) => [plan.start + k * 0.15, plan.start + k * 0.15 + 0.01, a, b] as [number, number, number, number]);
-    // Already written (a skipped opening): as far as it goes, at once.
-    if (o.instant) plan.floor = cap;
-    it.plan = plan;
+    let segments: Segment[] | null = null;
+    if (o.speech?.length === it.text.length && o.audioStart !== undefined) segments = speechPlan(it.text, it.words, o.speech, o.audioStart);
+    else if (this.reducedMotion) segments = it.words.map(([a, b], k): Segment => [start + k * 0.15, start + k * 0.15 + 0.01, a, b]);
+    it.plan = { start, segments, floor: o.instant ? cap : 0, cap };
     it.vis = it.target = 1;
     it.mesh.visible = true;
-    return plan.segments ? plan.segments[plan.segments.length - 1][1] : plan.start + cap;
+    return segments ? segments[segments.length - 1][1] : start + cap;
   }
 
   /** Let the hand go on with a sentence it stopped, after `pause` seconds. */
@@ -466,42 +521,40 @@ export class WallText {
     const it = this.items.get(id);
     if (!it?.plan || it.plan.cap >= it.duration) return;
     const done = it.plan.cap;
-    it.plan = { start: wallClock() + pause - done, floor: done, cap: it.duration };
+    it.plan = { start: wallClock() + pause - done, segments: null, floor: done, cap: it.duration };
   }
 
   /** Index (in the text) of the first character the hand hasn't reached, for an unfinished line. */
   nextWordStart(id: string): number | null {
     const it = this.items.get(id);
-    if (!it?.plan || it.plan.cap >= it.duration) return null;
-    const k = it.words.findIndex(([, end]) => end > it.plan!.cap + 1e-3);
-    if (k < 0) return null;
-    return wordRanges((it.mesh.userData.text as string) ?? '')[k]?.[0] ?? null;
+    const plan = it?.plan;
+    if (!it || !plan || plan.cap >= it.duration) return null;
+    const k = it.words.findIndex(([, end]) => end > plan.cap + 1e-3);
+    return k < 0 ? null : (wordRanges(it.text)[k]?.[0] ?? null);
   }
 
-  /** Is the hand still writing this? Has it stopped part-way? */
+  /** Is the hand still writing this? */
   writing(id: string): boolean {
-    const it = this.items.get(id);
-    return !!it?.plan && handAt(it.plan, wallClock()) < it.plan.cap;
+    const plan = this.items.get(id)?.plan;
+    return !!plan && handAt(plan, wallClock()) < plan.cap;
   }
 
+  /** Has the hand stopped part-way? */
   unfinished(id: string): boolean {
     const it = this.items.get(id);
     return !!it?.plan && it.plan.cap < it.duration;
   }
 
-  /** How many characters a hand has written so far (for tests and the inspector). */
+  /** How much of it a hand has written so far (for tests). */
   writtenFraction(id: string): number {
     const it = this.items.get(id);
     if (!it || it.vis <= 0) return 0;
-    if (!it.plan) return 1;
-    return Math.min(1, handAt(it.plan, wallClock()) / Math.max(1e-3, it.duration));
+    return it.plan ? Math.min(1, handAt(it.plan, wallClock()) / Math.max(1e-3, it.duration)) : 1;
   }
 
   hide(id: string, seconds: number) {
     const it = this.items.get(id);
-    if (!it) return;
-    it.target = 0;
-    it.rate = 1 / Math.max(0.5, seconds);
+    if (it) this.fadeTo(it, 0, seconds);
   }
 
   placementOf(id: string): Placement | undefined {
@@ -511,8 +564,7 @@ export class WallText {
   /** Where a phrase is (or would be) written, in world space, without making it. */
   whereIs(id: string): { surface: Surface; centre: THREE.Vector3 } | undefined {
     const pl = this.placementOf(id);
-    if (!pl) return undefined;
-    return { surface: pl.surface, centre: this.room.world(pl.surface, pl.u, pl.v, new THREE.Vector3()) };
+    return pl && { surface: pl.surface, centre: this.room.world(pl.surface, pl.u, pl.v, new THREE.Vector3()) };
   }
 
   /**
@@ -529,19 +581,20 @@ export class WallText {
     const { tex, w, h, duration } = textTexture(p.text, p.hand, p.size, o.key, 2048, 0.85);
     const { mat, uniforms } = makeTextMaterial(tex, p.hand, w / h, hashString(o.key), duration);
     mat.polygonOffset = false;
+    uniforms.uWrite.value = 0;
     const mesh = new THREE.Mesh(this.geo, mat);
     mesh.scale.set(w, h, 1);
     mesh.position.copy(o.at);
     mesh.lookAt(o.face.x, o.at.y, o.face.z);
     mesh.renderOrder = 3;
-    mesh.userData = { text: p.text, goesAt: o.goesAt ?? 1.4, expires: o.now + (o.ttl ?? 45), y: o.at.y, born: o.now, normal: new THREE.Vector2(o.face.x - o.at.x, o.face.z - o.at.z).normalize() };
     this.air.add(mesh);
-    const now = wallClock();
-    const plan: WritePlan = { start: now + 0.6, floor: 0, cap: duration };
-    if (this.reducedMotion) plan.floor = duration;
-    uniforms.uWrite.value = 0;
-    const shadow = o.light ? this.airShadow(mesh, o.light, tex, p.hand, w / h, o.key, duration) : null;
-    this.airItem = { key: o.key, mesh, uniforms, duration, plan, vis: 1, target: 1, rate: 1, opacity: HANDS[p.hand].opacity * 0.75, centre: o.at.clone(), shadow };
+    const start = wallClock() + 0.6;
+    this.airItem = {
+      key: o.key, mesh, uniforms, duration, vis: 1, target: 1, rate: 1, opacity: HANDS[p.hand].opacity * 0.75, centre: o.at.clone(),
+      plan: { start, segments: null, floor: this.reducedMotion ? duration : 0, cap: duration },
+      facing: new THREE.Vector2(o.face.x - o.at.x, o.face.z - o.at.z).normalize(), born: o.now, goesAt: o.goesAt ?? 1.4, expires: o.now + (o.ttl ?? 45),
+      shadow: o.light ? this.airShadow(mesh, o.light, tex, p.hand, w / h, o.key, duration) : null,
+    };
     return true;
   }
 
@@ -550,16 +603,12 @@ export class WallText {
    * own quad projected from the light onto the floor, the same writing sampled soft. It is
    * written and rubbed out with the words. It is what says they hang in the air.
    */
-  private airShadow(text: THREE.Mesh, light: THREE.Vector3, tex: THREE.Texture, hand: Hand, aspect: number, key: string, duration: number) {
+  private airShadow(text: Ink, light: THREE.Vector3, tex: THREE.Texture, hand: Hand, aspect: number, key: string, duration: number): AirShadow {
     // A strip in six rows, so the trapezoid the light casts doesn't fold the writing along its diagonal.
     const geo = new THREE.PlaneGeometry(1, 1, 1, 6);
     const local = Float32Array.from(geo.attributes.position.array);
-    const n = geo.attributes.normal.array as Float32Array;
-    for (let i = 0; i < n.length; i += 3) {
-      n[i] = 0;
-      n[i + 1] = 1;
-      n[i + 2] = 0;
-    }
+    const n = geo.attributes.normal;
+    for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
     const { mat, uniforms } = makeTextMaterial(tex, hand, aspect, hashString(key), duration);
     mat.color.set(0x000000);
     // Soft enough that no letter can be read: grey under the words, not a mirror of them.
@@ -569,15 +618,26 @@ export class WallText {
     mesh.frustumCulled = false;
     this.air.add(mesh);
     const shadow = { mesh, uniforms, light, local };
-    this.projectShadow(text, shadow, true);
+    this.projectShadow(text, shadow);
+    // Wound to face up, whichever way the words face.
+    const idx = present(geo.index, 'index'), pos = geo.attributes.position;
+    const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, idx.getX(i)));
+    if (b.sub(a).cross(c.sub(a)).y < 0) {
+      for (let i = 0; i < idx.count; i += 3) {
+        const t = idx.getX(i + 1);
+        idx.setX(i + 1, idx.getX(i + 2));
+        idx.setX(i + 2, t);
+      }
+      idx.needsUpdate = true;
+    }
     return shadow;
   }
 
-  private tmp = new THREE.Vector3();
+  private readonly tmp = new THREE.Vector3();
   /** Cast the words' quad from the light onto the floor (every frame: the light drifts, the words bob). */
-  private projectShadow(text: THREE.Mesh, s: { mesh: THREE.Mesh; light: THREE.Vector3; local: Float32Array }, first = false) {
+  private projectShadow(text: Ink, s: AirShadow) {
     text.updateMatrixWorld();
-    const pos = s.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    const pos = s.mesh.geometry.attributes.position;
     const L = s.light, y0 = 0.003, p = this.tmp;
     for (let i = 0; i < pos.count; i++) {
       p.set(s.local[i * 3], s.local[i * 3 + 1], 0).applyMatrix4(text.matrixWorld);
@@ -585,21 +645,6 @@ export class WallText {
       pos.setXYZ(i, L.x + (p.x - L.x) * k, y0, L.z + (p.z - L.z) * k);
     }
     pos.needsUpdate = true;
-    if (first) {
-      // Wound to face up, whichever way the words face.
-      const idx = s.mesh.geometry.index!;
-      const a = new THREE.Vector3().fromBufferAttribute(pos, idx.getX(0));
-      const b = new THREE.Vector3().fromBufferAttribute(pos, idx.getX(1));
-      const c = new THREE.Vector3().fromBufferAttribute(pos, idx.getX(2));
-      if (b.sub(a).cross(c.sub(a)).y < 0) {
-        for (let i = 0; i < idx.count; i += 3) {
-          const t = idx.getX(i + 1);
-          idx.setX(i + 1, idx.getX(i + 2));
-          idx.setX(i + 2, t);
-        }
-        idx.needsUpdate = true;
-      }
-    }
   }
 
   /** Where the writing in the air is, while it is there (for keyboard navigation). */
@@ -608,41 +653,31 @@ export class WallText {
     return a && a.target > 0 ? a.centre.clone() : null;
   }
 
-  /** The writing in the air, if any, and how much of it is there (for tests and the inspector). */
+  /** The writing in the air, if any, and how much of it is there (for tests). */
   get airState(): { key: string; written: number; vis: number } | null {
     const a = this.airItem;
-    if (!a) return null;
-    return { key: a.key, written: a.plan ? Math.min(1, handAt(a.plan, wallClock()) / a.duration) : 1, vis: a.vis };
+    return a && { key: a.key, written: a.plan ? Math.min(1, handAt(a.plan, wallClock()) / a.duration) : 1, vis: a.vis };
   }
 
   private updateAir(dt: number, now: number, pos: THREE.Vector3, env: Environment) {
     const a = this.airItem;
     if (!a) return;
     const d = Math.hypot(pos.x - a.centre.x, pos.z - a.centre.z);
-    if (a.target > 0 && (d < a.mesh.userData.goesAt || now > a.mesh.userData.expires)) {
-      a.target = 0;
+    if (a.target > 0 && (d < a.goesAt || now > a.expires)) {
       // Coming close rubs it out quickly, before anyone could walk through it; left alone, it thins away slowly.
-      const close = d < a.mesh.userData.goesAt;
-      a.rate = close ? 1 / 0.9 : 1 / 10;
+      const close = d < a.goesAt;
+      this.fadeTo(a, 0, close ? 0.9 : 10);
       this.onAirGone?.(close ? 'approach' : 'faded', a.centre.clone());
     }
     // Barely drifting (1.5 cm over seven seconds): held up by nothing.
-    a.mesh.position.y = a.mesh.userData.y + 0.0075 * Math.sin(((now - a.mesh.userData.born) / 7) * Math.PI * 2);
+    a.mesh.position.y = a.centre.y + 0.0075 * Math.sin(((now - a.born) / 7) * Math.PI * 2);
     // Full within 35° of where it faces, gone by 65°.
-    const { x: nx, y: nz } = a.mesh.userData.normal as THREE.Vector2;
-    const cos = d > 1e-3 ? (nx * (pos.x - a.centre.x) + nz * (pos.z - a.centre.z)) / d : 1;
+    const cos = d > 1e-3 ? (a.facing.x * (pos.x - a.centre.x) + a.facing.y * (pos.z - a.centre.z)) / d : 1;
     const facing = smoothstep(Math.cos((65 * Math.PI) / 180), Math.cos((35 * Math.PI) / 180), cos);
-    a.vis = a.target > a.vis ? Math.min(a.target, a.vis + a.rate * dt) : Math.max(a.target, a.vis - a.rate * dt);
-    if (a.plan) {
-      const h = handAt(a.plan, wallClock());
-      a.uniforms.uWrite.value = h / Math.max(1e-3, a.duration);
-      if (h >= a.duration) {
-        a.plan = null;
-        a.uniforms.uWrite.value = 2;
-      }
-    }
+    a.vis = toward(a.vis, a.target, a.rate * dt);
+    a.plan = writeStep(a.plan, a.duration, a.uniforms);
     a.uniforms.uReveal.value = a.vis;
-    a.uniforms.uOpacity.value = clamp(a.opacity * env.textContrast * facing, 0, 1);
+    a.uniforms.uOpacity.value = clamp(a.opacity * env.textContrast * facing);
     if (a.shadow) {
       this.projectShadow(a.mesh, a.shadow);
       const s = a.shadow.uniforms;
@@ -652,122 +687,127 @@ export class WallText {
       s.uOpacity.value = 0.22 * this.airShadowLight * facing;
     }
     if (a.vis <= 0 && a.target <= 0) {
-      a.mesh.removeFromParent();
-      const mat = a.mesh.material as THREE.MeshStandardMaterial;
-      mat.map?.dispose();
-      mat.dispose();
-      if (a.shadow) {
-        a.shadow.mesh.removeFromParent();
-        a.shadow.mesh.geometry.dispose();
-        (a.shadow.mesh.material as THREE.Material).dispose();
-      }
+      drop(a.mesh, a.mesh.material.map, a.mesh.material);
+      if (a.shadow) drop(a.shadow.mesh, a.shadow.mesh.geometry, a.shadow.mesh.material);
       this.airItem = null;
     }
   }
 
-  /** Write new text beside a phrase or somewhere on a surface. Returns false if there was no room. */
-  write(o: { key: string; text: string; hand: Hand; size: Size; beside?: string; surface?: Surface; near?: { u: number; v: number }; by?: string; purpose: Exclude<Purpose, 'phrase'>; ttl: number; now: number; source?: string; start?: boolean }): boolean {
+  /**
+   * Write new text: beside a phrase (`beside`), by a drawing (`by`), near a point (`near`) or
+   * somewhere on a surface. Returns false if there was no room.
+   */
+  write(o: WriteOptions & { beside?: string | undefined; surface?: Surface | undefined; near?: { u: number; v: number } | undefined; by?: string | undefined; ttl: number }): boolean {
     if (this.items.has(o.key)) return false;
+    const spot = this.spotFor(o);
+    if (spot) this.put(o, spot, o.ttl > 0 ? o.now + o.ttl : Infinity);
+    return !!spot;
+  }
+
+  private put(o: WriteOptions, s: Spot, expires: number): Placement {
+    const pl = this.layout.add({ surface: s.surface, ...s.rect, rot: tilt(o.key, s.tilt) });
+    const it = this.make(o.key, o.text, o.purpose, o.hand, s.size, pl);
+    it.source = o.source ?? null;
+    it.expires = expires;
+    if (o.start !== false) this.writeOn(o.key);
+    return pl;
+  }
+
+  private spotFor(o: WriteOptions & { beside?: string | undefined; surface?: Surface | undefined; near?: { u: number; v: number } | undefined; by?: string | undefined }): Spot | null {
     // Written by a drawing (a memory's line, by the drawing it opens from): as close to it as the
     // wall allows, under it, else beside it, in a smaller hand if that is what fits.
-    if (o.by) {
-      const d = this.items.get(o.by)?.placement;
-      if (d) {
-        for (const size of [o.size, 'xs'] as Size[]) {
-          const mm = measureText(o.text, o.hand, size);
-          const W = surfaceSize(d.surface).w;
-          const regions: [[number, number], [number, number]][] = [
-            [[d.u - d.w / 2 - 0.1, d.u - d.w / 2 + mm.w + 0.1], [d.v - d.h / 2 - mm.h - 0.25, d.v - d.h / 2 - 0.02]],
-            [[d.u - d.w / 2 - mm.w - 0.2, d.u - d.w / 2 - 0.02], [d.v - d.h / 2 - 0.1, d.v + d.h / 2]],
-            [[d.u + d.w / 2 + 0.02, d.u + d.w / 2 + mm.w + 0.2], [d.v - d.h / 2 - 0.1, d.v + d.h / 2]],
-          ];
-          for (const [ur, vr] of regions) {
-            const rect = this.layout.findIn(d.surface, mm.w, mm.h, [Math.max(0, ur[0]) / W, Math.min(W, ur[1]) / W], [Math.max(0.3, vr[0]), vr[1]], 0.03, 120, true);
-            if (!rect) continue;
-            const pl = this.layout.add({ surface: d.surface, ...rect, rot: (((hashString(o.key) % 100) / 100) - 0.5) * 0.04 });
-            const it = this.create(o.key, o.text, o.hand, size, pl, o.purpose);
-            it.source = o.source;
-            it.expires = o.ttl > 0 ? o.now + o.ttl : 0;
-            if (o.start !== false) this.writeOn(o.key);
-            return true;
-          }
-        }
+    const by = o.by ? this.items.get(o.by)?.placement : undefined;
+    if (by) {
+      for (const size of [o.size, 'xs'] as const) {
+        const rect = this.byDrawing(by, measureText(o.text, o.hand, size));
+        if (rect) return { surface: by.surface, rect, size, tilt: 0.04 };
       }
     }
     const m = measureText(o.text, o.hand, o.size);
-    let rect = null as null | { u: number; v: number; w: number; h: number };
-    let surface: Surface | undefined = o.surface;
     const target = o.beside ? this.placementOf(o.beside) : undefined;
+    const surface = target?.surface ?? o.surface;
+    const open = o.purpose === 'contribution';
+    const spot = (rect: Rect | null, s = surface, size = o.size): Spot | null => (rect && s ? { surface: s, rect, size, tilt: 0.06 } : null);
     if (target) {
-      surface = target.surface;
-      rect = this.layout.findBeside(target, m.w, m.h);
+      const rect = this.layout.findBeside(target, m.w, m.h);
       // The heart's answer is beside the first line or not yet written: anywhere else on that wall it
       // reads as a line of its own, not an answer. (The room tries again as lines there fade.)
-      if (!rect && o.key.startsWith('heart:')) return false;
+      if (rect || o.key.startsWith('heart:')) return spot(rect);
     }
-    const wall = !!surface && surface !== 'floor' && surface !== 'ceiling';
-    if (!rect && surface && o.near && o.purpose === 'recall' && wall && o.key.startsWith('memory:')) {
-      // A memory's line, offered where the visitor looks: at a height it can be read at, as near
-      // their line of sight as the wall allows, or not at all (it is offered again elsewhere). The
-      // whole-wall scan put it by the skirting, out of frame on a phone (QA, 2026-11-06). Close to
-      // where they look it may go into the space kept behind the chair, as an answer may: from the
-      // chair, facing the wall behind it, that is where they look, and the rest of the band is full.
-      // Only that space: the band kept on the south wall is the visitors' own.
-      const behindChair = surface === 'north';
-      const size = surfaceSize(surface!);
-      const near = o.near;
-      const across = (spread: number): [number, number] => [Math.max(0, near.u - spread - m.w / 2) / size.w, Math.min(size.w, near.u + spread + m.w / 2) / size.w];
-      const band = (spread: number, open: boolean) => this.layout.findIn(surface!, m.w, m.h, across(spread), [0.9, 1.85], 0.02, 160, open);
-      for (const spread of [0.4, 0.9, 1.6, size.w]) {
-        rect = band(spread, false) ?? (behindChair && spread <= 0.9 ? band(spread, true) : null);
-        if (rect) break;
-      }
-      // (The tries are random: before it is given up, the band is gone over cell by cell, so a
-      // narrow place they missed is still found.)
-      rect ??= (behindChair ? this.layout.scanIn(surface!, m.w, m.h, across(0.9), [0.9, 1.85], 0.02, near, true) : null) ?? this.layout.scanIn(surface!, m.w, m.h, [0, 1], [0.9, 1.85], 0.02, near, false);
-      if (!rect) return false;
+    if (surface && o.near && o.purpose === 'recall' && isWall(surface) && o.key.startsWith('memory:')) return spot(this.inSight(surface, m, o.near));
+    if (surface) {
+      const L = this.layout;
+      const rect =
+        (o.near ? this.nearPoint(surface, m, o.near, open) : null) ??
+        (target ? L.scan(surface, m.w, m.h, 0.02) : null) ??
+        (open && surface === 'south'
+          ? (L.findIn(surface, m.w, m.h, [0.3, 0.7], [1.0, 1.95], 0.05, 120, true) ?? L.findIn(surface, m.w, m.h, [0.08, 0.92], [0.6, 2.4], 0.03, 120, true))
+          : L.findIn(surface, m.w, m.h, [0.05, 0.95], [0.9, Math.min(2.3, surfaceSize(surface).h - 0.2)], 0.03, 120)) ??
+        L.scan(surface, m.w, m.h, 0.02, open);
+      if (rect) return spot(rect);
     }
-    if (!rect && surface && o.near) {
-      const size = surfaceSize(surface);
-      for (const spread of [0.5, 1, 1.8]) {
-        rect = this.layout.findIn(surface, m.w, m.h, [(o.near.u - spread - m.w / 2) / size.w, (o.near.u + spread + m.w / 2) / size.w], [Math.max(0.3, o.near.v - spread * 0.5 - m.h / 2), Math.min(size.h - 0.15, o.near.v + spread * 0.5 + m.h / 2)], 0.03, 120, o.purpose === 'contribution');
-        if (rect) break;
-      }
+    if (!open) return null;
+    // A visitor's words are always written: try the other walls, then the band kept for them, smaller.
+    for (const s of ['south', 'north', 'east', 'west'] as const) {
+      const rect = s === surface ? null : this.layout.scan(s, m.w, m.h, 0.02, true);
+      if (rect) return spot(rect, s);
     }
-    if (!rect && target) rect = this.layout.scan(target.surface, m.w, m.h, 0.02);
-    if (!rect && surface) {
-      const size = surfaceSize(surface);
-      if (o.purpose === 'contribution' && surface === 'south')
-        rect = this.layout.findIn(surface, m.w, m.h, [0.3, 0.7], [1.0, 1.95], 0.05, 120, true) ?? this.layout.findIn(surface, m.w, m.h, [0.08, 0.92], [0.6, 2.4], 0.03, 120, true);
-      else rect = this.layout.findIn(surface, m.w, m.h, [0.05, 0.95], [0.9, Math.min(2.3, size.h - 0.2)], 0.03, 120);
+    if (o.size === 'xs') return null;
+    const xs = measureText(o.text, o.hand, 'xs');
+    return spot(this.layout.scan('south', xs.w, xs.h, 0, true), 'south', 'xs');
+  }
+
+  /** Under a drawing, else to its left or right. */
+  private byDrawing(d: Placement, m: { w: number; h: number }): Rect | null {
+    const W = surfaceSize(d.surface).w;
+    const left = d.u - d.w / 2, right = d.u + d.w / 2, foot = d.v - d.h / 2;
+    const regions: [[number, number], [number, number]][] = [
+      [[left - 0.1, left + m.w + 0.1], [foot - m.h - 0.25, foot - 0.02]],
+      [[left - m.w - 0.2, left - 0.02], [foot - 0.1, d.v + d.h / 2]],
+      [[right + 0.02, right + m.w + 0.2], [foot - 0.1, d.v + d.h / 2]],
+    ];
+    for (const [ur, vr] of regions) {
+      const rect = this.layout.findIn(d.surface, m.w, m.h, [Math.max(0, ur[0]) / W, Math.min(W, ur[1]) / W], [Math.max(0.3, vr[0]), vr[1]], 0.03, 120, true);
+      if (rect) return rect;
     }
-    if (!rect && surface) rect = this.layout.scan(surface, m.w, m.h, 0.02, o.purpose === 'contribution');
-    // A visitor's words are always written: try the other walls, then the band kept for them.
-    let size = o.size;
-    if (!rect && o.purpose === 'contribution') {
-      for (const s of ['south', 'north', 'east', 'west'] as Surface[]) {
-        if (s === surface) continue;
-        rect = this.layout.scan(s, m.w, m.h, 0.02, true);
-        if (rect) {
-          surface = s;
-          break;
-        }
-      }
-      if (!rect && size !== 'xs') {
-        size = 'xs';
-        const mx = measureText(o.text, o.hand, 'xs');
-        surface = 'south';
-        rect = this.layout.scan('south', mx.w, mx.h, 0, true);
-      }
+    return null;
+  }
+
+  /** Near a point on a surface, in widening rings. */
+  private nearPoint(surface: Surface, m: { w: number; h: number }, near: { u: number; v: number }, open: boolean): Rect | null {
+    const size = surfaceSize(surface);
+    for (const spread of [0.5, 1, 1.8]) {
+      const u: [number, number] = [(near.u - spread - m.w / 2) / size.w, (near.u + spread + m.w / 2) / size.w];
+      const v: [number, number] = [Math.max(0.3, near.v - spread * 0.5 - m.h / 2), Math.min(size.h - 0.15, near.v + spread * 0.5 + m.h / 2)];
+      const rect = this.layout.findIn(surface, m.w, m.h, u, v, 0.03, 120, open);
+      if (rect) return rect;
     }
-    if (!rect || !surface) return false;
-    const pl = this.layout.add({ surface, ...rect, rot: (((hashString(o.key) % 100) / 100) - 0.5) * 0.06 });
-    const it = this.create(o.key, o.text, o.hand, size, pl, o.purpose);
-    it.source = o.source;
-    it.expires = o.ttl > 0 ? o.now + o.ttl : 0;
-    // start: false — made, but written later (by a voice).
-    if (o.start !== false) this.writeOn(o.key);
-    return true;
+    return null;
+  }
+
+  /**
+   * A memory's line, offered where the visitor looks: at a height it can be read at, as near
+   * their line of sight as the wall allows, or not at all (it is offered again elsewhere). The
+   * whole-wall scan put it by the skirting, out of frame on a phone (QA, 2026-11-06). Close to
+   * where they look it may go into the space kept behind the chair, as an answer may: from the
+   * chair, facing the wall behind it, that is where they look, and the rest of the band is full.
+   * Only that space: the band kept on the south wall is the visitors' own.
+   */
+  private inSight(surface: Surface, m: { w: number; h: number }, near: { u: number; v: number }): Rect | null {
+    const behindChair = surface === 'north';
+    const W = surfaceSize(surface).w;
+    const across = (spread: number): [number, number] => [Math.max(0, near.u - spread - m.w / 2) / W, Math.min(W, near.u + spread + m.w / 2) / W];
+    const band = (spread: number, open: boolean) => this.layout.findIn(surface, m.w, m.h, across(spread), [0.9, 1.85], 0.02, 160, open);
+    for (const spread of [0.4, 0.9, 1.6, W]) {
+      const rect = band(spread, false) ?? (behindChair && spread <= 0.9 ? band(spread, true) : null);
+      if (rect) return rect;
+    }
+    // (The tries are random: before it is given up, the band is gone over cell by cell, so a
+    // narrow place they missed is still found.)
+    return (
+      (behindChair ? this.layout.scanIn(surface, m.w, m.h, across(0.9), [0.9, 1.85], 0.02, near, true) : null) ??
+      this.layout.scanIn(surface, m.w, m.h, [0, 1], [0.9, 1.85], 0.02, near, false)
+    );
   }
 
   /**
@@ -778,10 +818,10 @@ export class WallText {
    * waits, as does one with no room left on its wall. The ids of the lines that wait (the room keeps
    * them off the walls from then on), or null, and nothing written, if nothing fits.
    */
-  writeWithin(o: { key: string; text: string; hand: Hand; size: Size; under: string; within: { cx: number; cy: number; w: number; h: number }; purpose: Exclude<Purpose, 'phrase'>; now: number; source?: string; start?: boolean }): string[] | null {
+  writeWithin(o: WriteOptions & { under: string; within: { cx: number; cy: number; w: number; h: number } }): string[] | null {
     if (this.items.has(o.key)) return null;
     const anchor = this.items.get(o.under)?.placement;
-    if (!anchor || anchor.surface === 'floor' || anchor.surface === 'ceiling') return null;
+    if (!anchor || !isWall(anchor.surface)) return null;
     const size = surfaceSize(anchor.surface), s = this.room.scale;
     const within = { u: o.within.cx / s + size.w / 2, v: o.within.cy + size.h / 2, w: o.within.w / s, h: o.within.h };
     const m = measureText(o.text, o.hand, o.size);
@@ -798,33 +838,30 @@ export class WallText {
     const found = this.layout.findUnder(anchor, m.w, m.h, within, (p) => slots.has(p), written, (p) => own.has(p));
     if (!found) return null;
     for (const p of found.displaced) this.layout.remove(p);
-    const pl = this.layout.add({ surface: anchor.surface, ...found.rect, rot: (((hashString(o.key) % 100) / 100) - 0.5) * 0.04 });
+    const pl = this.put(o, { surface: anchor.surface, rect: found.rect, size: o.size, tilt: 0.04 }, Infinity);
     // (Kept clear for the rest of the visit: nothing placed after it, those lines included, comes
     // within 20 cm.)
     this.layout.add({ surface: anchor.surface, u: pl.u, v: pl.v, w: pl.w + 0.4, h: pl.h + 0.4, rot: 0 });
     // (A line moved has no place of its own: it goes elsewhere on its wall, or, with no room left
     // there, waits with the others rather than go to another wall: QA, 2026-10-20.)
-    const waiting = found.waiting.map((p) => own.get(p)!);
+    const waiting = found.waiting.map((p) => must(own, p));
     for (const p of found.displaced) {
-      const id = slots.get(p)!;
-      const moved = this.layout.placeOn(PHRASE_BY_ID.get(id)!, (q) => measureText(q.text, q.hand, q.size));
+      const id = must(slots, p);
+      const moved = this.layout.placeOn(must(PHRASE_BY_ID, id), (q) => measureText(q.text, q.hand, q.size));
       if (moved) this.placements.set(id, moved);
       else {
         this.placements.delete(id);
         waiting.push(id);
       }
     }
-    const it = this.create(o.key, o.text, o.hand, o.size, pl, o.purpose);
-    it.source = o.source;
-    it.expires = 0;
-    if (o.start !== false) this.writeOn(o.key);
     return waiting;
   }
 
-  private makeLine(key: string, surface: Surface, seed: number): LineItem {
+  private addLine(key: string, shape: LineItem['shape'], target: number, expires: number) {
+    const of = shape.kind === 'link' ? shape.a : shape.of;
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#4a4b50'),
-      map: this.lineTex[seed % this.lineTex.length],
+      map: this.lineTex[hashString(key) % this.lineTex.length],
       transparent: true,
       depthWrite: false,
       opacity: 0,
@@ -835,71 +872,54 @@ export class WallText {
     });
     const mesh = new THREE.Mesh(this.geo, mat);
     mesh.renderOrder = 3;
-    this.room.frames[surface].writing.add(mesh);
-    return { key, mesh, mat, vis: 0, target: 0.55, expires: 0, surface, from: null as unknown as Placement };
+    this.room.frames[of.surface].writing.add(mesh);
+    const ln: LineItem = { key, mesh, vis: 0, target, expires, shape };
+    this.lines.set(key, ln);
+    this.positionLine(ln);
   }
 
   /** A faint pencil line joining two phrases on the same surface. */
   link(a: string, b: string, ttl: number, now: number): boolean {
     const pa = this.items.get(a)?.placement, pb = this.items.get(b)?.placement;
-    if (!pa || !pb || pa.surface !== pb.surface) return false;
     const key = `link:${a}:${b}`;
-    if (this.lines.has(key)) return false;
-    const ln = this.makeLine(key, pa.surface, hashString(key));
-    ln.from = pa;
-    ln.to = pb;
-    ln.expires = now + ttl;
-    ln.target = 0.5;
-    this.lines.set(key, ln);
-    this.positionLine(ln);
+    if (!pa || pa.surface !== pb?.surface || this.lines.has(key)) return false;
+    this.addLine(key, { kind: 'link', a: pa, b: pb }, 0.5, now + ttl);
     return true;
   }
 
   strike(id: string, now: number, ttl = 0) {
     const pl = this.items.get(id)?.placement;
-    if (!pl) return;
     const key = `strike:${id}`;
-    if (this.lines.has(key)) return;
-    const ln = this.makeLine(key, pl.surface, hashString(key));
-    ln.from = pl;
-    ln.strikeOf = pl;
-    ln.target = 0.6;
-    ln.expires = ttl ? now + ttl : 0;
-    this.lines.set(key, ln);
-    this.positionLine(ln);
+    if (pl && !this.lines.has(key)) this.addLine(key, { kind: 'strike', of: pl }, 0.6, ttl ? now + ttl : Infinity);
   }
 
   private positionLine(ln: LineItem) {
-    if (ln.strikeOf) {
-      const p = ln.strikeOf;
+    const sh = ln.shape;
+    if (sh.kind === 'strike') {
+      const p = sh.of;
       const l = this.room.local(p.surface, p.u, p.v);
       ln.mesh.position.set(l.x, l.y - p.h * 0.05, 0.006);
       ln.mesh.scale.set(p.w * 0.95, Math.max(0.012, p.h * 0.1), 1);
       ln.mesh.rotation.z = p.rot + 0.02;
       return;
     }
-    const a = this.room.local(ln.surface, ln.from.u, ln.from.v);
-    const b = this.room.local(ln.surface, ln.to!.u, ln.to!.v);
-    const dir = b.clone().sub(a);
-    const len = dir.length();
-    const n = dir.clone().normalize();
+    const a = this.room.local(sh.a.surface, sh.a.u, sh.a.v);
+    const b = this.room.local(sh.a.surface, sh.b.u, sh.b.v);
+    const len = a.distanceTo(b);
+    const n = b.clone().sub(a).normalize();
     // Start and end just outside each phrase's box.
     const shrink = (p: Placement) => Math.min(p.w / 2 / Math.max(0.01, Math.abs(n.x)), p.h / 2 / Math.max(0.01, Math.abs(n.y))) + 0.04;
-    const s0 = shrink(ln.from), s1 = shrink(ln.to!);
-    const L = Math.max(0.05, len - s0 - s1);
+    const s0 = shrink(sh.a);
+    const L = Math.max(0.05, len - s0 - shrink(sh.b));
     const mid = a.clone().add(n.clone().multiplyScalar(s0 + L / 2));
     ln.mesh.position.set(mid.x, mid.y, 0.005);
     ln.mesh.scale.set(L, 0.022, 1);
     ln.mesh.rotation.z = Math.atan2(n.y, n.x);
   }
 
-  /**
-   * Rub out a piece of writing except for one word, which stays where it was written.
-   * The remaining word becomes its own item, `${key}:kept`.
-   */
   /** Every piece of writing that is this line (where it was written, and wherever it was written again). */
   keysOf(phraseId: string): string[] {
-    return [...this.items.values()].filter((it) => it.purpose !== 'drawing' && (it.phrase?.id === phraseId || it.source === phraseId || it.key === phraseId)).map((it) => it.key);
+    return [...this.items.values()].filter((it) => it.purpose !== 'drawing' && (it.source === phraseId || it.key === phraseId)).map((it) => it.key);
   }
 
   /**
@@ -908,10 +928,8 @@ export class WallText {
    */
   loseWord(key: string, word: string, seconds: number): boolean {
     const it = this.items.get(key);
-    const text = (it?.mesh.userData.text as string) ?? '';
-    if (!it || !text) return false;
-    const ranges = wordRanges(text);
-    const k = ranges.findIndex(([a, b]) => text.slice(a, b).toLowerCase().replace(/[^a-z']/g, '') === word.toLowerCase());
+    if (!it?.text) return false;
+    const k = wordRanges(it.text).findIndex(([a, b]) => it.text.slice(a, b).toLowerCase().replace(/[^a-z']/g, '') === word.toLowerCase());
     if (k < 0 || k >= it.words.length) return false;
     const [lo, hi] = wordBand(it.words, it.duration, k);
     it.gap = { lo, hi, gone: it.gap?.gone ?? 0, target: 1, rate: 1 / Math.max(0.5, this.reducedMotion ? seconds * 1.5 : seconds) };
@@ -928,18 +946,8 @@ export class WallText {
     it.plan = null;
     it.uniforms.uWrite.value = 2;
     it.vis = 0;
-    it.target = 1;
-    it.rate = 1 / Math.max(0.5, seconds);
+    this.fadeTo(it, 1, seconds);
     it.mesh.visible = true;
-  }
-
-  /** A lost word comes back. */
-  restoreWord(key: string, seconds = 6): void {
-    const it = this.items.get(key);
-    if (it?.gap) {
-      it.gap.target = 0;
-      it.gap.rate = 1 / Math.max(0.5, seconds);
-    }
   }
 
   /** The line becomes harder to read as one comes close (for the rest of the visit, or until `amount` 0). */
@@ -948,10 +956,14 @@ export class WallText {
     if (it) it.recede = { amount, k: it.recede?.k ?? 0, near: 0, far: 0, away: it.recede?.away ?? false, once: it.recede?.once ?? false };
   }
 
+  /**
+   * Rub out a piece of writing except for one word, which stays where it was written.
+   * The remaining word becomes its own item, `${key}:kept`.
+   */
   erode(key: string, keep: string, now: number): boolean {
     const it = this.items.get(key);
     if (!it || it.vis <= 0 || !keep) return false;
-    const text = (it.mesh.userData.text as string) ?? '';
+    const text = it.text;
     // (`keep` has its apostrophes straightened, one character for one, so the index holds in the text as written.)
     const idx = text.toLowerCase().replace(/[’']/g, "'").indexOf(keep);
     const word = idx >= 0 ? text.slice(idx, idx + keep.length) : keep;
@@ -966,26 +978,23 @@ export class WallText {
       v: pl.v + pl.h / 2 - ((at.line + 0.5) * pl.h) / at.lines,
       w: m.w, h: m.h, rot: pl.rot,
     });
-    const k = this.create(`${key}:kept`, word, it.hand, it.size, kept, it.purpose);
+    const k = this.make(`${key}:kept`, word, it.purpose, it.hand, it.size, kept);
     k.vis = 0.5;
-    k.target = 1;
-    k.rate = 1 / 6;
+    this.fadeTo(k, 1, 6);
     k.mesh.visible = true;
     k.expires = it.expires;
-    // The rest is rubbed out, slowly and unevenly.
-    it.target = 0;
-    it.rate = 1 / 9;
-    it.expires = it.expires === 0 ? now : it.expires;
-    if (it.purpose === 'contribution') it.expires = -1;
+    // The rest is rubbed out, slowly and unevenly, and let go.
+    this.fadeTo(it, 0, 9);
+    it.expires = Math.min(it.expires, now);
     return true;
   }
 
   removeContributions() {
-    for (const it of this.items.values()) if (it.purpose === 'contribution') {
-      it.target = 0;
-      it.rate = 1 / 3;
-      it.expires = -1;
-    }
+    for (const it of this.items.values())
+      if (it.purpose === 'contribution') {
+        this.fadeTo(it, 0, 3);
+        it.expires = -Infinity;
+      }
   }
 
   /**
@@ -997,8 +1006,8 @@ export class WallText {
     const it = this.items.get(key);
     if (!it) return;
     it.pressed = 1;
-    it.presses = (it.presses ?? 0) + 1;
-    it.handled = Math.max(it.handled ?? 0, HANDLED * 0.6 ** (it.presses - 1));
+    it.presses++;
+    it.handled = Math.max(it.handled, HANDLED * 0.6 ** (it.presses - 1));
   }
 
   /** Which phrase holds the visitor's attention: nearest to the centre of view, within its own angular size. */
@@ -1009,19 +1018,13 @@ export class WallText {
     let bestScore = Infinity;
     const to = new THREE.Vector3();
     for (const it of this.items.values()) {
-      if (it.vis < 0.35 || !(it.phrase || it.source)) continue;
-      to.copy(it.centre).sub(pos);
-      const dist = to.length();
-      if (dist > 6.5 || dist < 0.2) continue;
-      if (it.normal.dot(to) > 0) continue; // behind the surface
-      const ang = fwd.angleTo(to);
+      if (it.vis < 0.35 || !it.source) continue;
+      const dist = to.copy(it.centre).sub(pos).length();
+      // Out of reach, behind the surface, or too small to read from here.
+      if (dist > 6.5 || dist < 0.2 || it.normal.dot(to) > 0 || Math.atan2(it.placement.h, dist) < 0.006) continue;
       const half = Math.atan2(Math.max(it.placement.w, it.placement.h * 2) / 2, dist) + 0.04;
-      if (ang > half) continue;
-      // Too small to read from here.
-      const angularH = Math.atan2(it.placement.h, dist);
-      if (angularH < 0.006) continue;
-      const score = ang / half;
-      if (score < bestScore) {
+      const score = fwd.angleTo(to) / half;
+      if (score <= 1 && score < bestScore) {
         bestScore = score;
         best = it.key;
       }
@@ -1040,133 +1043,98 @@ export class WallText {
     const to = new THREE.Vector3();
     this.updateAir(dt, now, pos, env);
     for (const it of [...this.items.values()]) {
-      if (it.expires && now > it.expires && it.target > 0) {
-        it.target = 0;
-        it.rate = 1 / 12;
-      }
-      if (it.vis !== it.target) {
-        const step = it.rate * dt;
-        it.vis = it.target > it.vis ? Math.min(it.target, it.vis + step) : Math.max(it.target, it.vis - step);
-      }
+      if (now > it.expires && it.target > 0) this.fadeTo(it, 0, 12);
+      it.vis = toward(it.vis, it.target, it.rate * dt);
       if (it.vis <= 0 && it.target <= 0) {
         it.mesh.visible = false;
-        if (it.purpose !== 'phrase' && it.expires !== 0) this.dispose(it);
+        if (it.purpose !== 'phrase' && it.expires !== Infinity) {
+          drop(it.mesh, it.mesh.material.map, it.mesh.material);
+          this.layout.remove(it.placement);
+          this.items.delete(it.key);
+        }
         continue;
       }
       it.mesh.visible = true;
-      to.copy(it.centre).sub(pos);
-      const dist = to.length();
-      // Distance legibility: small and faint writing needs you to come close.
-      let legible = 1;
-      if (it.phrase?.tier === 'near') legible = smoothstep(2.8, 1.1, dist);
-      else if (it.size === 'xs') legible = 0.35 + 0.65 * smoothstep(5.5, 2.2, dist);
-      else if (it.hand === 'faint') legible = 0.45 + 0.55 * smoothstep(6, 2.5, dist);
-      // Drawings are found rather than displayed: barely there from across the room.
-      if (it.purpose === 'drawing') legible = 0.5 + 0.5 * smoothstep(5.5, 1.6, dist);
+      const dist = to.copy(it.centre).sub(pos).length();
+      // Distance legibility: small and faint writing needs you to come close; drawings are found
+      // rather than displayed, barely there from across the room.
+      const legible = legibility(it, dist);
       // Shy writing withdraws from a direct look.
       if (it.phrase?.shy) {
-        const ang = fwd.angleTo(to);
-        const target = ang < 0.16 && dist < 6 ? 0.06 : 1;
+        const target = fwd.angleTo(to) < 0.16 && dist < 6 ? 0.06 : 1;
         it.shy = approach(it.shy, target, dt, target < it.shy ? 0.7 : 2.2);
       }
       const gazed = gazeId === it.key;
       it.emphasis = approach(it.emphasis, gazed ? clamp((gazeFor - 0.8) / 3) * 0.7 : 0, dt, gazed ? 1.2 : 3);
-      if (it.pressed) it.pressed = it.pressed < 0.01 ? 0 : approach(it.pressed, 0, dt, 0.8);
+      it.pressed = it.pressed < 0.01 ? 0 : approach(it.pressed, 0, dt, 0.8);
       // A touch leaves a little of itself on the words, fading over minutes (the hand's, not the eye's).
-      if (it.handled) it.handled = it.handled < 0.005 ? 0 : approach(it.handled, 0, dt, 240);
+      it.handled = it.handled < 0.005 ? 0 : approach(it.handled, 0, dt, 240);
       // Receding: the closer, the less of it (and a look doesn't bring it back); stepping back
       // returns it, more slowly than it went.
-      let recede = 0;
-      if (it.recede) {
-        it.recede = recedeStep(it.recede, dist, dt);
-        recede = it.recede.k;
-        it.emphasis *= 1 - recede;
-      }
+      if (it.recede) it.recede = recedeStep(it.recede, dist, dt);
+      const recede = it.recede?.k ?? 0;
+      it.emphasis *= 1 - recede;
       if (it.gap) {
         const g = it.gap;
-        g.gone = g.target > g.gone ? Math.min(g.target, g.gone + g.rate * dt) : Math.max(g.target, g.gone - g.rate * dt);
+        g.gone = toward(g.gone, g.target, g.rate * dt);
         it.uniforms.uGap.value.set(g.lo, g.hi, g.gone);
       }
-      let base = HANDS[it.hand].opacity * (it.strength ?? 1) * (1 - (it.wash ?? 0));
-      // Faint writing on a brighter wall sits higher on the tone curve and loses contrast: the
-      // look gives it back (only the faint: the strong lines held their own).
-      if (it.placement.surface === 'floor') {
-        // The floor by the chair is the brightest surface in the room, the key's pool high on the
-        // tone curve, where pencil is compressed hardest, strong lines too: all of it is given back
-        // more (and none in the original look).
-        base = Math.min(0.8, base * this.faintBoost ** 2);
-      } else if (base < 0.4) base = Math.min(0.4, base * this.faintBoost);
-      if (it.plan) {
-        const h = handAt(it.plan, wallClock());
-        it.uniforms.uWrite.value = h / Math.max(1e-3, it.duration);
-        // Done: the writing simply exists (an unfinished sentence keeps its plan, to be finished).
-        if (h >= it.duration) {
-          it.plan = null;
-          it.uniforms.uWrite.value = 2;
-        }
-      }
+      const base = HANDS[it.hand].opacity * it.strength * (1 - it.wash);
+      // Pencil high on the tone curve loses contrast: the look gives it back. On a wall only the
+      // faint (the strong lines held their own); on the floor by the chair, the brightest surface
+      // in the room, all of it, and more.
+      const wallBoosted = base < 0.4 ? Math.min(0.4, base * this.faintBoost) : base;
+      const boosted = it.placement.surface === 'floor' ? Math.min(0.8, base * this.faintBoost ** 2) : wallBoosted;
+      it.plan = writeStep(it.plan, it.duration, it.uniforms);
       it.uniforms.uReveal.value = it.vis * (1 - 0.55 * recede);
-      it.uniforms.uOpacity.value = clamp(base * legible * Math.min(it.shy, 1 - 0.5 * recede) * env.textContrast * (1 + it.emphasis * 0.3), 0, 1);
-      it.uniforms.uEmphasis.value = Math.min(1, Math.max(it.emphasis, it.handled ?? 0) + (it.pressed ?? 0) * 0.35);
+      it.uniforms.uOpacity.value = clamp(boosted * legible * Math.min(it.shy, 1 - 0.5 * recede) * env.textContrast * (1 + it.emphasis * 0.3));
+      it.uniforms.uEmphasis.value = Math.min(1, Math.max(it.emphasis, it.handled) + it.pressed * 0.35);
     }
     for (const ln of [...this.lines.values()]) {
-      if (ln.expires && now > ln.expires) ln.target = 0;
+      if (now > ln.expires) ln.target = 0;
       ln.vis = approach(ln.vis, ln.target, dt, ln.target > ln.vis ? 2.5 : 4);
-      ln.mat.opacity = ln.vis * env.textContrast;
+      ln.mesh.material.opacity = ln.vis * env.textContrast;
       if (ln.target === 0 && ln.vis < 0.01) {
-        ln.mesh.removeFromParent();
-        ln.mat.dispose();
+        drop(ln.mesh, ln.mesh.material);
         this.lines.delete(ln.key);
       }
     }
   }
 
-  private dispose(it: TextItem) {
-    it.mesh.removeFromParent();
-    const mat = it.mesh.material as THREE.MeshStandardMaterial;
-    mat.map?.dispose();
-    mat.dispose();
-    this.layout.remove(it.placement);
-    this.items.delete(it.key);
-  }
-
-  /**
-   * Where a phrase is written now, to lay light across it: the visible piece of writing that is
-   * (or repeats) it, its wall's writing group, its centre there, and the wall's height limits.
-   */
-  anchorOf(phraseId: string, preferKey?: string | null): { key: string; group: THREE.Object3D; x: number; y: number; w: number; h: number; minX: number; maxX: number; minY: number; maxY: number } | null {
-    let best: TextItem | null = null;
-    for (const it of this.items.values()) {
-      if (it.vis < 0.5 || it.purpose === 'drawing' || this.phraseOf(it.key) !== phraseId) continue;
-      if (it.placement.surface === 'floor' || it.placement.surface === 'ceiling') continue;
-      // The copy being looked at (or touched) first; then the one written for the memory.
-      if (!best || it.key === preferKey || (best.key !== preferKey && it.key.startsWith('memory:'))) best = it;
-    }
-    if (!best) return null;
-    const pl = best.placement;
+  private anchor(it: TextItem): Anchor | null {
+    const pl = it.placement;
+    if (!isWall(pl.surface)) return null;
     const l = this.room.local(pl.surface, pl.u, pl.v);
     const size = surfaceSize(pl.surface);
     const half = size.h / 2, halfW = (size.w / 2) * this.room.scale;
     // Inside the corners, above the skirting and its shadow gap, below the cornice.
-    return { key: best.key, group: this.room.frames[pl.surface].writing, x: l.x, y: l.y, w: pl.w, h: pl.h, minX: -halfW + 0.1, maxX: halfW - 0.1, minY: -half + 0.1, maxY: half - 0.1 };
+    return { key: it.key, group: this.room.frames[pl.surface].writing, x: l.x, y: l.y, w: pl.w, h: pl.h, minX: -halfW + 0.1, maxX: halfW - 0.1, minY: -half + 0.1, maxY: half - 0.1 };
+  }
+
+  /**
+   * Where a phrase is written now, to lay light across it: the visible piece of writing on a wall
+   * that is (or repeats) it. The copy being looked at (or touched) first; then the one written for
+   * the memory.
+   */
+  anchorOf(phraseId: string, preferKey?: string | null): Anchor | null {
+    let best: TextItem | null = null;
+    for (const it of this.items.values()) {
+      if (it.vis < 0.5 || it.purpose === 'drawing' || it.source !== phraseId || !isWall(it.placement.surface)) continue;
+      if (!best || it.key === preferKey || (best.key !== preferKey && it.key.startsWith('memory:'))) best = it;
+    }
+    return best && this.anchor(best);
+  }
+
+  /** The same, for one item by its key (a drawing a memory opens from). */
+  anchorOfKey(key: string): Anchor | null {
+    const it = this.items.get(key);
+    return it && it.vis >= 0.2 ? this.anchor(it) : null;
   }
 
   /** A drawing now stands for a phrase: looking at it is meeting that phrase (a memory's drawing). */
   drawingMeans(key: string, phraseId: string): void {
     const it = this.items.get(key);
     if (it) it.source = phraseId;
-  }
-
-  /** The same, for one item by its key (a drawing a memory opens from). */
-  anchorOfKey(key: string): { key: string; group: THREE.Object3D; x: number; y: number; w: number; h: number; minX: number; maxX: number; minY: number; maxY: number } | null {
-    const it = this.items.get(key);
-    if (!it || it.vis < 0.2) return null;
-    const pl = it.placement;
-    if (pl.surface === 'floor' || pl.surface === 'ceiling') return null;
-    const l = this.room.local(pl.surface, pl.u, pl.v);
-    const size = surfaceSize(pl.surface);
-    const half = size.h / 2, halfW = (size.w / 2) * this.room.scale;
-    return { key, group: this.room.frames[pl.surface].writing, x: l.x, y: l.y, w: pl.w, h: pl.h, minX: -halfW + 0.1, maxX: halfW - 0.1, minY: -half + 0.1, maxY: half - 0.1 };
   }
 
   /** Light washing a piece of writing out (0–1). */
@@ -1177,9 +1145,7 @@ export class WallText {
 
   /** The phrase a piece of writing is (or repeats). */
   phraseOf(key: string | null): string | null {
-    if (!key) return null;
-    const it = this.items.get(key);
-    return it?.phrase?.id ?? it?.source ?? null;
+    return key ? (this.items.get(key)?.source ?? null) : null;
   }
 
   centreOf(key: string): THREE.Vector3 | null {

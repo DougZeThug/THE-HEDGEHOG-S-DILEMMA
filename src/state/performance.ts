@@ -25,7 +25,7 @@ export interface Performance {
 }
 
 /** All performances; retired ones only play if their file is still in the manifest (i.e. someone approved them). */
-export const PERFORMANCES: readonly Performance[] = dialogue.performances as Performance[];
+export const PERFORMANCES: readonly Performance[] = dialogue.performances;
 const BY_PHRASE = new Map<string, Performance[]>();
 for (const p of PERFORMANCES) {
   const list = BY_PHRASE.get(p.phraseId) ?? [];

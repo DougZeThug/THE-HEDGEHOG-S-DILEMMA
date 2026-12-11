@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { simulate, scripts, rules } from './sim';
 import { Director } from '../src/state/Director';
-import { interpretLocally } from '../src/interpret/LocalInterpreter';
+import { interpret } from '../src/interpret/interpret';
 
 describe('Director', () => {
   it('is deterministic for a given seed and behaviour', () => {
@@ -95,7 +95,7 @@ describe('Director', () => {
     const extras: number[] = [];
     for (let seed = 1; seed <= 24; seed++) {
       const { d } = simulate(scripts.still, 20, seed);
-      d.contribute(text, interpretLocally(text));
+      d.contribute(text, interpret(text));
       const { cues } = simulate(scripts.still, 220, seed, 0.1, d);
       const own = cues.filter((c) => c.rule.startsWith('contribution'));
       const w = own.find((c) => c.cue.type === 'write');

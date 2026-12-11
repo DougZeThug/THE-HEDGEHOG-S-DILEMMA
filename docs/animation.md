@@ -14,7 +14,8 @@ numpy, OpenCV, ffmpeg and the project's own browser recorder. No model, no netwo
   settling): carry the painting in depth (`scripts/drawn-rig/README.md`). Past about 20° her ear and
   neck break up, and the painted light contradicts the sun.
 - **Breath, blinks, hair and grass in the air:** the living painting's deformers and shaders at run
-  time (`src/memory/living/`), not drawings.
+  time, not drawings. (That code, the painted rig, was removed in December 2026; restore it from
+  commit 4913ecd.)
 
 ## Carrying a painting in depth
 

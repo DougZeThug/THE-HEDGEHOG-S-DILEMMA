@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep as sm } from '../core/math';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { woodMaps, SEAT_V0 } from './wood';
@@ -30,8 +31,10 @@ export function squareBar(a: THREE.Vector3, b: THREE.Vector3, w: number, taper: 
     // Face by face (+x, +z, -x, -z), each w * 2.2 of v, so the wrap lands on an arris: a flat face
     // has no vertex mid-face to carry the cut of an atan2.
     const onX = Math.abs(x) >= Math.abs(z);
-    const face = onX ? (x > 0 ? 0 : 2) : z > 0 ? 1 : 3;
-    const across = onX ? (x > 0 ? z : -z) : z > 0 ? -x : x;
+    // Faces 0..3 round the leg (+x, +z, -x, -z) and the distance across each.
+    let face: number, across: number;
+    if (onX) [face, across] = x > 0 ? [0, z] : [2, -z];
+    else [face, across] = z > 0 ? [1, -x] : [3, x];
     uv.setXY(i, t * len * 2.2, (face + 0.5 + across / w) * w * 2.2);
   }
   edgeWear(g);
@@ -210,10 +213,6 @@ function contactTextures(): { feet: THREE.DataTexture; seat: THREE.DataTexture }
   const N = 128, m = CONTACT_M / N;
   const feet = new Uint8Array(N * N * 4), seat = new Uint8Array(N * N * 4);
   const legs = [[-0.162, 0.152], [0.162, 0.152], [-0.152, -0.165], [0.152, -0.165]];
-  const sm = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       // Plane-local metres: x across, z toward the chair's front (the plane is laid face up).
@@ -271,7 +270,7 @@ function tessellateTop(g: THREE.BufferGeometry, n: number): THREE.BufferGeometry
   const names = ['position', 'normal', 'uv'] as const;
   const size = { position: 3, normal: 3, uv: 2 };
   const out: Record<string, number[]> = { position: [], normal: [], uv: [] };
-  const at = (name: (typeof names)[number], v: number) => Array.from({ length: size[name] }, (_, k) => src.attributes[name].array[v * size[name] + k] as number);
+  const at = (name: (typeof names)[number], v: number) => Array.from({ length: size[name] }, (_, k) => src.attributes[name].array[v * size[name] + k]);
   for (let t = 0; t < src.attributes.position.count; t += 3) {
     const flat = [0, 1, 2].every((k) => Math.abs(src.attributes.position.getY(t + k) - 0.5) < 1e-6);
     if (!flat) {
@@ -312,10 +311,10 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), wear = new Float32Array(n);
   let o = 0;
   for (const g of geos) {
-    pos.set(g.attributes.position.array as Float32Array, o * 3);
-    nor.set(g.attributes.normal.array as Float32Array, o * 3);
-    uv.set(g.attributes.uv.array as Float32Array, o * 2);
-    if (g.attributes.wear) wear.set(g.attributes.wear.array as Float32Array, o);
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    uv.set(g.attributes.uv.array, o * 2);
+    if (g.attributes.wear) wear.set(g.attributes.wear.array, o);
     o += g.attributes.position.count;
   }
   const out = new THREE.BufferGeometry();

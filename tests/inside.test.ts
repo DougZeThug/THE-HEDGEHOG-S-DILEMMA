@@ -6,9 +6,6 @@ import { Immersion } from '../src/world/living/Immersion';
 import { Inside } from '../src/world/living/Inside';
 import type { Post } from '../src/world/Post';
 import type { Room } from '../src/world/Room';
-import { LivingScene, type LivingArt, type NearArt } from '../src/memory/living/LivingScene';
-import { WOODLAND as SPEC } from '../src/memory/living/woodland';
-import manifest from '../public/memories/woodland/manifest.json';
 
 // Going into a living memory and back (src/world/living/Inside.ts, docs/reviews/2026-10-woodland.md).
 
@@ -25,8 +22,8 @@ function setup() {
   Object.assign(win.painting, { cx: 0, cy: 0, w: 3.2, h: 1.8 });
   rig.place(0.4, 0, 0.1, -0.05);
   const scene = new THREE.Texture();
-  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number; away?: boolean } = {}) =>
-    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach }, { reduced: !!o.reduced, aspect: 16 / 9, scene, group: wall });
+  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean } = {}) =>
+    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall });
   // The way in at its own pace (~9 s): the drawing forms, then they are taken in.
   const goIn = () => {
     for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
@@ -109,7 +106,12 @@ describe('inside a living memory', () => {
       inside.begin(4, reduced);
       rig.faceToward(new THREE.Vector3(3, 1.6, 0));
       for (let e = 0; e <= 1; e += 0.05) step(e, { reduced, approach: reduced ? undefined : e });
-      expect((rig as unknown as { lookGoal: unknown }).lookGoal, `reduced ${reduced}`).toBeNull();
+      // Handed back, the view stays where it is: it does not ease on toward the old tap.
+      rig.enabled = true;
+      const yaw = rig.yaw, pitch = rig.pitch;
+      for (let t = 0; t < 3; t += 1 / 60) rig.update(1 / 60, { halfW: 3.2, halfD: 3.2 } as Room, new THREE.Vector3(0, 0, -10));
+      expect(rig.yaw, `reduced ${reduced}`).toBeCloseTo(yaw, 6);
+      expect(rig.pitch, `reduced ${reduced}`).toBeCloseTo(pitch, 6);
     }
   });
 
@@ -237,36 +239,19 @@ function app(o: { reduced?: boolean } = {}) {
   const w = setup();
   const room = { halfW: 6, halfD: 6 } as unknown as Room;
   const chair = new THREE.Vector3(5, 0, 5);
-  const tex = () => new THREE.Texture();
-  const lm = manifest.rig.afternoon;
-  const n = lm.near as unknown as { pixels: [number, number]; gutter: number; reach: number; lidBox: [number, number, number, number]; heads: { box: [number, number, number, number]; at: number[]; cells: number; grid: [number, number, number, number] }; ground: { box: [number, number, number, number] }; eyes: { a: number[][]; b: number[][] } };
-  const wh = (lm.figures as unknown as { heads: { box: [number, number, number, number]; at: number[]; cells: number; grid: [number, number, number, number] } }).heads;
-  const near: NearArt = {
-    texture: tex(), lids: tex(), ground: tex(), maps: tex(),
-    heads: { texture: tex(), box: n.heads.box, at: n.heads.at, cells: n.heads.cells, grid: n.heads.grid },
-    pixels: n.pixels, gutter: n.gutter, reach: n.reach, lidBox: n.lidBox, groundBox: n.ground.box,
-    eyes: [...n.eyes.a, ...n.eyes.b] as NearArt['eyes'],
-  };
-  const scene = new LivingScene(
-    { plate: tex(), maps: tex(), grade: null, after: null, sky: null, flowers: null, clouds: null, size: manifest.plate as [number, number], near, heads: { texture: tex(), box: wh.box, at: wh.at, cells: wh.cells, grid: wh.grid },
-      figures: { ...(lm.figures as unknown as NonNullable<LivingArt['figures']>), texture: tex(), lids: tex() } },
-    SPEC, { width: 64, height: 36, noise: tex(), reduced: false },
-  );
   const sceneTex = new THREE.Texture();
   const group = new THREE.Group();
   group.position.set(0, 1.8, -3.2);
   group.updateMatrixWorld(true);
   const clamp = (x: number) => Math.min(1, Math.max(0, x));
   let t = 0;
-  const frame = (f: { dt?: number; held?: boolean; away?: boolean; shot?: number } = {}) => {
+  const frame = (f: { dt?: number; held?: boolean; away?: boolean } = {}) => {
     const dt = f.dt ?? 1 / 60;
     t += dt;
     w.rig.enabled = !w.inside.locked;
     w.rig.update(dt || 1 / 60, room, chair);
-    const shot = scene.choose({ 'scene.shot': f.shot ?? 0 }, { inside: w.inside.taken, turn: w.inside.turned, t });
     w.inside.step(dt, { immerse: clamp((t - 6.2) / 3.6), focus: [0.5, 0.5], held: f.held, enter: true, away: !!f.away, leavingNaturally: false, approach: clamp((t - 1.2) / 9.3) },
-      { reduced: !!o.reduced, aspect: 16 / 9, scene: sceneTex, group });
-    return shot;
+      { aspect: 16 / 9, scene: sceneTex, group });
   };
   const until = (end: number, f: Parameters<typeof frame>[0] = {}) => {
     let most = 0;
@@ -333,7 +318,7 @@ describe('the way in, in the App\'s order', () => {
       most = Math.max(most, Math.hypot(a.rig.pos.x - x, a.rig.pos.z - z));
     }
     expect(most).toBeLessThan(0.02);
-    // Held (the editor, a capture): exactly where the curve is.
+    // Held (a capture): exactly where the curve is.
     const b = app();
     b.until(5, { held: true });
     const c = app();
@@ -344,31 +329,6 @@ describe('the way in, in the App\'s order', () => {
     expect(b.rig.pos.x).toBe(x);
     expect(b.rig.pos.z).toBe(z);
   });
-
-  it('the two-shot stays through a small look round, gives way at 14°, and comes back once the turn has sprung back', () => {
-    const turnTo = (deg: number) => {
-      const a = app();
-      a.until(16.5);
-      expect(a.inside.taken).toBe(true);
-      const shots: number[] = [];
-      // A slow turn (about 15° a second), then still while it springs back.
-      while (a.inside.turned < (deg * Math.PI) / 180) {
-        a.inside.look(2, 0);
-        shots.push(a.frame({ shot: 1 }));
-      }
-      for (let k = 0; k < 240; k++) shots.push(a.frame({ shot: 1 }));
-      return shots;
-    };
-    expect(turnTo(12).every((s) => s === 1)).toBe(true);
-    const past = turnTo(20);
-    const first = past.indexOf(0);
-    expect(first).toBeGreaterThan(0);
-    // (Given way, it is the wide while they are turned, then the two of them again: turning away
-    // gives distance, turning back closeness.)
-    const back = past.indexOf(1, first);
-    expect(back).toBeGreaterThan(first + 60);
-    expect(past.slice(back).every((s) => s === 1)).toBe(true);
-  });
 });
 
 describe('a tap that walks a seated visitor over', () => {
@@ -377,9 +337,11 @@ describe('a tap that walks a seated visitor over', () => {
     rig.frameOpening(16 / 9);
     const target = new THREE.Vector3(0, 0.9, -3);
     rig.attend(target, 1);
-    const goal = (rig as unknown as { goal: THREE.Vector3 }).goal;
-    const aim = (rig as unknown as { lookGoal: { pitch: number } }).lookGoal;
-    const standing = Math.atan2(target.y - 1.58, Math.hypot(target.x - goal.x, target.z - goal.z));
-    expect(aim.pitch).toBeCloseTo(standing, 6);
+    for (let t = 0; t < 15; t += 1 / 60) rig.update(1 / 60, { halfW: 3.2, halfD: 3.2 } as Room, new THREE.Vector3(0, 0, 10));
+    // Arrived and standing, the target is in the middle of the view (aimed from the seated eye,
+    // it sat about 0.18 rad off).
+    const centred = Math.atan2(target.y - rig.eyeHeight, Math.hypot(target.x - rig.pos.x, target.z - rig.pos.z));
+    expect(rig.eyeHeight).toBeCloseTo(1.58, 2);
+    expect(Math.abs(rig.pitch - centred)).toBeLessThan(0.02);
   });
 });

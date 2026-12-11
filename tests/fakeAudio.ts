@@ -41,7 +41,9 @@ export class FakeParam {
 }
 export class FakeNode {
   out = new Set<FakeNode>();
-  constructor(public ctx: FakeCtx) {
+  public ctx: FakeCtx;
+  constructor(ctx: FakeCtx) {
+    this.ctx = ctx;
     ctx.nodes.add(this);
   }
   connect(n: FakeNode) {

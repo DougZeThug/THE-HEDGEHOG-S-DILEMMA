@@ -6,28 +6,32 @@
  * gestures on top of each other; a due major event that would crowd the last one is
  * deferred, not dropped (unless it has expired).
  */
+/**
+ * How an event stands to the room's own gap:
+ *  - `room`: of the room's own accord (not answering the visitor), spaced by `roomGap`;
+ *  - `marks`: never held for the gap, but the room's next own event waits the gap after it;
+ *  - `free`: neither.
+ */
+export type Spacing = 'free' | 'room' | 'marks';
+
 export interface ScheduledEvent<T> {
   id: number;
   at: number;
   payload: T;
   major: boolean;
-  /** Of the room's own accord (not answering the visitor): spaced by `roomGap`. */
-  room: boolean;
+  spacing: Spacing;
   /** Its source (a rule): cues of the one that last went are part of that one event, not spaced from it. */
-  group?: string;
-  /** Never held for the room's gap, but the room's next own event waits the gap after it. */
-  marks?: boolean;
+  group?: string | undefined;
   priority: number;
   /** Drop the event if it cannot fire before this time. */
-  expires?: number;
-  key?: string;
+  expires?: number | undefined;
+  key?: string | undefined;
 }
 
 export interface ScheduleOptions {
   major?: boolean;
-  room?: boolean;
+  spacing?: Spacing;
   group?: string;
-  marks?: boolean;
   priority?: number;
   /** Seconds after `at` the event may still fire if deferred. */
   ttl?: number;
@@ -35,13 +39,15 @@ export interface ScheduleOptions {
   key?: string;
 }
 
+const byTime = <T>(a: ScheduledEvent<T>, b: ScheduledEvent<T>) => a.at - b.at || b.priority - a.priority || a.id - b.id;
+
 export class EventScheduler<T> {
   private queue: ScheduledEvent<T>[] = [];
   private nextId = 1;
   private lastMajorAt = -Infinity;
   private lastRoomAt = -Infinity;
   private lastRoomGroup: string | undefined;
-  private cooldowns = new Map<string, number>();
+  private readonly cooldowns = new Map<string, number>();
   /** Events that expired (could not fire in time) on the last tick. */
   expired: T[] = [];
   /** The events that came due on the last tick, by payload (to put one back as it was). */
@@ -49,32 +55,29 @@ export class EventScheduler<T> {
 
   /** The gap after one of the room's own events before the next (a number, or drawn each time). */
   private nextRoomGap: number;
+  majorGap: number;
+  private readonly roomGap: number | (() => number);
   /** Never two of the room's own events at once: the next is kept until the gap has passed. */
-  constructor(public majorGap = 7, private roomGap: number | (() => number) = 2.5) {
+  constructor(majorGap = 7, roomGap: number | (() => number) = 2.5) {
+    this.majorGap = majorGap;
+    this.roomGap = roomGap;
     this.nextRoomGap = typeof roomGap === 'number' ? roomGap : 0;
   }
 
-  schedule(at: number, payload: T, opts: ScheduleOptions = {}): number {
+  schedule(at: number, payload: T, opts: ScheduleOptions = {}): void {
     if (opts.key) this.cancelKey(opts.key);
-    const ev: ScheduledEvent<T> = {
+    this.queue.push({
       id: this.nextId++,
       at,
       payload,
       major: !!opts.major,
-      room: !!opts.room,
+      spacing: opts.spacing ?? 'free',
       group: opts.group,
-      marks: !!opts.marks,
       priority: opts.priority ?? 0,
       expires: opts.ttl !== undefined ? at + opts.ttl : undefined,
       key: opts.key,
-    };
-    this.queue.push(ev);
-    this.queue.sort((a, b) => a.at - b.at || b.priority - a.priority || a.id - b.id);
-    return ev.id;
-  }
-
-  cancel(id: number): void {
-    this.queue = this.queue.filter((e) => e.id !== id);
+    });
+    this.queue.sort(byTime);
   }
 
   cancelKey(key: string): void {
@@ -100,9 +103,6 @@ export class EventScheduler<T> {
   }
   mark(key: string, now: number): void {
     this.cooldowns.set(key, now);
-  }
-  lastFired(key: string): number | undefined {
-    return this.cooldowns.get(key);
   }
 
   /**
@@ -142,27 +142,28 @@ export class EventScheduler<T> {
       }
       // (Both spacings are checked before either is spent: one held back takes no slot.)
       // (Within the gap, a cue of the rule that last went is part of that same event.)
+      const room = ev.spacing === 'room';
       const inGap = now - this.lastRoomAt < this.nextRoomGap;
-      const sameEvent = ev.room && inGap && ev.group !== undefined && ev.group === this.lastRoomGroup;
-      if ((ev.major && !this.majorFree(now)) || (ev.room && inGap && !sameEvent)) {
+      const sameEvent = room && inGap && ev.group !== undefined && ev.group === this.lastRoomGroup;
+      if ((ev.major && !this.majorFree(now)) || (room && inGap && !sameEvent)) {
         keep.push(ev);
         continue;
       }
       if (ev.major) this.lastMajorAt = now;
       // (An event's later cue keeps the next one waiting from there.)
-      if (ev.room && sameEvent) this.lastRoomAt = now;
-      if ((ev.room && !sameEvent) || (ev.marks && !ev.room)) {
+      if (sameEvent) this.lastRoomAt = now;
+      else if (ev.spacing !== 'free') {
         this.lastRoomAt = now;
         this.lastRoomGroup = ev.group;
         this.nextRoomGap = typeof this.roomGap === 'number' ? this.roomGap : this.roomGap();
       }
       out.push(ev.payload);
     }
-    this.queue = [...keep, ...later].sort((a, b) => a.at - b.at || b.priority - a.priority || a.id - b.id);
+    this.queue = [...keep, ...later].sort(byTime);
     return out;
   }
 
-  /** Serializable snapshot (for the debug inspector). */
+  /** Serializable snapshot (the Director's snapshot). */
   snapshot(now: number) {
     return this.queue.map((e) => ({ in: +(e.at - now).toFixed(1), major: e.major, key: e.key, payload: e.payload }));
   }

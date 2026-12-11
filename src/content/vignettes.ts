@@ -12,7 +12,7 @@
  * audition sheet. The texts live in vignettes.json and nowhere else.
  */
 import DATA from './vignettes.json';
-import type { Phase, Surface } from './types';
+import type { Phase } from './types';
 import type { Cue, CueSheet, SpotPlace } from '../memory/cueSheet';
 import type { Marker } from '../memory/types';
 
@@ -123,10 +123,9 @@ export interface Echo {
   id: string;
   /** Seconds after the vignette ended: the earliest and the latest it may come. */
   after: [number, number];
-  when?: { notFacing?: boolean; nearChair?: boolean; facing?: Surface };
-  /** Written on a wall (in another hand, faint), or heard (a line, or a sound). */
-  write?: { text: string; hand: 'faint' | 'pencil' | 'pen'; size: 'xs' | 's'; beside?: string; otherWall?: boolean; strike?: boolean; atDoor?: boolean };
-  voice?: { line: string; place: 'chair' | 'beyond' | 'behind'; stopAfter?: number; caption?: string; asLaugh?: boolean };
+  when?: { notFacing?: boolean };
+  /** Written (in another hand, faint) beneath the room's drawn door on the south wall: found there, never watched being written. */
+  write: { text: string; hand: 'faint' | 'pencil' | 'pen'; size: 'xs' | 's'; atDoor: true };
 }
 
 export interface Anchor {
@@ -159,11 +158,8 @@ export interface VignetteDef {
   arm: number;
   commit: number;
   lookBack: boolean;
-  phases?: Phase[];
   /** Shares a place with another memory: the kitchen (cereal, kitchen-light). */
   group?: 'kitchen';
-  /** Only once another memory has been seen (on any visit). */
-  requires?: { seen: string };
   /** Only once this unfinished line has been finished (the chair's vignette waits for "stay"). */
   afterFinished?: string;
   /** Begins at once, with no settling hush (the room cuts into it). */
@@ -191,7 +187,10 @@ export interface VignetteDef {
   describe: string;
 }
 
-export const VIGNETTES: VignetteDef[] = (DATA as unknown as { vignettes: VignetteDef[] }).vignettes;
+// JSON's inferred types are wider than these (arrays, not tuples): the file is data, its shape is
+// checked by tests/vignettes.test.ts, and it is read through `unknown`, once.
+const RAW: unknown = DATA;
+export const VIGNETTES: VignetteDef[] = (RAW as { vignettes: VignetteDef[] }).vignettes;
 export const VIGNETTE_BY_ID = new Map(VIGNETTES.map((v) => [v.id, v]));
 
 /** The manifest key of a line's recordings. */
@@ -251,24 +250,27 @@ export function toCueSheet(
   // Captions tell two people apart by who speaks (the first speaker's lines lean left, the
   // second's right), wherever each is placed; one voice alone is centred.
   const order: string[] = Object.keys(def.speakers);
-  const side = (speaker: string): 'left' | 'right' | undefined => (order.length < 2 ? undefined : order.indexOf(speaker) === 0 ? 'left' : 'right');
-  score.events.forEach((e, i) => {
+  const side = (speaker: string): 'left' | 'right' | undefined => {
+    if (order.length < 2) return undefined;
+    return order.indexOf(speaker) === 0 ? 'left' : 'right';
+  };
+  for (const [i, e] of score.events.entries()) {
     const label = labelOf(e, i);
     if ('line' in e) {
       const line = def.lines.find((l) => l.id === e.line);
-      if (!line) return;
+      if (!line) continue;
       const cut = e.end === 'cut';
       const asset = keyOf(line);
       cues[label] = {
         asset, take: e.take ?? (e.reading ? readingTake(filesOf(asset), e.reading) : undefined), gainDb: e.gainDb ?? 0, place: e.place, lowpass: e.lowpass, highpass: e.highpass, dry: e.dry,
-        stopAfter: e.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker), cutOnInterrupt: true,
+        stopAfter: e.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker),
       };
     } else if ('sfx' in e) {
       cues[label] = { asset: e.asset, take: e.take, gainDb: e.gainDb, place: e.place, lowpass: e.lowpass, caption: e.caption, stopAfter: e.stopAfter };
     } else if ('bed' in e) {
       cues[label] = { asset: e.asset, take: e.take, gainDb: e.gainDb, place: e.place ?? { at: 'anchor' }, fadeIn: e.fadeIn ?? 2, fadeOut: e.fadeOut ?? 3, lowpass: e.lowpass, caption: e.caption };
     }
-  });
+  }
   return { room: def.room, cues };
 }
 
@@ -282,9 +284,5 @@ export function vignetteKeys(def: VignetteDef): string[] {
         if (l) keys.add(lineKey(def, l));
       } else if (('sfx' in e || 'bed' in e) && !e.asset.startsWith('synth:') && !e.asset.startsWith('music/')) keys.add(e.asset);
     }
-  for (const e of def.echoes ?? []) {
-    const l = e.voice && def.lines.find((x) => x.id === e.voice!.line);
-    if (l) keys.add(lineKey(def, l));
-  }
   return [...keys];
 }

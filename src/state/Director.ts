@@ -1,13 +1,13 @@
 import { DRAWINGS, DRAWING_BY_ID } from '../content/drawings';
-import { MemoryDirector, type PendingEcho } from './MemoryDirector';
-import { VIGNETTE_BY_ID, lineKey } from '../content/vignettes';
+import { MemoryDirector } from './MemoryDirector';
+import { VIGNETTE_BY_ID } from '../content/vignettes';
 import { HEART_AFTER_RECOIL, HEART_ANSWER, HEART_DECIDE, heartOf, SCENE_MEMORIES, type HeartShape } from '../content/memories';
 import { Rng } from '../core/rng';
-import { EventScheduler } from '../core/scheduler';
+import { EventScheduler, type Spacing } from '../core/scheduler';
 import { clamp, smoothstep } from '../core/math';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import { DEPARTURE_BY_VISIT, DEPARTURE_STILL, RECONTEXTS, VOICE_FRAGMENTS, type VoiceFragment } from '../content/relations';
-import type { Phase, Phrase, Surface, Tier } from '../content/types';
+import type { Dimension, Hand, Phase, Phrase, Surface, Tier } from '../content/types';
 import { VisitorModel, type VisitorInput } from './VisitorModel';
 import { Memory, warmthOf, type Motif } from './Memory';
 import { EmotionalField } from './EmotionalField';
@@ -16,14 +16,15 @@ import { Engagement } from './Engagement';
 import { Pacing, devKind } from './Pacing';
 import { PhraseSelector, TIER_OPEN, type SelectContext, type SelectQuery } from './PhraseSelector';
 import type { Cue, TimedCue, VoiceKind, VoicePosition } from './cues';
-import type { Interpretation } from '../interpret/schema';
+import type { Interpretation } from '../interpret/interpret';
 import { ARCS, type Arc, type EncounterBeat, type Gesture } from '../content/encounters';
 import { belonging, CHARACTER_WALLS } from '../content/walls';
 import { rankPerformances, performancesFor } from './performance';
-import { SituationRunner, type PhraseGeometry, type SituationHost, type ContributionTrace } from './situations/Situation';
+import { SituationRunner, type PhraseGeometry, type ContributionTrace } from './situations/Situation';
 import { SITUATIONS, SITUATION_BY_ID, keptWord } from './situations/library';
 import { ROOM } from '../world/layout';
 import { hashString } from '../core/rng';
+import { must, present } from '../core/must';
 
 /** Continuous environment targets, recomputed every tick from the field. */
 export interface Environment {
@@ -61,25 +62,20 @@ export interface VisibleState {
 
 export interface DirectorOptions {
   seed: number;
-  visits?: number;
+  visits?: number | undefined;
   /** How many times each living memory has been seen on earlier visits. */
-  memoryCounts?: Record<string, number>;
+  memoryCounts?: Record<string, number> | undefined;
   /** Where each phrase is (world metres, chair at origin). Situations need it to relate place and writing. */
   geometry?: (phraseId: string) => PhraseGeometry | undefined;
   /** How the last visit left the chair (`hh.trace.v1`): the chair is turned before the room opens (App). */
   trace?: 'close' | null;
   /** Force a repertoire of situations (for inspection and tests). */
-  situations?: string[];
-  /**
-   * The old arrival: the walls already written and a line redrawn as you come in. The room
-   * now begins nearly empty and an authored opening (src/state/OpeningScore.ts) comes first.
-   */
-  legacyOpening?: boolean;
+  situations?: string[] | undefined;
   /**
    * Design experiments, off unless named (docs/reviews/2026-11-core-loop.md): each changes one
    * part of how the room answers, so a visit with and without it can be compared on the same seed.
    */
-  experiments?: readonly string[];
+  experiments?: readonly string[] | undefined;
   /**
    * What the last visit's heart left beside "I wanted you to stay." (a phrase id, `hh.heart.v1`):
    * found there again on the next visit (docs/reviews/2026-11-emotional-arc.md).
@@ -92,7 +88,26 @@ export interface DirectorOptions {
   inView?: (phraseId: string) => boolean;
 }
 
+/** Typed lines are written by hand in pencil. */
+const handOf = (p: Phrase): Hand => (p.hand === 'typed' ? 'pencil' : p.hand);
+interface ScheduleOpts { major?: boolean; key?: string; ttl?: number; priority?: number }
+/** The ways the room can be too busy for something. */
+type Busy = 'major' | 'intense' | 'attending' | 'holding' | 'crowded' | 'aftermath';
+const BUSY: Record<Busy, (d: Director) => boolean> = {
+  /** A major event has just happened (the scheduler's spacing). */
+  major: (d) => !d.scheduler.majorFree(d.now),
+  /** Still recovering from something intense. */
+  intense: (d) => !d.pacing.intenseFree(d.now),
+  attending: (d) => d.attending(),
+  /** Inside a held silence. */
+  holding: (d) => d.pacing.holding(d.now),
+  /** Enough is happening already. */
+  crowded: (d) => d.pacing.crowded(d.now),
+  aftermath: (d) => d.aftermath(),
+};
 const SURFACES: Surface[] = ['north', 'east', 'south', 'west'];
+const isWall = (s: Surface) => SURFACES.includes(s);
+const FRAGMENT: Record<string, VoiceFragment> = Object.fromEntries(VOICE_FRAGMENTS.map((f) => [f.id, f]));
 /** Lines with several directed readings, kept for their own meetings and a second hearing. */
 const KEPT_READINGS = new Set(['stay', 'love-go-away', 'happy-then']);
 
@@ -101,6 +116,15 @@ const KEPT_READINGS = new Set(['stay', 'love-go-away', 'happy-then']);
  * (Not the kitchen light or a drawing: those answer a look.)
  */
 export const ROOM_OWN = /^(drift|accumulate$|stray|resurface|recontext|music$|distant-life|chair-nudge|voice$|rehear$|return$|air$|link$|sit:(?!residue|listening))/;
+
+/** How the scheduler spaces a rule's events: the room's own, the phase marks, or freely. */
+function spacingOf(rule: string): Spacing {
+  if (ROOM_OWN.test(rule)) return 'room';
+  return rule.startsWith('phase-') ? 'marks' : 'free';
+}
+
+/** How late in the visit each phase is, for the environment (earlier phases: 0). */
+const LATENESS: Partial<Record<Phase, number>> = { transform: 1, contradiction: 0.5 };
 
 /**
  * The chair on return (docs/reviews/2026-10-emotional-depth.md): after a visit that stayed close,
@@ -130,7 +154,7 @@ export class Director {
   // The room's own things are spaced 4–7 s apart, never at a fixed pulse (its own seeded draw, so
   // the visit's other choices are unchanged by it).
   readonly scheduler = new EventScheduler<{ cue: Cue; rule: string }>(7, () => this.roomGap());
-  private gapRng = new Rng(1);
+  private readonly gapRng = new Rng(1);
   private releaseStep = 0;
   /**
    * The gap before the room's next own event. After a memory's aftermath the room comes back
@@ -151,26 +175,23 @@ export class Director {
   visits: number;
   departing = false;
 
-  private _facing: Surface = 'north';
-  get facing(): Surface {
-    return this._facing;
-  }
+  /** The wall the visitor faces (the App knows; set each tick). */
+  facing: Surface = 'north';
   readonly situations: SituationRunner;
-  private readonly host: SituationHost;
   private readonly owned: Set<string>;
-  private lastContrib: ContributionTrace | null = null;
-  private geometry: (id: string) => PhraseGeometry | undefined;
-  private inView: (phraseId: string) => boolean;
-  private annotationsUsed = new Set<string>();
-  private recontextsUsed = new Set<string>();
+  lastContrib: ContributionTrace | null = null;
+  readonly geometry: (id: string) => PhraseGeometry | undefined;
+  private readonly inView: (phraseId: string) => boolean;
+  private readonly annotationsUsed = new Set<string>();
+  private readonly recontextsUsed = new Set<string>();
   /** How many beats of each phrase's arc have been played. */
-  private played = new Map<string, number>();
+  private readonly played = new Map<string, number>();
   /** Beats waiting for room to play, while their meeting lasts: phrase id → give up at. */
-  private heldBeats = new Map<string, number>();
+  private readonly heldBeats = new Map<string, number>();
   /** Lines that have migrated to a wall that isn't theirs: phrase id → wall. */
   readonly strays = new Map<string, Surface>();
   private heldMoved = false;
-  private strayAnchors = new Set<string>();
+  private readonly strayAnchors = new Set<string>();
   private spokenFirstApproach = false;
   private stillStage = 0;
   /** Seconds of stillness that is not reading (reading has its own answers). */
@@ -179,7 +200,7 @@ export class Director {
   private stillCycles = 0;
   private stillVoiceOwed = false;
   /** Which recorded reading of each line has been heard, so a second hearing can be a different one. */
-  private heard = new Map<string, string>();
+  private readonly heard = new Map<string, string>();
   private reheard = false;
   /** The hesitation motif's reply, declined when it formed and still owed. */
   private hesitationOwed = false;
@@ -209,12 +230,9 @@ export class Director {
    * was the last): nothing of the room's own plays again, its piano, its humming, or a tune a
    * humming situation owed (left unpaid). The room itself carries on.
    */
-  private _musicWithdrawn = false;
-  get musicWithdrawn(): boolean {
-    return this._musicWithdrawn;
-  }
+  musicWithdrawn = false;
   withdrawMusic(): void {
-    this._musicWithdrawn = true;
+    this.musicWithdrawn = true;
   }
 
   /** After a vignette, even the room finishing its own line waits (its quiet is part of it). */
@@ -256,21 +274,18 @@ export class Director {
   private longLookAt: string | null = null;
   private lastAttentionVoice = -Infinity;
   private creaks = 0;
-  private taps = 0;
-  private tappedAt = new Map<string, number>();
+  private readonly tappedAt = new Map<string, number>();
   private lastTapAt = -Infinity;
-  private fragHeard = new Map<string, number>();
+  private readonly fragHeard = new Map<string, number>();
   private prevGaze: { id: string | null; held: number } = { id: null, held: 0 };
   /** Per-cooldown jitter, re-rolled each time it is used, so periodic rules don't beat in time. */
-  private jitter = new Map<string, number>();
+  private readonly jitter = new Map<string, number>();
   private transformAt = Infinity;
   private lastSeenWithdraw = -Infinity;
   private chairNudges = 0;
   private kneelVoiced = false;
   private contributionCount = 0;
   private nextDistantLife = 45;
-  private openingDone = false;
-  private readonly legacy: boolean;
   private readonly seed: number;
   /** Memories seen on earlier visits, and this visit's coin for a shared heart (content/memories.ts heartOf). */
   private memoryCounts: Record<string, number>;
@@ -278,14 +293,19 @@ export class Director {
   /** While the authored opening plays, the room's own rules wait and its clock doesn't run. */
   held = false;
   private nextAccumulate = 4;
+  /** Seconds to the next accumulation: longer as more has been written. */
+  private accumulateGap(n: number): number {
+    if (n < 5) return this.rng.range(8, 12);
+    return n < 12 ? this.rng.range(14, 22) : this.rng.range(26, 40);
+  }
   private lastAccumulateAt = -Infinity;
   private accumulated = 0;
   private lastRespondKind: string | null = null;
   private nearVoices = 0;
   /** Stillness thresholds differ from visit to visit, so waiting is never a ladder. */
-  private stillAt: [number, number, number, number];
-  private stillVoice: boolean;
-  private stillMusic: boolean;
+  private readonly stillAt: [number, number, number, number];
+  private readonly stillVoice: boolean;
+  private readonly stillMusic: boolean;
 
   /**
    * The design experiments this build defines (docs/reviews/2026-11-core-loop.md, 2026-11-emotional-arc.md).
@@ -295,7 +315,7 @@ export class Director {
    * arms can never be compared while running the same code.
    */
   static readonly EXPERIMENTS: readonly string[] = ['noHeart'];
-  /** The design experiments this visit runs (empty in the room unless `?exp=` names some). */
+  /** The design experiments this visit runs (empty in the room; the playtest names some). */
   readonly exp: ReadonlySet<string>;
 
   constructor(opts: DirectorOptions) {
@@ -318,13 +338,11 @@ export class Director {
     this.stillMusic = this.rng.chance(0.45);
     // The room begins nearly empty: only the writing on the floor by the chair, which can only
     // be read by someone who comes close. The rest accumulates (ruleAccumulate).
-    this.legacy = !!opts.legacyOpening;
-    for (const p of PHRASES) if (this.legacy ? p.tier === 'arrival' || p.tier === 'near' : p.tier === 'near' && p.surface === 'floor') this.visible.set(p.id, { mode: 'shown', since: 0, base: true });
+    for (const p of PHRASES) if (p.tier === 'near' && p.surface === 'floor') this.visible.set(p.id, { mode: 'shown', since: 0, base: true });
     this.geometry = opts.geometry ?? (() => undefined);
     this.inView = opts.inView ?? ((id) => PHRASE_BY_ID.get(id.replace(/^heart:/, ''))?.surface === this.facing);
     this.situations = new SituationRunner(Director.repertoire(this.visits, opts.situations, opts.seed));
     this.owned = this.situations.owned();
-    this.host = this.makeHost();
     this.env = this.computeEnv();
     // Returning visitors find a room that remembers being visited.
     // (When the last visit stayed close, the chair, turned away, is the only sign: nothing asks.)
@@ -342,65 +360,45 @@ export class Director {
       const j = r.int(0, i);
       [main[i], main[j]] = [main[j], main[i]];
     }
-    return [...main.slice(0, 3), SITUATION_BY_ID.get('erosion')!];
+    return [...main.slice(0, 3), must(SITUATION_BY_ID, 'erosion')];
   }
 
-  private makeHost(): SituationHost {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const d = this;
-    return {
-      get now() {
-        return d.now;
-      },
-      get visitor() {
-        return d.visitor;
-      },
-      get memory() {
-        return d.memory;
-      },
-      get field() {
-        return d.field.v;
-      },
-      get phase() {
-        return d.phase;
-      },
-      get facing() {
-        return d.facing;
-      },
-      get visible() {
-        return d.visible;
-      },
-      get rng() {
-        return d.rng;
-      },
-      geometry: (id) => d.geometry(id),
-      distToSurface: (s) => {
-        const sc = d.env?.roomScale ?? 1;
-        const { x, z } = d.visitor;
-        if (s === 'north') return z + ROOM.halfD * sc;
-        if (s === 'south') return ROOM.halfD * sc - z;
-        if (s === 'east') return ROOM.halfW * sc - x;
-        if (s === 'west') return x + ROOM.halfW * sc;
-        return 0;
-      },
-      emit: (rule, delay, cue, opts) => d.queue(delay, cue, rule, opts),
-      cancel: (rule) => d.scheduler.cancelWhere((e) => e.rule === rule),
-      reveal: (rule, id, delay, mode, seconds) => d.reveal(id, delay, rule, mode, seconds),
-      speak: (rule, p, position, delay, style, gain) => d.speakPhrase(rule, p, position, delay, style, gain),
-      musicReady: (sec) => !d.musicWithdrawn && d.scheduler.ready('music', d.now, sec),
-      get musicWithdrawn() {
-        return d.musicWithdrawn;
-      },
-      markMusic: () => d.scheduler.mark('music', d.now),
-      lastContribution: () => d.lastContrib,
-      // A situation is a strong thing: it doesn't begin over a meeting, inside a held silence,
-      // or while the room is still recovering from something else.
-      attending: () => d.attending() || d.aftermath() || d.pacing.holding(d.now) || !d.pacing.intenseFree(d.now) || !d.scheduler.majorFree(d.now),
-    };
+  /** Distance from the visitor to a wall (metres). */
+  distToSurface(s: Surface): number {
+    const sc = this.env.roomScale;
+    const { x, z } = this.visitor;
+    return { north: z + ROOM.halfD * sc, south: ROOM.halfD * sc - z, east: ROOM.halfW * sc - x, west: x + ROOM.halfW * sc, floor: 0, ceiling: 0 }[s];
+  }
+
+  /** The room's music may play (`sec` since the last). */
+  musicReady(sec: number): boolean {
+    return !this.musicWithdrawn && this.scheduler.ready('music', this.now, sec);
+  }
+
+  /**
+   * A situation is a strong thing: it doesn't begin over a meeting, inside a held silence,
+   * or while the room is still recovering from something else.
+   */
+  situationBusy(): boolean {
+    return this.busy('attending', 'aftermath', 'holding', 'intense', 'major');
   }
 
   get phase(): Phase {
     return this.phaseTracker.phase;
+  }
+  /** A wall the visitor isn't facing, by chance. */
+  private otherWall(): Surface {
+    return this.rng.pick(SURFACES.filter((s) => s !== this.facing));
+  }
+
+  /** Late lines only once the visit has transformed. */
+  private inPhase(p: Phrase): boolean {
+    return p.tier !== 'transform' || this.phase === 'transform';
+  }
+
+  /** The visit has turned: it contradicts itself, or has transformed. */
+  private late(): boolean {
+    return this.phase === 'contradiction' || this.phase === 'transform';
   }
   get now(): number {
     return this.visitor.t;
@@ -415,9 +413,29 @@ export class Director {
     this.jitter.set(key, this.rng.range(0.6, 1.6));
   }
 
+  /** Whether the room is too busy now, by each measure named. */
+  private busy(...why: Busy[]): boolean {
+    return why.some((w) => BUSY[w](this));
+  }
+
+  /** A turn of the visit is waiting to sound. */
+  private turnPending(): boolean {
+    return this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-'));
+  }
+
+  /** Something (other than a dip in the room tone) is about to happen, within `seconds`. */
+  private somethingWithin(seconds: number): boolean {
+    return this.scheduler.pending().some((e) => e.at - this.now < seconds && (devKind(e.payload.cue) ?? 'silence') !== 'silence');
+  }
+
   /** The visitor is in the middle of meeting a line: its beat is waiting or about to sound. */
-  private attending(): boolean {
+  attending(): boolean {
     return this.heldBeats.size > 0 || this.memoryAwaited() || !!this.scenes.active || this.scheduler.pending().some((e) => e.payload.rule.startsWith('encounter:') && e.payload.cue.type === 'voice');
+  }
+
+  /** A phrase chosen for the moment, among those not on the walls nor kept back (unless `q` says otherwise). */
+  private pick(q: SelectQuery = {}): Phrase | null {
+    return this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), ...q });
   }
 
   private ctx(): SelectContext {
@@ -431,12 +449,12 @@ export class Director {
     };
   }
 
-  private queue(delay: number, cue: Cue, rule: string, opts: { major?: boolean; key?: string; ttl?: number; priority?: number } = {}) {
+  queue(delay: number, cue: Cue, rule: string, opts: ScheduleOpts = {}) {
     // The room's own events never come together (a burst reads as a machine): spaced by the scheduler.
-    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, room: ROOM_OWN.test(rule), group: rule, marks: rule.startsWith('phase-') });
+    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, spacing: spacingOf(rule), group: rule });
   }
 
-  private reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
+  reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
     const p = PHRASE_BY_ID.get(id);
     if (!p || p.tier === 'annotation') return;
     this.queue(delay, { type: 'reveal', phraseId: id, mode, seconds }, rule, { key: `reveal:${id}` });
@@ -448,7 +466,7 @@ export class Director {
    */
   private voiceRefused(rule: string, phraseId?: string, finish = false): boolean {
     // Never "stay" near the way out: not as it appears, nor while they touch it (it would be a plea).
-    if (phraseId && Director.STAY_WORDS.has(phraseId) && (this.letGo || this.now - this.letGoAsked <= Director.LET_GO.window || Math.abs(this.now - this.exitShownAt) < 20)) return true;
+    if (phraseId && Director.STAY_WORDS.has(phraseId) && (this.atTheWayOut() || Math.abs(this.now - this.exitShownAt) < 20)) return true;
     if (phraseId && !finish && this.withheld().includes(phraseId)) return true;
     // The memory's line has just been written for the visitor to stay with: the room doesn't
     // talk over it (authored situations and a finished line aside).
@@ -492,11 +510,11 @@ export class Director {
     // Sometimes what is said writes itself where it belongs, as it is heard — not always: some
     // voices leave a mark, most leave nothing at all.
     // (Never onto the north wall while the heart holds it: the voice is heard, nothing is written.)
-    const writes = !extra.finish && !!extra.phraseId && ranked.length > 0 && !this.visible.has(extra.phraseId) && !this.legacy && !(this.northKept() && PHRASE_BY_ID.get(extra.phraseId)?.surface === 'north') && this.rng.chance(0.35);
-    if (writes) {
-      this.accumulating.add(extra.phraseId!);
-      this.visible.set(extra.phraseId!, { mode: 'shown', since: this.now + delay, base: true });
-      this.memory.surfaced.set(extra.phraseId!, this.now + delay);
+    const writes = !extra.finish && !!extra.phraseId && ranked.length > 0 && !this.visible.has(extra.phraseId) && !(this.northKept() && PHRASE_BY_ID.get(extra.phraseId)?.surface === 'north') && this.rng.chance(0.35);
+    if (writes && extra.phraseId) {
+      this.accumulating.add(extra.phraseId);
+      this.visible.set(extra.phraseId, { mode: 'shown', since: this.now + delay, base: true });
+      this.memory.surfaced.set(extra.phraseId, this.now + delay);
     }
     this.queue(
       delay,
@@ -532,27 +550,27 @@ export class Director {
 
   // ───────────────────────────── tick ─────────────────────────────
 
-  tick(dt: number, input: VisitorInput, facing: Surface): TimedCue[] {
+  tick(dt: number, given: VisitorInput, facing: Surface): TimedCue[] {
     // During the opening the room's own life hasn't begun: no rule runs and no time passes
     // for it (its clock is the visitor model's), so nothing is owed at the hand-off.
     if (this.held) return [];
     // Kneeling is kneeling by the chair (the App's own reach for it, 1.5 m): K pressed across the
     // room lowers the eye, but the room doesn't take it for kneeling there.
-    if (input.kneeling && Math.hypot(input.x, input.z) > 1.5) input = { ...input, kneeling: false };
-    this._facing = facing;
+    const input = given.kneeling && Math.hypot(given.x, given.z) > 1.5 ? { ...given, kneeling: false } : given;
+    this.facing = facing;
     const v = this.visitor;
     v.update(dt, input);
     if (facing !== this.lastFacing) {
       this.lastFacing = facing;
       this.facingSince = this.now;
     }
-    this.engagement.update(dt, v, input.yaw);
+    this.engagement.update(dt, v);
     const formed = this.memory.update(v, dt);
     const phaseChanged = this.phaseTracker.update(v, this.memory, this.engagement);
     this.field.update(dt, v, this.memory, this.phase);
 
     if (!this.departing) {
-      for (const m of formed) this.onMotif(m);
+      for (const m of formed) this.onMotif[m]?.();
       // The turn into a new phase waits for a living memory to end (it would black out the room
       // in the middle of it), and a few seconds more.
       if (phaseChanged) {
@@ -563,12 +581,12 @@ export class Director {
       // with the kitchen-light line: the room waits with them. Nor while they may be coming back
       // to the chair: the recoil is theirs, and the turn's line comes after it, not over it.)
       const returnWaits = this.returnInReach() && this.now - this.pendingPhaseAt < 30;
-      if (this.pendingPhase && !returnWaits && !this.scenes.active && this.now >= this.scenesQuietAt && !this.aftermath() && !this.memoryAwaited() && !this.letGo && this.now - this.letGoAsked > Director.LET_GO.window) {
+      if (this.pendingPhase && !returnWaits && !this.scenes.active && this.now >= this.scenesQuietAt && !this.aftermath() && !this.memoryAwaited() && !this.atTheWayOut()) {
         this.onPhase(this.pendingPhase);
         this.pendingPhase = null;
       }
       if (phaseChanged === 'transform') this.transformAt = this.now;
-      if (this.legacy) this.ruleOpening();
+
       // (The heart is decided before the kitchen light may be offered: it waits for the heart.)
       this.ruleHeart();
       this.ruleMemory();
@@ -581,7 +599,7 @@ export class Director {
       this.ruleAccumulate();
       this.ruleDrawings();
       this.ruleFinish();
-      this.situations.tick(this.host);
+      this.situations.tick(this);
       // A memory and its aftermath are the memory's: stillness or closeness that grew while the
       // visitor was carried, or in the quiet after it, is not theirs to be answered for, and both
       // are counted again from when the aftermath ends (decision 117). What the visitor does is
@@ -620,7 +638,6 @@ export class Director {
       this.ruleTableLift();
       this.ruleLeaving(input);
     }
-    this.pacing.tick(dt, this.now, this.phase, this.engagement.activity(this.now));
 
     this.env = this.computeEnv();
 
@@ -630,8 +647,7 @@ export class Director {
     for (const { cue, rule } of this.scheduler.expired) this.lost(cue, rule);
     for (const item of due) {
       const { cue, rule } = item;
-      this.dueOpts = this.scheduler.optsOf(item);
-      if (!this.accept(cue, rule)) {
+      if (!this.accept(cue, rule, this.scheduler.optsOf(item))) {
         this.lost(cue, rule);
         continue;
       }
@@ -644,7 +660,7 @@ export class Director {
       }
       out.push(tc);
       this.pacing.note(this.now, cue, rule);
-      // The inspector log never keeps a visitor's own words.
+      // The log never keeps a visitor's own words.
       this.log.push(cue.type === 'write' && cue.purpose === 'contribution' ? { ...tc, cue: { ...cue, text: '[visitor’s words]' } } : tc);
       if (this.log.length > 400) this.log.shift();
     }
@@ -669,10 +685,11 @@ export class Director {
     // A voice that was to write its line as it was heard: the line was marked as there when the
     // voice was queued. Unheard, it was never written, so it isn't there.
     if (cue.write) this.unwrite(cue.phraseId);
-    if (this.memory.spoken.get(cue.phraseId) !== undefined) this.memory.spoken.delete(cue.phraseId);
+    this.memory.spoken.delete(cue.phraseId);
     this.heard.delete(cue.phraseId);
-    const m = /^encounter:([^:]+):(\d+)$/.exec(rule);
-    if (m) this.played.set(m[1], Math.max(0, Number(m[2]) - 1));
+    // A meeting's beat that never sounded is played again at the next meeting.
+    const [kind, id, n] = rule.split(':');
+    if (kind === 'encounter') this.played.set(id, Math.max(0, Number(n) - 1));
   }
 
   /** A line marked as there when its voice was queued, to be written as it was heard, that won't be. */
@@ -685,61 +702,55 @@ export class Director {
     }
   }
 
-  /** How the cue now being accepted was scheduled (put back the same when it must wait). */
-  private dueOpts: { major?: boolean; ttl?: number; key?: string; priority?: number } = {};
-
-  /** Keep the Director's model of what is visible in sync with the cues it lets through. */
-  private accept(cue: Cue, rule: string): boolean {
-    // After the room's last music, none of its own again, nor anyone humming.
-    if (this._musicWithdrawn && (cue.type === 'music' || (cue.type === 'voice' && cue.kind === 'hum'))) return false;
-    // A situation that took the chair's voice or the space beyond the walls after this was
-    // queued keeps it: claims hold at the moment of sounding, not only when queued.
-    if (cue.type === 'voice' && !rule.startsWith('sit:')) {
-      if (cue.position.kind === 'chair' && this.situations.claimed('chair-voice')) return false;
-      if (cue.position.kind === 'beyond' && this.situations.claimed('beyond')) return false;
-    }
-    if (cue.type === 'music' && !rule.startsWith('sit:') && this.situations.claimed('music')) return false;
-    // Nothing sounds over a memory: a situation's laugh or murmur waits too (it is emitted
-    // directly, not through the voice rules that already wait).
+  /**
+   * Whether a due cue sounds or shows now, keeping the Director's model of what is visible in sync
+   * with what it lets through. Some wait instead (put back as they were scheduled, `opts`).
+   */
+  private accept(cue: Cue, rule: string, opts: ScheduleOpts = {}): boolean {
+    const wait = (delay: number, o: ScheduleOpts = opts) => (this.queue(delay, cue, rule, o), false);
+    const t = cue.type;
+    const sounding = t === 'voice' || t === 'sound' || t === 'music';
+    const sit = rule.startsWith('sit:');
+    // (A situation's own sounds; those answering the visitor aside.)
+    const sitOwn = sit && !/^sit:(residue|listening)/.test(rule);
     // (A meeting's or a contribution's gesture was counted when it was decided: it waits, not lost.)
-    if (this.scenes.active && (cue.type === 'sound' || cue.type === 'music') && /^(encounter:|contribution)/.test(rule)) {
-      this.queue(4, cue, rule, { ...this.dueOpts, major: true });
-      return false;
-    }
-    if (this.scenes.active && ((cue.type === 'voice' && (!cue.finish || this.vignettePlaying)) || cue.type === 'sound' || cue.type === 'music')) return false;
-    if (cue.type === 'reveal' && this.withheld().includes(cue.phraseId)) return false;
+    const meeting = /^(encounter:|contribution)/.test(rule);
+    const playing = !!this.scenes.active;
+    // After the room's last music, none of its own again, nor anyone humming.
+    if (this.musicWithdrawn && (t === 'music' || (t === 'voice' && cue.kind === 'hum'))) return false;
+    // A situation that took the chair's voice, the space beyond the walls or the music after this
+    // was queued keeps it: claims hold at the moment of sounding, not only when queued.
+    if (!sit && t === 'voice' && ((cue.position.kind === 'chair' && this.situations.claimed('chair-voice')) || (cue.position.kind === 'beyond' && this.situations.claimed('beyond')))) return false;
+    if (!sit && t === 'music' && this.situations.claimed('music')) return false;
+    // Nothing sounds over a memory (a situation's laugh or murmur too: it is emitted directly).
+    if (playing && (t === 'sound' || t === 'music')) return meeting && wait(4, { ...opts, major: true });
+    if (playing && t === 'voice' && (!cue.finish || this.vignettePlaying)) return false;
+    if (t === 'reveal' && this.withheld().includes(cue.phraseId)) return false;
     // Once the heart's answer is written, the north wall is left as the heart left it: nothing new
     // is written, revealed or re-inked there for the rest of the visit (the visitor's own words
     // aside). One peak, and its last word (creative director, 2026-11-06).
     if (this.northKept() && this.onNorth(cue) && rule !== 'contribution') return false;
     // (A voice queued to write its line there before the wall was held is heard, and writes nothing.)
-    if (cue.type === 'voice' && cue.write && cue.phraseId && this.northKept() && PHRASE_BY_ID.get(cue.phraseId)?.surface === 'north') {
+    if (t === 'voice' && cue.write && cue.phraseId && this.northKept() && PHRASE_BY_ID.get(cue.phraseId)?.surface === 'north') {
       this.unwrite(cue.phraseId);
       delete cue.write;
     }
     // (Nor is a line kept back written again in its own place: decision 137, QA 2026-10-20.)
-    if (cue.type === 'redraw' && this.keptBack.has(cue.phraseId)) return false;
-    // A situation's own sounds wait out a memory's aftermath (those answering the visitor don't).
-    if (this.aftermath() && rule.startsWith('sit:') && !/^sit:(residue|listening)/.test(rule) && (cue.type === 'voice' || cue.type === 'sound' || cue.type === 'music')) {
-      this.queue(this.aftermathUntil - this.now + 1, cue, rule, this.dueOpts);
-      return false;
-    }
+    if (t === 'redraw' && this.keptBack.has(cue.phraseId)) return false;
+    // A situation's own sounds wait out a memory's aftermath.
+    if (this.aftermath() && sitOwn && sounding) return wait(this.aftermathUntil - this.now + 1);
     // Nothing of the room's own comes in a memory's aftermath, or while the room is holding (a
     // held silence; the visitor staying with the kitchen-light line), even if it was decided
-    // before: it waits until after (and the scheduler spaces what was waiting).
-    if (ROOM_OWN.test(rule) && !rule.startsWith('sit:') && (this.aftermath() || this.pacing.holding(this.now))) {
-      // (After an aftermath, the first a few seconds after it.)
+    // before: it waits until after (the first a few seconds after an aftermath; the scheduler
+    // spaces what was waiting).
+    if (ROOM_OWN.test(rule) && !sit && (this.aftermath() || this.pacing.holding(this.now))) {
       const after = this.aftermath() ? this.aftermathUntil + this.gapRng.range(3, 6) : this.pacing.heldUntil + 1;
-      this.queue(Math.max(after, this.now + 1) - this.now, cue, rule, this.dueOpts);
-      return false;
+      return wait(Math.max(after, this.now + 1) - this.now);
     }
     // Nor do they break into a held silence (a laugh on a timer, landing in the middle of it): after it, and its exhale.
-    if (this.pacing.holding(this.now) && rule.startsWith('sit:') && !/^sit:(residue|listening)/.test(rule) && (cue.type === 'voice' || cue.type === 'sound' || cue.type === 'music')) {
-      this.queue(this.pacing.heldUntil - this.now + 6, cue, rule, this.dueOpts);
-      return false;
-    }
+    if (this.pacing.holding(this.now) && sitOwn && sounding) return wait(this.pacing.heldUntil - this.now + 6);
     // The visit's turn, due while a vignette plays or just after one: it waits until it is clear.
-    if (rule === 'phase-transform' && cue.type === 'silence' && !this.departing) {
+    if (rule === 'phase-transform' && t === 'silence' && !this.departing) {
       const { delay: d0, dark } = this.turnClear(this.vignettePlaying ? 30 : 0);
       const delay = Math.max(d0, this.aftermath() ? this.aftermathUntil - this.now + 1 : 0);
       if (delay > 0) {
@@ -748,34 +759,24 @@ export class Director {
         return false;
       }
     }
-    // While a living memory plays, the room waits with it: no silence (a dim would darken the
-    // painting), no new line revealed or written.
-    if (this.scenes.active && /^(encounter:|contribution)/.test(rule) && (cue.type === 'silence' || cue.type === 'reveal' || cue.type === 'write')) {
-      this.queue(4, cue, rule, { ...this.dueOpts, major: cue.type === 'silence' });
-      return false;
-    }
-    if (this.scenes.active && (cue.type === 'silence' || cue.type === 'reveal' || (cue.type === 'write' && rule !== 'memory-offer'))) return false;
-    if (this.scenes.active) {
-      // Nor anything else that would move or appear. What the room had decided on (a drawing, words
+    if (playing) {
+      // While a living memory plays, the room waits with it: no silence (a dim would darken the
+      // painting), no new line revealed or written. What the room had decided on (a drawing, words
       // in the air, the kitchen's light, a line rubbed out or let go) waits until the memory has
-      // gone (it is already counted as done, so dropping it would lose it); a passing flash, glow,
-      // nudge of the chair or link between lines simply doesn't happen.
-      if (cue.type === 'draw' || cue.type === 'air' || cue.type === 'memory' || cue.type === 'erode' || cue.type === 'hide') {
-        this.queue(4, cue, rule, { major: cue.type === 'air' || cue.type === 'memory' });
-        return false;
-      }
-      if (cue.type === 'flash' || cue.type === 'glow' || cue.type === 'chairNudge' || cue.type === 'chairTurn' || cue.type === 'link' || (cue.type === 'redraw' && rule !== 'memory-offer')) return false;
+      // gone (it is already counted as done, so dropping it would lose it); a passing glow, nudge
+      // of the chair or link between lines simply doesn't happen.
+      if (t === 'silence' || t === 'reveal' || t === 'write') return meeting ? wait(4, { ...opts, major: t === 'silence' }) : t === 'write' && rule === 'memory-offer';
+      if (t === 'draw' || t === 'air' || t === 'memory' || t === 'erode' || t === 'hide') return wait(4, { major: t === 'air' || t === 'memory' });
+      if (t === 'glow' || t === 'chairNudge' || t === 'chairTurn' || t === 'link' || (t === 'redraw' && rule !== 'memory-offer')) return false;
     }
-    if (cue.type === 'reveal') {
-      const cur = this.visible.get(cue.phraseId);
-      if (cur && cur.mode === 'shown') return false;
-      if (cue.mode === 'still' && this.visitor.stillFor < 2) return false;
+    if (t === 'reveal') {
+      if (this.visible.get(cue.phraseId)?.mode === 'shown' || (cue.mode === 'still' && this.visitor.stillFor < 2)) return false;
       this.visible.set(cue.phraseId, { mode: cue.mode === 'still' ? 'still' : 'shown', since: this.now, base: this.accumulating.has(cue.phraseId) });
       this.memory.surfaced.set(cue.phraseId, this.now);
       this.cull();
-    } else if (cue.type === 'hide') {
-      const cur = this.visible.get(cue.phraseId);
-      if (!cur || cur.base) return false;
+    } else if (t === 'hide') {
+      const shown = this.visible.get(cue.phraseId);
+    if (!shown || shown.base) return false;
       this.visible.delete(cue.phraseId);
     }
     return true;
@@ -802,6 +803,24 @@ export class Director {
   /** Phrases kept for particular moments; they never just drift onto the walls. */
   static readonly RESERVED = new Set(['thank-staying', 'moving-chair', 'glad-came', 'dont-have-say']);
 
+  /**
+   * A line written alone in front of the visitor (or beneath a drawing), in its own hand, and
+   * counted as on the wall at once.
+   */
+  private writeAlone(p: Phrase, kind: 'moved' | 'memory', rule: string, under?: { id: string; surface: Surface }) {
+    this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
+    this.memory.surfaced.set(p.id, this.now);
+    this.queue(0, {
+      type: 'write', key: `${kind}:${p.id}`, text: p.text, hand: handOf(p), size: 's', surface: under ? under.surface : this.facing, purpose: 'recall', ttl: 0, source: p.id,
+      ...(under ? { under: under.id } : {}),
+    }, rule);
+  }
+
+  /** The heart's answer, beside the room's first line. */
+  private writeAnswer(a: Phrase, rule: string, found?: { found: true }) {
+    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id, ...found }, rule);
+  }
+
   /** Kept for its moment: the reserved lines, and the memory's line until the memory offers it. */
   private reserved(id: string): boolean {
     // (The door's line belongs beneath the drawn door, the woodland's to its own offer: never
@@ -823,10 +842,10 @@ export class Director {
     return SCENE_MEMORIES.some((m) => m.reserved && m.phraseId === id && !this.scenes.wasOffered(m.id));
   }
 
-  /** Lines about leaving and staying, kept back while "I wanted you to" is unfinished. */
   /** What may be written in the air, in order of preference. */
   static readonly AIR_LINES = ['closer', 'far-enough', 'come-back-dont'];
 
+  /** Lines about leaving and staying, kept back while "I wanted you to" is unfinished. */
   static readonly ANSWERS_TO_STAY = ['w-stay', 'closer', 'need-no-one', 'if-closer', 'not-going', 'still-here', 'far-enough', 'afraid-leave', 'come-back-dont', 'maybe-wanted', 'w-away', 'w-almost'];
 
   /**
@@ -835,29 +854,26 @@ export class Director {
    * lines kept back for the rest of the visit (`keepBack`).
    */
   private withheld(): string[] {
-    if (!this.unfinished.size) return [...this.keptBack];
     const out = new Set<string>(this.keptBack);
     for (const id of this.unfinished) {
       const p = PHRASE_BY_ID.get(id);
-      for (const r of [...(p?.echoes ?? []), ...(p?.contradicts ?? [])]) out.add(r);
-      if (id === 'stay') for (const r of Director.ANSWERS_TO_STAY) out.add(r);
+      for (const r of [...(p?.echoes ?? []), ...(p?.contradicts ?? []), ...(id === 'stay' ? Director.ANSWERS_TO_STAY : [])]) out.add(r);
     }
     return [...out];
+
   }
 
   /** The walls slowly offer more writing as the visit goes on. */
   private ruleDriftReveal() {
     const gap = { arrival: 30, familiar: 28, contradiction: 26, transform: 30 }[this.phase];
-    if (this.now < 14 || !this.cool('drift', gap) || this.pacing.holding(this.now) || this.pacing.crowded(this.now)) return;
+    if (this.now < 14 || !this.cool('drift', gap) || this.busy('holding', 'crowded')) return;
     // Writing has just changed somewhere: let it be found before anything else appears.
     if (this.pacing.repeats('text', this.now, 12)) return;
     this.used('drift');
     // Usually where the visitor is looking; sometimes behind them, to be found on turning round.
     const towardFacing = this.rng.chance(0.6);
     const surfaces = towardFacing ? [this.facing] : SURFACES.filter((s) => s !== this.facing);
-    const q: SelectQuery = { exclude: this.hiddenExcluding(), surfaces, contrast: this.phase === 'contradiction' ? 0.35 : 0.15 };
-    let p = this.selector.select(this.ctx(), q);
-    if (!p) p = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding() });
+    const p = this.pick({ surfaces, contrast: this.phase === 'contradiction' ? 0.35 : 0.15 }) ?? this.pick();
     if (p) this.reveal(p.id, 0, 'drift', 'emerge', this.rng.range(8, 14));
   }
 
@@ -871,70 +887,70 @@ export class Director {
     // Inside a held silence nothing new appears or sounds; the ladder waits (its clock too, or
     // every rung would come at once when it ends) and goes on after.
     const held = this.pacing.holding(this.now) || this.now < this.heldSilenceUntil;
-    if (v.stillFor === 0) this.stillClock = 0;
-    // Reading pauses stillness — but a look that has rested on one line for a while has
-    // become contemplation, and counts.
-    else if (!held && v.deepStillFor > 0 && (!v.gazeId || v.gazeFor > 6)) this.stillClock += dt;
-    const s = this.stillClock;
-    const k = 1 + 0.5 * Math.min(3, this.stillCycles);
-    const [t1, t2, t3, t4] = this.stillAt.map((x) => x * k);
-    if (v.stillFor === 0 && [...this.visible.values()].some((st) => st.mode === 'still' && !st.hiding)) {
-      // Writing that only exists for someone standing still is gone the moment they move,
-      // however it came.
+    if (v.stillFor === 0) {
+      this.stillClock = 0;
+      // Writing that only exists for someone standing still is gone the moment they move, however it came.
       for (const [id, st] of this.visible)
         if (st.mode === 'still' && !st.hiding) {
           st.hiding = true;
           this.queue(0, { type: 'hide', phraseId: id, seconds: 2.5 }, 'unstill');
         }
-    }
-    if (v.stillFor === 0 && this.stillStage > 0) {
-      this.stillStage = 0;
-      this.stillVoiceOwed = false;
-      this.stillCycles++;
-      this.scheduler.cancelWhere((e) => e.rule.startsWith('still'));
+      if (this.stillStage > 0) {
+        this.stillStage = 0;
+        this.stillVoiceOwed = false;
+        this.stillCycles++;
+        this.scheduler.cancelWhere((e) => e.rule.startsWith('still'));
+      }
       return;
     }
-    if (s > t1 && this.stillStage < 1 && !held) {
-      this.stillStage = 1;
-      const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding(), surfaces: [this.facing] }) ??
-        this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding() });
+    // Reading pauses stillness — but a look that has rested on one line for a while has
+    // become contemplation, and counts.
+    if (!held && v.deepStillFor > 0 && (!v.gazeId || v.gazeFor > 6)) this.stillClock += dt;
+    // Each time stillness has been answered and broken, it is answered later.
+    const k = 1 + 0.5 * Math.min(3, this.stillCycles);
+    for (const [i, at] of this.stillAt.entries()) {
+      if (this.stillClock > at * k && this.stillStage <= i && !held) {
+        this.stillStage = i + 1;
+        this.stillRung[i]();
+      }
+      if (i === 1) this.stillVoiceDue();
+    }
+  }
+
+  /** What each rung of stillness brings: writing only for someone standing still; perhaps more, and a voice owed; a silence; music, or humming. */
+  private readonly stillRung = [
+    () => {
+      const p = this.pick({ tiers: ['still'], surfaces: [this.facing] }) ?? this.pick({ tiers: ['still'] });
       if (p) this.reveal(p.id, 0, 'still-1', 'still', 7);
-    }
-    if (s > t2 && this.stillStage < 2 && !held) {
-      this.stillStage = 2;
-      if (this.rng.chance(0.6)) {
-        const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding() });
-        if (p) this.reveal(p.id, 0, 'still-2', 'still', 9);
-      }
+    },
+    () => {
+      const p = this.rng.chance(0.6) && this.pick({ tiers: ['still'] });
+      if (p) this.reveal(p.id, 0, 'still-2', 'still', 9);
       this.stillVoiceOwed = this.stillVoice;
-    }
-    // The voice that stillness brings waits for the room to be free, while the stillness lasts.
-    if (this.stillVoiceOwed && this.stillStage >= 2 && this.scheduler.ready('still-voice', this.now, 60) && this.pacing.intenseFree(this.now) && this.scheduler.majorFree(this.now) && !this.attending()) {
-      this.stillVoiceOwed = false;
-      const sp = this.selector.select(this.ctx(), {
-        voiced: true,
-        tiers: ['still', 'arrival', 'familiar', ...(this.phase === 'arrival' ? [] : (['contradiction'] as const))],
-        bias: (x) => (this.memory.spoken.has(x.id) ? -0.6 : 0) + (x.tier === 'still' ? 0.2 : 0) + (performancesFor(x.id).length ? 0.4 : 0),
-      });
-      if (sp) {
-        this.scheduler.mark('still-voice', this.now);
-        this.speakPhrase('still-voice', sp, { kind: 'approach' }, 1, 'whisper', 0.65);
-      }
-    }
-    if (s > t3 && this.stillStage < 3 && !held) {
-      this.stillStage = 3;
-      this.queue(0, { type: 'silence', depth: 0.85, seconds: 20 }, 'still-silence', { major: true, ttl: 30 });
-    }
-    if (s > t4 && this.stillStage < 4 && !held) {
-      this.stillStage = 4;
+    },
+    () => this.queue(0, { type: 'silence', depth: 0.85, seconds: 20 }, 'still-silence', { major: true, ttl: 30 }),
+    () => {
       if (this.stillMusic && !this.situations.claimed('music') && this.scheduler.ready('music', this.now, 40)) {
         this.scheduler.mark('music', this.now);
         this.queue(0, { type: 'music', mood: 'sparse', notes: 4, truncate: true }, 'still-music', { major: true, ttl: 40 });
-      } else if (this.memory.warmMemories.length && this.rng.chance(0.5)) {
-        this.fragment('still-hum', VOICE_FRAGMENTS.find((f) => f.id === 'vf-hum')!, { kind: 'beyond', surface: 'east' }, 4, 0.4);
-      }
-    }
+      } else if (this.memory.warmMemories.length && this.rng.chance(0.5)) this.fragment('still-hum', FRAGMENT['vf-hum'], { kind: 'beyond', surface: 'east' }, 4, 0.4);
+    },
+  ];
+
+  /** The voice that stillness brings waits for the room to be free, while the stillness lasts. */
+  private stillVoiceDue() {
+    if (!this.stillVoiceOwed || this.stillStage < 2 || !this.scheduler.ready('still-voice', this.now, 60) || this.busy('intense', 'major', 'attending')) return;
+    this.stillVoiceOwed = false;
+    const sp = this.selector.select(this.ctx(), {
+      voiced: true,
+      tiers: ['still', 'arrival', 'familiar', ...(this.phase === 'arrival' ? [] : (['contradiction'] as const))],
+      bias: (x) => (this.memory.spoken.has(x.id) ? -0.6 : 0) + (x.tier === 'still' ? 0.2 : 0) + (performancesFor(x.id).length ? 0.4 : 0),
+    });
+    if (!sp) return;
+    this.scheduler.mark('still-voice', this.now);
+    this.speakPhrase('still-voice', sp, { kind: 'approach' }, 1, 'whisper', 0.65);
   }
+
 
   /**
    * Coming close to the chair. Usually the room answers by subtraction — the hum drops,
@@ -956,11 +972,11 @@ export class Director {
         this.creaks++;
         this.queue(2.5, { type: 'sound', kind: 'chair-creak', position: { kind: 'chair' }, gain: 0.3 }, 'first-approach');
       } else if (r < 0.45 && this.phase === 'transform' && !this.situations.claimed('chair-voice'))
-        this.fragment('first-approach', VOICE_FRAGMENTS.find((f) => f.id === 'vf-breath')!, { kind: 'chair' }, 5, 0.4);
+        this.fragment('first-approach', FRAGMENT['vf-breath'], { kind: 'chair' }, 5, 0.4);
       return;
     }
     const f = this.field.v;
-    if (v.nearFor > 6 && this.nearVoices < 3 && !this.situations.claimed('chair-voice') && this.scheduler.ready('near-dwell', this.now, 45) && this.pacing.intenseFree(this.now) && !this.attending()) {
+    if (v.nearFor > 6 && this.nearVoices < 3 && !this.situations.claimed('chair-voice') && this.scheduler.ready('near-dwell', this.now, 45) && !this.busy('intense', 'attending')) {
       this.scheduler.mark('near-dwell', this.now);
       if (!this.rng.chance(this.nearVoices === 0 ? 0.9 : 0.55)) return;
       this.nearVoices++;
@@ -1006,16 +1022,17 @@ export class Director {
     const comings = v.comings;
     const prev = comings[comings.length - 2];
     // A return: after a coming they left, and were away a while (not a step back and in again).
-    if (!prev || prev.leftAt === null || a.enteredAt - prev.leftAt < 4 || prev.dwell < 6) return;
+    if (!prev) return;
+    if (prev.leftAt === null || a.enteredAt - prev.leftAt < 4 || prev.dwell < 6) return;
     if (this.recoils >= Director.RECOIL.length) return;
     // Not inside a memory, a held silence or a memory's aftermath; not through words just rubbed out.
     if (this.scenes.active || this.aftermath() || this.now < this.heldSilenceUntil || this.now - this.airAt < 60) return;
     // (Nor on a turn of the visit that writes or dims, which it would cut short. A turn that does
     // neither is not one a visitor can see: QA, 2026-11-06, found the first return lost to it.)
-    if (this.now - this.markedTurnAt < 16 || this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-'))) return;
+    if (this.now - this.markedTurnAt < 16 || this.turnPending()) return;
     const r = Director.RECOIL[this.recoils++];
     this.queue(0, { type: 'flinch', amount: r.amount, chair: r.chair }, 'return-recoil', { ttl: 0.5 });
-    if (this.recoiledAt === null) this.recoiledAt = this.now;
+    this.recoiledAt ??= this.now;
     this.lastRecoilAt = this.now;
     this.field.nudge({ exposure: 0.2 * r.amount, tension: 0.1 * r.amount });
     // Then nothing written or said over it for a moment: a subtraction, left alone.
@@ -1044,20 +1061,14 @@ export class Director {
     if (!a) return false;
     const c = v.comings;
     // Coming in now (in reach of the chair, not yet answered): the coming before it is what they left.
-    const coming = a.leftAt === null && (a.confirmed ? a.arrivedAt! > this.returnSeenAt : this.now - a.enteredAt < 6);
+    const coming = a.leftAt === null && (a.confirmed ? (a.arrivedAt ?? 0) > this.returnSeenAt : this.now - a.enteredAt < 6);
     const left = coming ? c.filter((x) => x !== a).pop() : c[c.length - 1];
-    if (!left || left.leftAt === null || left.dwell < 6) return false;
+    if (!left) return false;
+    if (left.leftAt === null || left.dwell < 6) return false;
     return coming ? a.enteredAt - left.leftAt >= 4 : this.now - left.leftAt < 12;
   }
   private airAt = -Infinity;
 
-  /**
-   * The first seconds. The room must not feel as if it is loading: the line in front of the
-   * visitor writes itself as the light comes up, and — differently from visit to visit — the
-   * room has only just been left: a door closing behind them, or the chair settling with a
-   * warmth still on it, or the hum simply dropping as the line is finished.
-   */
-  /** Hold the room for the authored opening. */
   hold() {
     this.held = true;
   }
@@ -1089,7 +1100,6 @@ export class Director {
    * Usually on the wall the visitor faces, so it is seen being written.
    */
   private ruleAccumulate() {
-    if (this.legacy) return;
     // Someone staying with a line is answered sooner: something it echoes or contradicts is
     // written near it — reading makes more to read.
     const v = this.visitor;
@@ -1097,32 +1107,27 @@ export class Director {
     const memoryLine = (v.gazeId === Director.MEMORY.phraseId && !this.memoryPlayed) || this.scenes.claims(v.gazeId);
     const reading = v.gazeId && v.gazeFor > 2.5 && !memoryLine && !(v.gazeId === Director.EXIT && this.exitShown) ? PHRASE_BY_ID.get(v.gazeId) : undefined;
     const answerRead = !!reading && this.now - this.lastAccumulateAt > 5 && this.accumulated < 14;
-    if (this.now < this.nextAccumulate && !answerRead) return;
-    if (this.aftermath() && !answerRead) return;
-    // Someone settled at the chair is with the chair: the walls can wait.
-    if (!answerRead && v.near && v.stillFor > 3) return;
-    if (this.pacing.holding(this.now) || this.pacing.repeats('text', this.now, 6)) return;
+    // (Someone settled at the chair is with the chair: the walls can wait.)
+    if (!answerRead && (this.now < this.nextAccumulate || this.aftermath() || (v.near && v.stillFor > 3))) return;
     // The first comes regardless (something to read); after that the room's own filling
-    // waits while enough is happening.
-    if (this.accumulated >= 2 && this.pacing.crowded(this.now)) return;
-    // Never on top of something that has only just happened.
-    if (this.accumulated >= 1 && this.pacing.sinceDev(this.now) < 2.5) return;
+    // waits while enough is happening, and never on top of something that has only just happened.
     const n = this.accumulated;
-    this.nextAccumulate = this.now + (n < 5 ? this.rng.range(8, 12) : n < 12 ? this.rng.range(14, 22) : this.rng.range(26, 40));
+    if (this.busy('holding') || this.pacing.repeats('text', this.now, 6) || (n >= 2 && this.busy('crowded')) || (n >= 1 && this.pacing.sinceDev(this.now) < 2.5)) return;
+    this.nextAccumulate = this.now + this.accumulateGap(n);
     // Turning to a wall is answered: the hand writes there, where the visitor has just looked.
     const turned = this.now - this.facingSince < 4 && this.now > 4;
     const facing = turned || this.rng.chance(0.7);
     // Not a line something else has already promised to bring (a reveal waiting its time).
     const free = (id: string) => !this.visible.has(id) && !this.scheduler.hasPending(`reveal:${id}`);
-    const pool = PHRASES.filter((p) => p.tier === 'arrival' && free(p.id) && p.surface !== 'floor' && p.surface !== 'ceiling');
+    const pool = PHRASES.filter((p) => p.tier === 'arrival' && free(p.id) && isWall(p.surface));
     if (!pool.length) return;
     const onWall = (id: string) => pool.some((p) => p.id === id && (!facing || p.surface === this.facing));
     let id: string | undefined;
     let rule = turned ? 'accumulate-turn' : 'accumulate';
     if (answerRead && reading) {
-      const related = [...(reading.contradicts ?? []), ...(reading.echoes ?? [])]
+      const related = [...reading.contradicts, ...reading.echoes]
         .map((r) => PHRASE_BY_ID.get(r))
-        .find((p) => p && free(p.id) && !this.reserved(p.id) && !this.withheld().includes(p.id) && p.surface !== 'floor' && p.surface !== 'ceiling' && !['transform', 'annotation', 'still', 'near'].includes(p.tier ?? 'arrival'));
+        .find((p) => p && free(p.id) && !this.reserved(p.id) && !this.withheld().includes(p.id) && isWall(p.surface) && (p.tier === 'arrival' || p.tier === 'familiar' || p.tier === 'contradiction'));
       if (related) {
         id = related.id;
         rule = 'accumulate-read';
@@ -1135,39 +1140,34 @@ export class Director {
     // they were first written on: the room is filling in front of them.
     if (!id && n < 3) {
       const moved = Director.FIRST_WRITTEN.map((x) => PHRASE_BY_ID.get(x)).find((p) => p && free(p.id) && !this.moved.has(p.id));
-      if (moved && moved.surface !== this.facing && this.facing !== 'floor' && this.facing !== 'ceiling') {
+      if (moved && moved.surface !== this.facing && isWall(this.facing)) {
         this.accumulated++;
         this.lastAccumulateAt = this.now;
         this.moved.add(moved.id);
         this.accumulating.add(moved.id);
-        this.visible.set(moved.id, { mode: 'shown', since: this.now, base: true });
-        this.memory.surfaced.set(moved.id, this.now);
-        this.queue(0, {
-          type: 'write', key: `moved:${moved.id}`, text: moved.text, hand: moved.hand === 'typed' ? 'pencil' : moved.hand, size: 's',
-          surface: this.facing, purpose: 'recall', ttl: 0, source: moved.id,
-        }, rule);
+        this.writeAlone(moved, 'moved', rule);
         return;
       }
     }
     if (!id) {
       const there = facing ? pool.filter((p) => p.surface === this.facing) : pool;
       const from = there.length ? there : pool;
-      id = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [...new Set(from.map((p) => p.surface))] })?.id ?? from[0].id;
+      id = this.pick({ surfaces: [...new Set(from.map((p) => p.surface))] })?.id ?? from[0].id;
     }
     this.accumulated++;
     this.lastAccumulateAt = this.now;
-    this.queue(0, { type: 'reveal', phraseId: id, mode: 'emerge', seconds: 6 }, rule, { key: `reveal:${id}` });
+    this.reveal(id, 0, rule, 'emerge', 6);
     // What accumulates stays: the room remembers it.
     this.accumulating.add(id);
   }
-  private accumulating = new Set<string>();
+  private readonly accumulating = new Set<string>();
   /** Ordinary lines written on another wall than their own. */
-  private moved = new Set<string>();
+  private readonly moved = new Set<string>();
   /** Lines the opening left unfinished on the wall. */
-  private unfinished = new Set<string>();
+  private readonly unfinished = new Set<string>();
   /** Lines kept off the walls for the rest of the visit: their own place is beside the line written
    *  where the woodland's painting was, and written there they would run on from it (decision 137). */
-  private keptBack = new Set<string>();
+  private readonly keptBack = new Set<string>();
   keepBack(ids: readonly string[]): void {
     for (const id of ids) this.keptBack.add(id);
   }
@@ -1179,7 +1179,7 @@ export class Director {
   private ruleFinish() {
     // (Never in the afternoon's aftermath: a sentence finished under its line would caption it.
     // After the other memories a long look is answered as ever: it is the visitor's.)
-    if (!this.unfinished.size || this.now < 12 || (this.aftermath() && this._musicWithdrawn)) return;
+    if (!this.unfinished.size || this.now < 12 || (this.aftermath() && this.musicWithdrawn)) return;
     // Not over a vignette or a painted memory's own voices (a wordless painted one can take it).
     if (this.vignettePlaying || this.now < this.vignetteQuietUntil) return;
     const v = this.visitor;
@@ -1191,7 +1191,7 @@ export class Director {
       const looked = v.gazeId === id && v.gazeFor > 6;
       const stayed = v.near && v.nearFor > 8 && v.stillFor > 5 && this.facing === p.surface;
       if (!looked && !stayed) continue;
-      if (!this.scheduler.majorFree(this.now) || !this.pacing.intenseFree(this.now) || this.pacing.holding(this.now)) return;
+      if (this.busy('major', 'intense', 'holding')) return;
       this.unfinished.delete(id);
       this.voice(looked ? 'finish-look' : 'finish-chair', 0, p.voice ?? 'tender', p.text, p.text, { kind: 'surface', phraseId: id }, { phraseId: id, finish: true, ttl: 20, priority: 2 });
       this.memory.spoken.set(id, this.now);
@@ -1204,32 +1204,12 @@ export class Director {
   private facingSince = 0;
   private lastFacing: Surface | null = null;
 
-  private ruleOpening() {
-    if (this.openingDone || this.now < 0.3) return;
-    this.openingDone = true;
-    const focal = this.visits <= 1 ? 'stay' : this.rng.pick(['stay', 'closer', 'not-going']);
-    this.queue(0, { type: 'redraw', phraseId: focal, seconds: 4.5 }, 'opening');
-    const r = this.rng.next();
-    if (r < 0.4) {
-      // The hum drops as the line is finished: the room choosing not to say anything more.
-      this.queue(4.6, { type: 'silence', depth: 0.55, seconds: 6 }, 'opening');
-    } else if (r < 0.75) {
-      // Someone has just gone out, behind you.
-      this.queue(2.2, { type: 'sound', kind: 'door', position: { kind: 'beyond', surface: 'south' }, gain: 0.36 }, 'opening');
-    } else {
-      // Someone has just got up from the chair, as you came in.
-      this.creaks++;
-      this.queue(0.9, { type: 'sound', kind: 'chair-creak', position: { kind: 'chair' }, gain: 0.28 }, 'opening');
-      this.queue(1, { type: 'glow', x: 0, z: 0, amount: 0.2, seconds: 20 }, 'opening');
-    }
-  }
-
   /**
    * Touching (or clicking) writing is deliberate attention: it counts as reading it at once.
    * The room leans in a little — the hum dips while the words are read. Returns whether the
    * touch was recognised.
    */
-  tapped(t: { phraseId?: string; chair?: boolean }): boolean {
+  tapped(t: { phraseId?: string | undefined; chair?: boolean }): boolean {
     if (this.departing) return false;
     if (t.chair) {
       if (this.now - this.lastTapAt >= 2) this.engagement.raise('tap-chair', this.now);
@@ -1238,13 +1218,11 @@ export class Director {
     }
     if (!t.phraseId || !PHRASE_BY_ID.has(t.phraseId)) return false;
     // Touching anything else while the room is letting them go keeps them (ruleLeaving).
-    if ((this.letGo || this.now - this.letGoAsked <= Director.LET_GO.window) && t.phraseId !== Director.EXIT) {
-      this.letGoAsked = -Infinity;
-      if (this.letGo) this.keep();
-    }
+    if (this.atTheWayOut() && t.phraseId !== Director.EXIT) this.stayed();
     // (A touch walks them to the words: the room starts letting them go once they are standing
     // there, still. Touched again while it does, nothing: leaving is not the act that found it.)
-    else if (t.phraseId === Director.EXIT && !this.letGo && this.exitOpen()) this.letGoAsked = this.now;
+    else if (t.phraseId === Director.EXIT && this.exitOpen()) this.letGoAsked = this.now;
+
     this.visitor.touch(t.phraseId);
     // Touching the memory's line asks for its memory, however recently it was touched.
     if (t.phraseId === Director.MEMORY.phraseId && !this.memoryPlayed && this.visible.has(t.phraseId)) this.memoryTouched = true;
@@ -1254,7 +1232,6 @@ export class Director {
     this.tappedAt.set(t.phraseId, this.now);
     this.lastTapAt = this.now;
     this.engagement.raise('tap', this.now, t.phraseId);
-    this.taps++;
     // (The touch is felt in the ink, by the world: WallText.press. The dip in the hum it used to
     // get, half the time, can't be heard on a phone's speaker, where most touches are.)
     return true;
@@ -1271,12 +1248,13 @@ export class Director {
     const now = this.now;
     if (this.pacing.rhythm(now, this.phase, this.engagement.activity(now)) !== 'stalled' || !this.scheduler.ready('respond', now, 8) || this.attending()) return;
     // Something already on its way will answer.
-    if (this.scheduler.pending().some((e) => e.at - now < 4 && devKind(e.payload.cue) && devKind(e.payload.cue) !== 'silence')) return;
+    if (this.somethingWithin(4)) return;
     this.scheduler.mark('respond', now);
     const v = this.visitor;
     const last = this.engagement.last();
     const options: [string, () => boolean][] = [];
-    if (v.gazeId) options.push(['line', () => this.respondToLine(v.gazeId!)]);
+    const gaze = v.gazeId;
+    if (gaze) options.push(['line', () => this.respondToLine(gaze)]);
     if (v.near) options.push(['chair', () => this.respondAtChair()]);
     if (last && (last.kind === 'sweep' || last.kind === 'cross') && now - last.t < 20) options.push(['behind', () => this.respondBehind()]);
     if (v.stillFor > 3) options.push(['still', () => this.respondStill()]);
@@ -1299,16 +1277,16 @@ export class Director {
     const p = PHRASE_BY_ID.get(id);
     if (!p) return false;
     const ok = (x: Phrase | undefined): x is Phrase =>
-      !!x && x.tier !== 'annotation' && !this.visible.has(x.id) && !this.reserved(x.id) && (x.tier !== 'transform' || this.phase === 'transform');
+      !!x && x.tier !== 'annotation' && !this.visible.has(x.id) && !this.reserved(x.id) && this.inPhase(x);
     // A related line comes up somewhere else — to be come across, not handed over beside it.
-    const related = [...(p.echoes ?? []), ...(this.phase === 'arrival' ? [] : (p.contradicts ?? []))].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
+    const related = [...p.echoes, ...(this.phase === 'arrival' ? [] : p.contradicts)].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
     const r = related[0];
     if (r) {
       this.reveal(r.id, 2, 'respond-line', 'emerge', 7);
       return true;
     }
     // Otherwise something near it in feeling, on the same wall.
-    const q = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [p.surface], bias: (x) => (x.keywords ?? []).some((k) => (p.keywords ?? []).includes(k)) ? 0.4 : 0 });
+    const q = this.pick({ surfaces: [p.surface], bias: (x) => x.keywords.some((k) => p.keywords.includes(k)) ? 0.4 : 0 });
     if (!q) return false;
     this.reveal(q.id, 2, 'respond-line', 'emerge', 7);
     return true;
@@ -1322,7 +1300,7 @@ export class Director {
       return true;
     }
     const p = PHRASES.find((x) => x.tier === 'near' && !this.visible.has(x.id)) ??
-      this.selector.select(this.ctx(), { tiers: ['still', 'familiar'], exclude: this.hiddenExcluding(), surfaces: ['floor', this.facing] });
+      this.pick({ tiers: ['still', 'familiar'], surfaces: ['floor', this.facing] });
     if (!p) return false;
     this.reveal(p.id, 0.5, 'respond-chair', 'emerge', 7);
     return true;
@@ -1335,7 +1313,7 @@ export class Director {
     // Early on, the room's next layer of writing is already within reach.
     const tiers: Tier[] | undefined = this.phase === 'arrival' ? ['arrival', 'familiar'] : undefined;
     for (const w of walls) {
-      const p = this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [w], tiers });
+      const p = this.pick({ surfaces: [w], tiers });
       if (p) {
         this.reveal(p.id, 0, 'respond-behind', 'emerge', 8);
         return true;
@@ -1345,8 +1323,8 @@ export class Director {
   }
 
   private respondStill(): boolean {
-    const p = this.selector.select(this.ctx(), { tiers: ['still'], exclude: this.hiddenExcluding(), surfaces: [this.facing] }) ??
-      this.selector.select(this.ctx(), { exclude: this.hiddenExcluding(), surfaces: [this.facing] });
+    const p = this.pick({ tiers: ['still'], surfaces: [this.facing] }) ??
+      this.pick({ surfaces: [this.facing] });
     if (!p) return false;
     this.reveal(p.id, 0, 'respond-still', p.tier === 'still' ? 'still' : 'emerge', 8);
     return true;
@@ -1354,7 +1332,7 @@ export class Director {
 
   private respondSound(): boolean {
     if (this.situations.claimed('beyond') || !this.pacing.intenseFree(this.now) || this.pacing.repeats('sound', this.now, 25)) return false;
-    const wall = this.rng.pick(SURFACES.filter((s) => s !== this.facing));
+    const wall = this.otherWall();
     // (The door is kept for its authored moments.) Nothing heard twice within three minutes.
     const fresh = (id: string) => this.now - (this.fragHeard.get(id) ?? -Infinity) > 180;
     if (this.rng.chance(0.4) && fresh('sfx:cup')) {
@@ -1406,23 +1384,23 @@ export class Director {
     this.prevGaze = { id: v.gazeId, held: v.gazeFor };
     if (!source || this.phase === 'arrival') return;
     if (now - this.lastAttentionVoice < 70 || (now < 300 && this.attentionVoices >= 4)) return;
-    if (!this.scheduler.majorFree(now) || !this.pacing.intenseFree(now) || this.pacing.repeats('voice', now, 20) || this.attending() || this.pacing.holding(now)) return;
+    if (this.busy('major', 'intense', 'attending', 'holding') || this.pacing.repeats('voice', now, 20)) return;
     if (!certain && !this.rng.chance(0.4)) return;
     const p = PHRASE_BY_ID.get(source);
     if (!p) return;
     const ok = (x: Phrase | undefined): x is Phrase =>
-      !!x && !!x.voice && !ARCS[x.id] && !KEPT_READINGS.has(x.id) && !this.memory.spoken.has(x.id) && !this.withheld().includes(x.id) && (x.tier !== 'transform' || this.phase === 'transform');
-    const cands = [...(p.contradicts ?? []), ...(p.echoes ?? [])].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
+      !!x && !!x.voice && !ARCS[x.id] && !KEPT_READINGS.has(x.id) && !this.memory.spoken.has(x.id) && !this.withheld().includes(x.id) && this.inPhase(x);
+    const cands = [...p.contradicts, ...p.echoes].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
     // A recorded line is preferred: if nothing related has a recording, something else from
     // the same wall that does; failing that, whatever is related.
     if (!cands.some((x) => performancesFor(x.id).length)) {
       const sameWall = PHRASES.filter((x) => x.surface === p.surface && x.id !== p.id && ok(x) && performancesFor(x.id).length);
-      if (sameWall.length) cands.unshift(sameWall[this.rng.int(0, sameWall.length - 1)]);
+      if (sameWall.length) cands.unshift(this.rng.pick(sameWall));
     }
     cands.sort((a, b) => Math.sign(performancesFor(b.id).length) - Math.sign(performancesFor(a.id).length));
     const q = cands[0];
     if (!q) return;
-    const pos: VoicePosition = this.visible.has(q.id) ? { kind: 'surface', phraseId: q.id } : { kind: 'beyond', surface: q.surface === this.facing ? this.rng.pick(SURFACES.filter((w) => w !== this.facing)) : q.surface };
+    const pos: VoicePosition = this.visible.has(q.id) ? { kind: 'surface', phraseId: q.id } : { kind: 'beyond', surface: q.surface === this.facing ? this.otherWall() : q.surface };
     // Only a voice that sounds spends the room's one answer to this attention.
     if (!this.speakPhrase('voice-attention', q, pos, 0.8, undefined, 0.6)) return;
     this.lastAttentionVoice = now;
@@ -1436,9 +1414,9 @@ export class Director {
    * somewhere else: the same words, a different person, a different meaning.
    */
   private ruleRehear() {
-    if (this.reheard || (this.phase !== 'contradiction' && this.phase !== 'transform')) return;
+    if (this.reheard || !this.late()) return;
     const now = this.now;
-    if (this.pacing.sinceDev(now) < 10 || !this.scheduler.majorFree(now) || !this.pacing.intenseFree(now) || this.attending() || this.pacing.holding(now)) return;
+    if (this.pacing.sinceDev(now) < 10 || this.busy('major', 'intense', 'attending', 'holding')) return;
     const id = [...this.heard.keys()].find((x) => performancesFor(x).length > 1 && now - (this.memory.spoken.get(x) ?? now) > 60);
     const p = id ? PHRASE_BY_ID.get(id) : undefined;
     if (!p) return;
@@ -1451,7 +1429,7 @@ export class Director {
    * gone, nothing written, nobody speaking, for half a minute or so. Nothing interrupts it.
    */
   private ruleHeldSilence() {
-    if (this.heldSilenceDone || this.now < 120 || (this.phase !== 'contradiction' && this.phase !== 'transform')) return;
+    if (this.heldSilenceDone || this.now < 120 || !this.late()) return;
     const v = this.visitor;
     // "The table" (docs/reviews/2026-10-emotional-depth.md): once a meal shared at a table has been
     // heard (cereal, or the last biscuit; this visit or before), the room's one held silence waits
@@ -1463,10 +1441,9 @@ export class Director {
     const table = this.scenes.heard('cereal') || this.scenes.heard('biscuit');
     const atChair = v.distance <= 2.5 && v.stillFor >= 8 && v.gazeChairFor >= 3 && this.now - this.scenes.lastEnded >= 45
       && !this.scenes.claimsChair(this.now, (id) => !this.unfinished.has(id), v.distance);
-    if (this.pacing.sinceDev(this.now) < 8 || !this.scheduler.majorFree(this.now) || this.attending() || v.speed > 0.5) return;
-    if (this.aftermath()) return;
     // (Nor on the way out, nor just after it: the room coming back must come back.)
-    if (this.letGo || this.now - this.letGoAsked <= Director.LET_GO.window || this.now - this.keptAt < 20) return;
+    if (this.pacing.sinceDev(this.now) < 8 || this.busy('major', 'attending', 'aftermath') || v.speed > 0.5 || this.atTheWayOut() || this.now - this.keptAt < 20) return;
+
     this.heldDueAt ??= this.now;
     // (While they are there with the chair, it keeps waiting for its moment, up to two minutes.)
     const withChair = v.distance <= 2.5 && v.gazeChairFor >= 3;
@@ -1512,14 +1489,13 @@ export class Director {
     return this.memoryTouched || this.visitor.gazeId === Director.MEMORY.phraseId;
   }
 
-  private memoryNoRoom: { surface: Surface; at: number } | null = null;
   private ruleMemory() {
     // Cereal is the same kitchen: if it has opened this visit, the late light isn't offered.
     if (this.memoryPlayed || this.departing || this.scenes.paintedPlayed || this.scenes.kitchenTaken) return;
     // (Nor while the visit's heart is chosen and waiting: it is the memory this visit is for. If it
     // was pointed at and let be, the light may still come.)
     if (this.scenes.heart && !this.scenes.heartPlayed && !this.memoryOffered && !this.scenes.heartLapsed(this.now)) return;
-    if (this.now < 150 || (this.phase !== 'contradiction' && this.phase !== 'transform')) return;
+    if (this.now < 150 || !this.late()) return;
     const m = Director.MEMORY;
     // Its own hold (below) doesn't keep it waiting.
     // (Never in another memory's aftermath, offered or begun.)
@@ -1528,8 +1504,8 @@ export class Director {
       // Not in the quiet a vignette leaves behind (the light offered there would answer it).
       if (this.memoryOffered || !free || this.northHeld() || this.now < this.memoryQuietUntil || this.pacing.repeats('text', this.now, 8) || this.withheld().includes(m.phraseId)) return;
       // (A wall it found no room on is not tried again for a minute: it was written there eight times.)
-      if (this.memoryNoRoom && this.memoryNoRoom.surface === this.facing && this.now - this.memoryNoRoom.at < 60) return;
-      const p = PHRASE_BY_ID.get(m.phraseId)!;
+      if (this.roomless('kitchen')) return;
+      const p = must(PHRASE_BY_ID, m.phraseId);
       this.memoryOffered = true;
       this.memoryOfferedAt = this.now;
       this.memoryQuietUntil = this.now + 15;
@@ -1537,12 +1513,7 @@ export class Director {
       // who stays with it gets the light, not whatever else happened at the same moment.
       this.memoryHoldTo = this.now + 2.4;
       this.pacing.holdFor(this.now, 2.4);
-      this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
-      this.memory.surfaced.set(p.id, this.now);
-      this.queue(0, {
-        type: 'write', key: `memory:${p.id}`, text: p.text, hand: p.hand === 'typed' ? 'pencil' : p.hand, size: 's',
-        surface: this.facing, purpose: 'recall', ttl: 0, source: p.id,
-      }, 'memory-offer');
+      this.writeAlone(p, 'memory', 'memory-offer');
       return;
     }
     const v = this.visitor;
@@ -1597,8 +1568,7 @@ export class Director {
         withdrew: v.sinceWithdraw < 60,
       }),
     });
-    if (start?.kind === 'vignette') this.queue(0, { type: 'vignette', id: start.id, phraseId: start.phraseId, variant: start.variant }, 'vignette', { major: true, ttl: 3, priority: DESIGNED });
-    else if (start) this.queue(0, { type: 'memory-scene', id: start.id, phraseId: start.phraseId, variant: start.variant, minHold: start.minHold, maxHold: start.maxHold, voices: start.voices }, 'memory-scene', { major: true, ttl: 3, priority: DESIGNED });
+    if (start) this.queue(0, start, start.type, { major: true, ttl: 3, priority: DESIGNED });
     if (this.scenes.active) this.pacing.holdFor(this.now, 0.5);
     // A later memory's line is offered as the kitchen-light memory's is: written alone, where
     // the visitor is looking, and the room holds still a moment so a visitor who stays with it
@@ -1623,7 +1593,7 @@ export class Director {
       // (And only while they look at a wall, level: at the chair, looking down at it, a line written
       // "where they look" lands out of view. Interaction designer, 2026-11-06.)
       // (Nor looking steeply up: the band it is written in, at eye height, is then below the frame.)
-      heartFree: this.scheduler.majorFree(this.now) && !held && !northHeld && !this.aftermath() && this.pacing.sinceDev(this.now) >= 4 && !this.pacing.repeats('voice', this.now, 4) && this.facing !== 'floor' && this.facing !== 'ceiling' && v.pitch > -0.3 && v.pitch < 0.25 && !(this.sceneNoRoom?.surface === this.facing && this.now - this.sceneNoRoom.at < 60),
+      heartFree: this.scheduler.majorFree(this.now) && !held && !northHeld && !this.aftermath() && this.pacing.sinceDev(this.now) >= 4 && !this.pacing.repeats('voice', this.now, 4) && isWall(this.facing) && v.pitch > -0.3 && v.pitch < 0.25 && !this.roomless('scene'),
     });
     if (offer?.reink) {
       // Already on the wall they face: written again there, in front of them (no new line).
@@ -1635,15 +1605,9 @@ export class Director {
       if (!p) return;
       // The door's line is written beneath the room's drawn door, which its memory opens from.
       const under = offer.id === 'door' ? DRAWING_BY_ID.get('ghost-door') : undefined;
-      this.visible.set(p.id, { mode: 'shown', since: this.now, base: true });
-      this.memory.surfaced.set(p.id, this.now);
       this.pacing.holdFor(this.now, 2.4);
       this.offerHoldTo = this.now + 2.4;
-      this.queue(0, {
-        type: 'write', key: `memory:${p.id}`, text: p.text, hand: p.hand === 'typed' ? 'pencil' : p.hand, size: 's',
-        surface: under ? under.surface : this.facing, purpose: 'recall', ttl: 0, source: p.id,
-        ...(under ? { under: under.id } : {}),
-      }, 'memory-offer');
+      this.writeAlone(p, 'memory', 'memory-offer', under);
     }
   }
 
@@ -1660,8 +1624,13 @@ export class Director {
   // ─────────────────────────── the visit's heart ───────────────────────────
   // (docs/reviews/2026-11-emotional-arc.md)
 
-  /** A wall a memory's line found no room on just now (not tried again there for a minute). */
-  private sceneNoRoom: { surface: Surface; at: number } | null = null;
+  /** The wall a memory's line (the kitchen light's, or another's) last found no room on, and when. */
+  private readonly noRoom = new Map<'kitchen' | 'scene', { surface: Surface; at: number }>();
+  /** Facing the wall it found no room on, within the minute (it isn't tried again there yet). */
+  private roomless(k: 'kitchen' | 'scene'): boolean {
+    const n = this.noRoom.get(k);
+    return !!n && n.surface === this.facing && this.now - n.at < 60;
+  }
   /** The last visit's heart answer, if this visit should find it. */
   private readonly pastAnswer: string | null;
   /** This visit's heart has been seen (its id), and its answer when written. */
@@ -1670,13 +1639,7 @@ export class Director {
   /** The answer written beside "I wanted you to stay." (a phrase id), once. */
   heartAnswer: string | null = null;
 
-  /**
-   * What this visit's heart has written on the wall (a phrase id), once it has found room there.
-   * The card ends on it once it has been read (`answerRead`); the next visit finds `heartLeft`.
-   */
-  answerKept(): string | null {
-    return this.heartAnswer;
-  }
+
 
   /**
    * The answer, once the visitor has had it in view (1.5 s): only then does the card end on it. A
@@ -1751,7 +1714,7 @@ export class Director {
     const shape = this.heartShape();
     if (!shape) return;
     // (Until its line is pointed at, the heart may change: a recoil makes it Almost.)
-    this.scenes.setHeart(heartOf(shape, this.memoryCounts, this.heartCoin), shape === 'recoiled' ? this.recoiledAt! + HEART_AFTER_RECOIL : 0);
+    this.scenes.setHeart(heartOf(shape, this.memoryCounts, this.heartCoin), shape === 'recoiled' ? present(this.recoiledAt, 'recoil time') + HEART_AFTER_RECOIL : 0);
   }
 
   /**
@@ -1763,13 +1726,12 @@ export class Director {
     if (this.keptWaits && !this.visible.has('stay')) this.keptWaits = false;
     // (Not while a memory plays: nothing is written then, and it would be lost. After it, it is found.)
     if (!this.pastAnswer || this.pastForgotten || !this.hearts() || this.keptFound || this.now < this.keptAgainAt || this.departing || this.scenes.active || !this.visible.has('stay')) return;
-    if (this.inView('stay') || PHRASE_BY_ID.get('stay')!.surface === this.facing) return;
+    if (this.inView('stay') || must(PHRASE_BY_ID, 'stay').surface === this.facing) return;
     this.keptFound = true;
     this.keptWaits = false;
     // (This visit's own heart has already written the same line there.)
     if (this.heartAnswer === this.pastAnswer) return;
-    const a = PHRASE_BY_ID.get(this.pastAnswer)!;
-    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id, found: true }, 'heart-kept');
+    this.writeAnswer(must(PHRASE_BY_ID, this.pastAnswer), 'heart-kept', { found: true });
   }
   private keptFound = false;
   private keptAgainAt = 0;
@@ -1794,13 +1756,9 @@ export class Director {
     this.answerWaits = false;
     // (The last visit left the same line, and it has been found there: it is already written.)
     if (this.keptFound && this.pastAnswer === a.id) return;
-    this.queue(0, { type: 'write', key: `heart:${a.id}`, text: a.text, hand: a.hand, size: 's', beside: 'stay', purpose: 'annotation', ttl: 0, source: a.id }, 'heart-answer');
+    this.writeAnswer(a, 'heart-answer');
   }
 
-  /**
-   * The App reports a living memory has gone (or could not begin). `seen`: watched past its first
-   * moments. Returns whether it counts as seen (persisted for revisits).
-   */
   /** The App could not begin it (its art or sound failed to load): not spent. */
   memoryFailed(id: string): void {
     this.scenes.cancel(id, this.now);
@@ -1818,6 +1776,10 @@ export class Director {
     this.scenes.external(id, this.now, voiced);
   }
 
+  /**
+   * The App reports a living memory has gone. `seen`: watched past its first moments. Returns
+   * whether it counts as seen (persisted for revisits).
+   */
   memoryEnded(id: string, seen: boolean, ranToEnd: boolean): boolean {
     const counted = this.scenes.ended(id, this.now, seen, ranToEnd);
     this.scenesQuietAt = this.now + 6;
@@ -1825,7 +1787,7 @@ export class Director {
     if (VIGNETTE_BY_ID.has(id)) {
       this.memoryQuietUntil = Math.max(this.memoryQuietUntil, this.now + 20);
       this.vignetteQuietUntil = this.now + 20;
-      this.vignetteEnded = { id, at: this.now, dimmed: VIGNETTE_BY_ID.get(id)!.variants.first.events.some((e) => 'fx' in e && e.fx.kind === 'dim') };
+      this.vignetteEnded = { id, at: this.now, dimmed: must(VIGNETTE_BY_ID, id).variants.first.events.some((e) => 'fx' in e && e.fx.kind === 'dim') };
     }
     // (Seen, not only spent: a painting let go unseen twice counts as played, but its answer is
     // about what happens in it, and they didn't see it happen. CodeRabbit, PR #57.)
@@ -1891,8 +1853,8 @@ export class Director {
     if (!phraseId) return;
     // A rare gesture, so not held back by the room being busy, only by it being busy right now:
     // nothing for a few seconds before it and nothing about to happen.
-    if (!this.scheduler.majorFree(this.now) || this.pacing.holding(this.now) || this.pacing.sinceDev(this.now) < 6) return;
-    if (this.scheduler.pending().some((e) => e.at - this.now < 6 && devKind(e.payload.cue) && devKind(e.payload.cue) !== 'silence')) return;
+    if (this.busy('major', 'holding') || this.pacing.sinceDev(this.now) < 6) return;
+    if (this.somethingWithin(6)) return;
     this.airDone = true;
     this.airAt = this.now;
     // (Then it is let be read, and they decide whether to come closer: the room holds when the words
@@ -1909,15 +1871,15 @@ export class Director {
     this.scheduler.mark('withdraw', this.now);
     const f = this.field.v;
     if (this.memory.strength.hesitation > 0.5) {
-      const p = this.selector.select(this.ctx(), {
-        exclude: this.hiddenExcluding(),
+      const p = this.pick({
+        
         tiers: ['familiar', 'contradiction', 'arrival'],
-        bias: (x) => ((x.keywords ?? []).some((k) => /stay|close|leave|come/.test(k)) ? 0.5 : 0),
+        bias: (x) => (x.keywords.some((k) => /stay|close|leave|come/.test(k)) ? 0.5 : 0),
       });
       if (p) this.reveal(p.id, 1, 'withdraw-hesitant', 'emerge', 6);
     } else if (f.relief > 0.3) {
-      const p = this.selector.select(this.ctx(), {
-        exclude: this.hiddenExcluding(),
+      const p = this.pick({
+        
         surfaces: [this.facing],
         bias: (x) => (x.dims.relief ?? 0) * 0.5,
       });
@@ -1960,16 +1922,16 @@ export class Director {
         hold();
         continue;
       }
-      if (beat.gestures.some((g) => ('sound' in g || ('voice' in g && g.from === 'beyond')) && this.situations.claimed('beyond'))) continue;
+      if (beat.gestures.some((g) => (g.kind === 'sound' || (g.kind === 'voice' && g.from === 'beyond')) && this.situations.claimed('beyond'))) continue;
       // A voice belongs to the moment of looking; if the room has just spoken, the beat waits a
       // little. (A meeting is what the visitor is attending to: it outranks recovery.)
-      if (beat.gestures.some((g) => 'voice' in g || 'breath' in g || 'silence' in g || 'sound' in g) && !this.scheduler.majorFree(this.now)) {
+      if (beat.gestures.some((g) => g.kind === 'voice' || g.kind === 'silence' || g.kind === 'sound') && !this.scheduler.majorFree(this.now)) {
         hold();
         continue;
       }
       // A voice the room declines to say (a line left unfinished, a memory's quiet) is not lost:
       // the beat waits for it, whole, rather than playing without it.
-      if (beat.gestures.some((g) => 'voice' in g) && this.voiceRefused(`encounter:${id}:${n + 1}`, id)) {
+      if (beat.gestures.some((g) => g.kind === 'voice') && this.voiceRefused(`encounter:${id}:${n + 1}`, id)) {
         hold();
         continue;
       }
@@ -1987,67 +1949,62 @@ export class Director {
     const arc = ARCS[p.id] ?? this.defaultArc(p);
     const variants = arc[n];
     if (!variants) return n < 6 ? { gestures: [] } : null;
-    const v = this.visitor;
-    return (
-      variants.find((b) => {
-        const w = b.when;
-        if (!w) return true;
-        if (w.phase && !w.phase.includes(this.phase)) return false;
-        if (w.motif && !this.memory.has(w.motif)) return false;
-        if (w.near !== undefined && w.near !== v.near) return false;
-        return true;
-      }) ?? { gestures: [] }
-    );
+    return variants.find(({ when: w }) => (!w?.phase || w.phase.includes(this.phase)) && (!w?.motif || this.memory.has(w.motif))) ?? { gestures: [] };
+
   }
 
   /** A restrained arc from a phrase's own relations: alone; one relation; a different context; rest. */
   private defaultArc(p: Phrase): Arc {
-    const late = this.phase === 'contradiction' || this.phase === 'transform';
-    const echoes = (p.echoes ?? []).map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
-    const contra = (p.contradicts ?? []).map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
-    const ok = (x: Phrase) => x.tier !== 'transform' || this.phase === 'transform';
+    const late = this.late();
+    const echoes = p.echoes.map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
+    const contra = p.contradicts.map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
+    const ok = (x: Phrase) => this.inPhase(x);
     const first = [...(this.phase === 'arrival' ? echoes : [...echoes, ...contra])].find(ok);
     const second = [...(late ? [...contra, ...echoes] : [...echoes, ...contra])].find((x) => ok(x) && x !== first);
     const relate = (r: Phrase): Gesture =>
       r.tier === 'annotation' || (!this.visible.has(r.id) && r.surface !== p.surface)
-        ? { annotate: r.id, hand: r.tier === 'annotation' ? r.hand : 'faint', strike: late && contra.includes(r) && this.rng.chance(0.3) }
-        : { reveal: r.id, link: r.surface === p.surface };
+        ? { kind: 'annotate', id: r.id, hand: r.tier === 'annotation' ? r.hand : 'faint', strike: late && contra.includes(r) && this.rng.chance(0.3) }
+        : { kind: 'reveal', id: r.id, link: r.surface === p.surface };
     const arc: Arc = [[{ gestures: [] }]];
     arc.push([{ gestures: first ? [relate(first)] : [], delay: 1.5 }]);
     if (second) arc.push([{ gestures: [relate(second)], delay: 1.5 }]);
-    else if (p.voice) arc.push([{ gestures: [{ voice: p.voice === 'flat' ? 'tender' : 'flat', from: 'surface', gain: 0.5 }], delay: 2 }]);
+    else if (p.voice) arc.push([{ gestures: [{ kind: 'voice', style: p.voice === 'flat' ? 'tender' : 'flat', from: 'surface', gain: 0.5 }], delay: 2 }]);
+
     return arc;
   }
 
   private playBeat(p: Phrase, n: number, beat: EncounterBeat, waited = false) {
     const rule = `encounter:${p.id}:${n}`;
     const d = waited ? 0.3 : beat.delay ?? 1.5;
-    const beyond = (): VoicePosition => ({ kind: 'beyond', surface: this.rng.pick(SURFACES.filter((s) => s !== this.facing)) });
+    const beyond = (): VoicePosition => ({ kind: 'beyond', surface: this.otherWall() });
     for (const g of beat.gestures) {
-      if ('voice' in g) {
-        const pos: VoicePosition =
-          g.from === 'behind' ? { kind: 'behind' } : g.from === 'chair' ? { kind: 'chair' } : g.from === 'surface' ? { kind: 'surface', phraseId: p.id } : g.from === 'nowhere' ? { kind: 'nowhere' } : beyond();
-        if (this.voice(rule, d, g.voice, p.text, p.text, pos, { phraseId: p.id, gain: g.gain ?? 0.5, ttl: 15, priority: 6 })) this.memory.spoken.set(p.id, this.now + d);
-      } else if ('annotate' in g) {
-        const a = PHRASE_BY_ID.get(g.annotate);
-        if (!a) continue;
-        this.queue(d, {
+      switch (g.kind) {
+        case 'voice': {
+          let pos: VoicePosition;
+          if (g.from === 'surface') pos = { kind: 'surface', phraseId: p.id };
+          else if (g.from === 'beyond') pos = beyond();
+          else pos = { kind: g.from };
+          if (this.voice(rule, d, g.style, p.text, p.text, pos, { phraseId: p.id, gain: g.gain ?? 0.5, ttl: 15, priority: 6 })) this.memory.spoken.set(p.id, this.now + d);
+          break;
+        }
+        case 'annotate': {
+          const a = PHRASE_BY_ID.get(g.id);
           // An authored answer is written to be read from where the phrase is read.
-          type: 'write', key: `enc:${p.id}:${n}`, text: a.text, hand: g.hand ?? a.hand, size: ARCS[p.id] ? 's' : 'xs', beside: p.id, purpose: 'annotation',
-          strike: g.strike ? p.id : undefined, ttl: 300, source: a.id,
-        }, rule);
-      } else if ('reveal' in g) {
-        if (!this.visible.has(g.reveal)) this.reveal(g.reveal, d, rule, 'emerge', 8);
-        const r = PHRASE_BY_ID.get(g.reveal);
-        if (g.link && r && r.surface === p.surface) this.queue(d + 2, { type: 'link', a: p.id, b: r.id, ttl: 60 }, rule);
-      } else if ('sound' in g) {
-        const pos: VoicePosition = g.sound === 'chair-creak' ? { kind: 'chair' } : beyond();
-        // A sound in a meeting is an event of its own: it keeps its distance from voices.
-        this.queue(d, { type: 'sound', kind: g.sound, position: pos, gain: g.gain ?? 0.45 }, rule, { major: true, ttl: 8 });
-      } else if ('silence' in g) {
-        this.queue(d, { type: 'silence', depth: g.silence, seconds: g.seconds }, rule, { priority: 3 });
-      } else if ('breath' in g) {
-        this.fragment(rule, VOICE_FRAGMENTS.find((f) => f.id === 'vf-breath')!, { kind: g.breath }, d, 0.4);
+          if (a) this.queue(d, { type: 'write', key: `enc:${p.id}:${n}`, text: a.text, hand: g.hand ?? a.hand, size: ARCS[p.id] ? 's' : 'xs', beside: p.id, purpose: 'annotation', strike: g.strike ? p.id : undefined, ttl: 300, source: a.id }, rule);
+          break;
+        }
+        case 'reveal': {
+          if (!this.visible.has(g.id)) this.reveal(g.id, d, rule, 'emerge', 8);
+          if (g.link && PHRASE_BY_ID.get(g.id)?.surface === p.surface) this.queue(d + 2, { type: 'link', a: p.id, b: g.id, ttl: 60 }, rule);
+          break;
+        }
+        case 'sound':
+          // A sound in a meeting is an event of its own: it keeps its distance from voices.
+          this.queue(d, { type: 'sound', kind: g.sound, position: g.sound === 'chair-creak' ? { kind: 'chair' } : beyond(), gain: g.gain ?? 0.45 }, rule, { major: true, ttl: 8 });
+          break;
+        case 'silence':
+          this.queue(d, { type: 'silence', depth: g.depth, seconds: g.seconds }, rule, { priority: 3 });
+          break;
       }
     }
   }
@@ -2057,23 +2014,23 @@ export class Director {
   private ruleWarmResurface() {
     const f = this.field.v;
     const mem = this.memory;
-    if (this._musicWithdrawn || !mem.warmMemories.length || f.solitude < 0.45 || this.visitor.distance < 2.2) return;
-    if (!this.cool('resurface', 70) || this.pacing.holding(this.now) || this.attending() || this.pacing.crowded(this.now)) return;
+    if (this.musicWithdrawn || !mem.warmMemories.length || f.solitude < 0.45 || this.visitor.distance < 2.2) return;
+    if (!this.cool('resurface', 70) || this.busy('holding', 'attending', 'crowded')) return;
     this.used('resurface');
-    const id = mem.warmMemories[this.rng.int(0, mem.warmMemories.length - 1)];
-    const p = PHRASE_BY_ID.get(id)!;
+    const id = this.rng.pick(mem.warmMemories);
+    const p = must(PHRASE_BY_ID, id);
     this.queue(0, {
       type: 'write', key: `recall:${id}:${Math.round(this.now)}`, text: p.text, hand: 'cyan', size: 'xs', surface: this.facing, purpose: 'recall', ttl: 60, source: id,
     }, 'resurface');
     const f2 = this.rng.chance(0.5) ? 'vf-laugh-next-room' : 'vf-hum';
-    this.fragment('resurface', VOICE_FRAGMENTS.find((x) => x.id === f2)!, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 4, 0.45);
+    this.fragment('resurface', FRAGMENT[f2], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 4, 0.45);
   }
 
   /** Music arrives sometimes, and sometimes leaves before it resolves. */
   private ruleMusic() {
     const f = this.field.v;
     const gap = { arrival: 9999, familiar: 90, contradiction: 75, transform: 65 }[this.phase];
-    if (!this.cool('music', gap) || this.now < 40 || this.situations.claimed('music') || !this.pacing.intenseFree(this.now) || this.attending() || this.pacing.crowded(this.now)) return;
+    if (!this.cool('music', gap) || this.now < 40 || this.situations.claimed('music') || this.busy('intense', 'attending', 'crowded')) return;
     const pressure = Math.max(f.warmth, f.reminiscence * 1.1, f.dissonance, f.hush * 0.9);
     if (pressure < 0.42) return;
     this.used('music');
@@ -2088,20 +2045,20 @@ export class Director {
   private ruleRecontext() {
     // Context changes belong to the second half of a visit, but that can begin within a minute.
     if ((this.phase !== 'transform' && this.phase !== 'contradiction') || this.now < 90 || !this.cool('recontext', this.phase === 'transform' ? 40 : 60)) return;
-    if (this.pacing.repeats('text', this.now, 10) || this.pacing.holding(this.now) || this.pacing.crowded(this.now)) return;
+    if (this.pacing.repeats('text', this.now, 10) || this.busy('holding', 'crowded')) return;
     // Lines kept for particular moments, and late lines, are never borrowed as context early.
     const fits = (id: string) => {
       const b = PHRASE_BY_ID.get(id);
-      return !!b && !this.reserved(id) && (b.tier !== 'transform' || this.phase === 'transform');
+      return !!b && !this.reserved(id) && this.inPhase(b);
     };
     const options = RECONTEXTS.filter((r) => !this.recontextsUsed.has(r.id) && this.visitor.read.has(r.phrase) && fits(r.beside));
     if (!options.length) return;
     this.used('recontext');
-    const r = options[this.rng.int(0, options.length - 1)];
+    const r = this.rng.pick(options);
     this.recontextsUsed.add(r.id);
     if (!this.visible.has(r.beside)) this.reveal(r.beside, 0, 'recontext', 'emerge', 8);
     this.queue(6, {
-      type: 'write', key: `rc:${r.id}`, text: PHRASE_BY_ID.get(r.phrase)!.text, hand: r.hand, size: 'xs', beside: r.beside, purpose: 'recontext', ttl: 120, source: r.phrase,
+      type: 'write', key: `rc:${r.id}`, text: must(PHRASE_BY_ID, r.phrase).text, hand: r.hand, size: 'xs', beside: r.beside, purpose: 'recontext', ttl: 120, source: r.phrase,
     }, 'recontext');
   }
 
@@ -2115,7 +2072,7 @@ export class Director {
   private ruleContaminate() {
     const allowed = { arrival: 0, familiar: 1, contradiction: 3, transform: 7 }[this.phase];
     if (this.now < 45 || this.strays.size >= allowed) return;
-    if (!this.cool('stray', 40) || this.pacing.holding(this.now) || this.pacing.crowded(this.now)) return;
+    if (!this.cool('stray', 40) || this.busy('holding', 'crowded')) return;
 
     if (this.phase === 'transform' && !this.heldMoved) {
       let held: Phrase | undefined;
@@ -2134,10 +2091,7 @@ export class Director {
         this.heldMoved = true;
         this.used('stray');
         this.strays.set(held.id, 'south');
-        this.queue(0, {
-          type: 'write', key: `stray:${held.id}`, text: held.text, hand: held.hand === 'typed' ? 'pencil' : held.hand, size: 'xs',
-          surface: 'south', purpose: 'recontext', ttl: 0, source: held.id,
-        }, 'stray-held');
+        this.queue(0, { type: 'write', key: `stray:${held.id}`, text: held.text, hand: handOf(held), size: 'xs', surface: 'south', purpose: 'recontext', ttl: 0, source: held.id }, 'stray-held');
         return;
       }
     }
@@ -2157,7 +2111,7 @@ export class Director {
     const open = new Set<Tier>(TIER_OPEN[this.phase].filter((t) => t !== 'near'));
     // Floor and ceiling writing belongs to where it is; it never wanders.
     const cands = PHRASES.filter(
-      (p) => p.surface !== wall && p.surface !== 'floor' && p.surface !== 'ceiling' && open.has(p.tier) && !this.strays.has(p.id) && !this.reserved(p.id) && p.kind !== 'word' && p.kind !== 'passage',
+      (p) => p.surface !== wall && isWall(p.surface) && open.has(p.tier) && !this.strays.has(p.id) && !this.reserved(p.id) && p.kind !== 'word' && p.kind !== 'passage',
     ).map((p) => {
       // Strongly something else, and nothing like this wall.
       const foreign = 1 - belonging(p, wall);
@@ -2171,7 +2125,7 @@ export class Director {
     const i = this.rng.weighted(top.map((c) => Math.exp((c.s - top[0].s) / 0.2)));
     if (i < 0) return;
     const p = top[i].p;
-    const beside = anchor[this.rng.int(0, anchor.length - 1)].p;
+    const beside = this.rng.pick(anchor).p;
     this.strayAnchors.add(beside.id);
     this.used('stray');
     this.strays.set(p.id, wall);
@@ -2185,7 +2139,7 @@ export class Director {
   private ruleDistantLife() {
     if (this.phase === 'arrival' || this.now < this.nextDistantLife) return;
     // Not while someone is reading: the room's own life doesn't talk over attention.
-    if (this.visitor.gazeId || this.attending() || this.pacing.holding(this.now) || this.pacing.crowded(this.now) || !this.scheduler.majorFree(this.now)) return;
+    if (this.visitor.gazeId || this.busy('attending', 'holding', 'crowded', 'major')) return;
     // Distant life is mostly situational now; this is only a fallback for long quiet stretches.
     if (this.situations.claimed('beyond') || this.now - this.situations.lastBeyond < 90 || !this.pacing.intenseFree(this.now)) return;
     this.nextDistantLife = this.now + this.rng.range(50, 90);
@@ -2196,14 +2150,13 @@ export class Director {
         nostalgia: ctx.field.reminiscence, misunderstanding: ctx.field.dissonance, affection: ctx.field.warmth,
       };
       let s = 0;
-      // (Typed explicitly: @theatre/core's declarations narrow Object.entries globally.)
       for (const [k, w] of Object.entries(f.dims) as [string, number | undefined][]) s += (w ?? 0) * (pull[k] ?? 0.2);
       return { f, s: s + 0.1 };
     });
     const i = this.rng.weighted(weights.map((x) => x.s));
     if (i < 0) return;
     const frag = weights[i].f;
-    const wall = this.rng.pick(SURFACES.filter((s) => s !== this.facing));
+    const wall = this.otherWall();
     this.fragment('distant-life', frag, { kind: 'beyond', surface: wall }, 0, 0.4);
   }
 
@@ -2213,7 +2166,7 @@ export class Director {
     // The chair's vignette (a child, asking someone to stay) may still come: its moment is kept.
     if (this.scenes.claimsChair(this.now, (id) => !this.unfinished.has(id))) return;
     this.kneelVoiced = true;
-    if (this.rng.chance(0.4)) this.speakPhrase('kneel', PHRASE_BY_ID.get('small-minute')!, { kind: 'chair' }, 2, 'child', 0.45);
+    if (this.rng.chance(0.4)) this.speakPhrase('kneel', must(PHRASE_BY_ID, 'small-minute'), { kind: 'chair' }, 2, 'child', 0.45);
   }
 
   /** Late, while nobody is looking, the chair is not quite where it was. */
@@ -2231,29 +2184,19 @@ export class Director {
     if (this.speakPhrase('motif-hesitation', p, { kind: 'chair' }, 8, 'whisper', 0.6)) this.hesitationOwed = false;
   }
 
-  private onMotif(m: Motif) {
-    switch (m) {
-      case 'hesitation':
-        // Motifs form once: a reply the room declined to say is owed, and said when it can be.
-        this.hesitationOwed = true;
-        this.payHesitation();
-        break;
-      case 'stillness':
-        this.reveal('dont-have-say', this.pacing.repeats('voice', this.now, 20) ? 20 : 2, 'motif-stillness', this.visitor.stillFor > 3 ? 'still' : 'emerge', 10);
-        break;
-      case 'warmth':
-        this.fragment('motif-warmth', VOICE_FRAGMENTS.find((f) => f.id === 'vf-laugh-next-room')!, { kind: 'beyond', surface: 'east' }, 3, 0.45);
-        break;
-      case 'distance':
-        this.reveal(this.rng.chance(0.5) ? 'far-enough' : 'happiest-unneeded', 2, 'motif-distance', 'emerge', 10);
-        break;
-      case 'wandering':
-        this.fragment('motif-wandering', VOICE_FRAGMENTS.find((f) => f.id === 'vf-two-voices')!, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35);
-        break;
-      default:
-        break;
-    }
-  }
+  /** What a motif, as it forms (once a visit), brings. */
+  private readonly onMotif: Partial<Record<Motif, () => void>> = {
+    hesitation: () => {
+      // A reply the room declined to say is owed, and said when it can be.
+      this.hesitationOwed = true;
+      this.payHesitation();
+    },
+    stillness: () => this.reveal('dont-have-say', this.pacing.repeats('voice', this.now, 20) ? 20 : 2, 'motif-stillness', this.visitor.stillFor > 3 ? 'still' : 'emerge', 10),
+    warmth: () => this.fragment('motif-warmth', FRAGMENT['vf-laugh-next-room'], { kind: 'beyond', surface: 'east' }, 3, 0.45),
+    distance: () => this.reveal(this.rng.chance(0.5) ? 'far-enough' : 'happiest-unneeded', 2, 'motif-distance', 'emerge', 10),
+    wandering: () => this.fragment('motif-wandering', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35),
+  };
+
 
   /** When the visit's turn may sound, `want` seconds from now at the earliest, and whether with its dark. */
   private turnClear(want: number): { delay: number; dark: boolean } {
@@ -2265,11 +2208,9 @@ export class Director {
 
   private onPhase(p: Phase) {
     this.lastTurnAt = this.now;
-    if (p === 'contradiction' || p === 'transform') this.markedTurnAt = this.now;
-    if (p === 'contradiction') {
-      // The contradiction phase brings the fear of being left onto the wall; what it means is left to later meetings.
-      if (!this.visible.has('afraid-leave')) this.reveal('afraid-leave', 0, 'phase-contradiction', 'emerge', 6);
-    }
+    if (p !== 'familiar') this.markedTurnAt = this.now;
+    // The contradiction phase brings the fear of being left onto the wall; what it means is left to later meetings.
+    if (p === 'contradiction' && !this.visible.has('afraid-leave')) this.reveal('afraid-leave', 0, 'phase-contradiction', 'emerge', 6);
     if (p === 'transform') {
       // Already inside the long held silence: that silence, and its dark, are the turn. It keeps
       // clear of a vignette just ended (25 s; 45 after one that dimmed the room), so the turn isn't
@@ -2277,10 +2218,9 @@ export class Director {
       // (that memory was the dark).
       const { delay: d0, dark } = this.turnClear(2);
       // (Just after the held silence, not a second one in its exhale: 15 s clear of it.)
-      const delay = this.now + d0 > this.heldSilenceUntil ? Math.max(d0, this.heldSilenceUntil + 15 - this.now) : d0;
       if (this.now + d0 > this.heldSilenceUntil)
-        this.queue(delay, { type: 'silence', depth: 0.7, seconds: 14, ...(dark ? { dim: 0.15, dimSeconds: 11 } : {}) }, 'phase-transform', { major: true, ttl: 30 });
-      const late = this.selector.select(this.ctx(), { tiers: ['transform'], exclude: this.hiddenExcluding() });
+        this.queue(Math.max(d0, this.heldSilenceUntil + 15 - this.now), { type: 'silence', depth: 0.7, seconds: 14, ...(dark ? { dim: 0.15, dimSeconds: 11 } : {}) }, 'phase-transform', { major: true, ttl: 30 });
+      const late = this.pick({ tiers: ['transform'] });
       if (late) this.reveal(late.id, 10, 'phase-transform', 'emerge', 14);
     }
   }
@@ -2291,7 +2231,7 @@ export class Director {
     const f = this.field.v;
     const m = this.memory.strength;
     const v = this.visitor;
-    const late = this.phase === 'transform' ? 1 : this.phase === 'contradiction' ? 0.5 : 0;
+    const late = LATENESS[this.phase] ?? 0;
     const extreme = smoothstep(0.6, 0.95, f.exposure * 0.6 + f.tension * 0.6);
     return {
       lightIntensity: clamp(0.95 + 0.16 * f.exposure - 0.12 * f.hush - 0.1 * f.solitude * (1 - f.relief) + 0.05 * f.warmth, 0.55, 1.25),
@@ -2326,7 +2266,7 @@ export class Director {
     // The words are always written. The room does not reply: at most one other thing
     // happens, often nothing, and anything related surfaces much later, as if by itself.
     this.queue(0.5, { type: 'write', key, text, hand: 'visitor', size: text.length > 60 ? 'xs' : 's', surface: this.facing, purpose: 'contribution', ttl: 0 }, 'contribution');
-    const options = it.gestures.filter((g) => g !== 'writeOnWall' && g !== 'music');
+    const options = it.gestures;
     // Its own stream of chance, so what a visitor's words bring doesn't shift whenever some
     // unrelated rule of the room is added or changed.
     const r = new Rng(hashString(`contribution:${this.seed}:${this.contributionCount}`));
@@ -2345,7 +2285,7 @@ export class Director {
       case 'distantRecollection': {
         const p = it.related.map((id) => PHRASE_BY_ID.get(id)).find((x) => x?.voice && !this.memory.spoken.has(x.id));
         if (p) this.speakPhrase('contribution-recollection', p, { kind: 'beyond', surface: this.rng.pick(SURFACES) }, later, 'distant', 0.45);
-        else this.fragment('contribution-recollection', VOICE_FRAGMENTS.find((f) => f.id === 'vf-two-voices')!, { kind: 'beyond', surface: 'west' }, later, 0.35);
+        else this.fragment('contribution-recollection', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: 'west' }, later, 0.35);
         break;
       }
       case 'rearrange': {
@@ -2355,29 +2295,28 @@ export class Director {
         if (!this.visible.has(b)) this.reveal(b, later, 'contribution-rearrange', 'emerge', 10);
         const pa = PHRASE_BY_ID.get(a);
         const pb = PHRASE_BY_ID.get(b);
-        if (pa && pb && pa.surface === pb.surface) this.queue(later + 12, { type: 'link', a, b, ttl: 60 }, 'contribution-rearrange');
+        if (pa && pa.surface === pb?.surface) this.queue(later + 12, { type: 'link', a, b, ttl: 60 }, 'contribution-rearrange');
         break;
       }
       case 'temperatureShift': {
         // Authored asymmetries rather than sentiment colours: grief warms the light (memory),
         // anger cools and hardens it, joy brings a little ache with it, shame makes the room look away.
-        const d = it.dims;
+        const d = (k: Dimension) => it.dims[k] ?? 0;
         this.field.nudge({
-          warmth: 0.25 * (d.grief ?? 0) + 0.15 * (d.affection ?? 0) + 0.1 * (d.happiness ?? 0) - 0.15 * (d.anger ?? 0),
-          reminiscence: 0.4 * (d.nostalgia ?? 0) + 0.2 * (d.grief ?? 0) + 0.15 * (d.happiness ?? 0),
-          tension: 0.25 * (d.anger ?? 0) + 0.1 * (d.fear ?? 0),
-          exposure: -0.2 * (d.shame ?? 0) + 0.1 * (d.affection ?? 0),
-          hush: 0.2 * (d.fear ?? 0) + 0.15 * (d.uncertainty ?? 0),
-          dissonance: 0.12 * (d.happiness ?? 0) + 0.3 * (d.contradiction ?? 0),
-          solitude: 0.2 * (d.isolation ?? 0),
-          relief: 0.15 * (d.isolation ?? 0) + 0.2 * (d.forgiveness ?? 0),
+          warmth: 0.25 * d('grief') + 0.15 * d('affection') + 0.1 * d('happiness') - 0.15 * d('anger'),
+          reminiscence: 0.4 * d('nostalgia') + 0.2 * d('grief') + 0.15 * d('happiness'),
+          tension: 0.25 * d('anger') + 0.1 * d('fear'),
+          exposure: -0.2 * d('shame') + 0.1 * d('affection'),
+          hush: 0.2 * d('fear') + 0.15 * d('uncertainty'),
+          dissonance: 0.12 * d('happiness') + 0.3 * d('contradiction'),
+          solitude: 0.2 * d('isolation'),
+          relief: 0.15 * d('isolation') + 0.2 * d('forgiveness'),
         });
         break;
       }
     }
   }
 
-  /** The world could not find room for a piece of writing: let its relation be tried again later. */
   /** A drawing found no room on its wall: it may be tried again later, once. */
   drawFailed(id: string): void {
     if (this.drawRetried.has(id)) return;
@@ -2385,52 +2324,51 @@ export class Director {
     this.drawn.delete(id);
     this.drawAgainAt = this.now + 60;
   }
-  private drawRetried = new Set<string>();
+  private readonly drawRetried = new Set<string>();
   private drawAgainAt = 0;
 
+  /** The world could not find room for a piece of writing: let it be tried again later. */
   writeFailed(key: string): void {
-    // The memory's line found no room where the visitor was looking: offer it again later.
-    if (key === `memory:${Director.MEMORY.phraseId}`) {
-      const id = Director.MEMORY.phraseId;
-      this.memoryNoRoom = { surface: this.facing, at: this.now };
-      this.visible.delete(id);
-      this.memory.surfaced.delete(id);
-      this.memoryOffered = false;
-      this.memoryQuietUntil = -Infinity;
+    const [kind, id, n] = key.split(':');
+    switch (kind) {
+      // A memory's line written alone found no room on the wall faced: offered again later, on another wall.
+      case 'memory':
+        this.visible.delete(id);
+        this.memory.surfaced.delete(id);
+        if (id === Director.MEMORY.phraseId) {
+          this.memoryOffered = false;
+          this.memoryQuietUntil = -Infinity;
+        } else this.scenes.offerFailed(id);
+        this.noRoom.set(id === Director.MEMORY.phraseId ? 'kitchen' : 'scene', { surface: this.facing, at: this.now });
+        break;
+      // The heart's line found no room beside the first line (the wall full): it is not spent. The
+      // wall is held for it and it is tried again in a while, as lines there fade (Codex, PR #57).
+      case 'heart':
+        if (id === this.heartAnswer) {
+          this.heartAnswer = null;
+          this.answerWaits = true;
+          this.heartAnswerAt = this.now + Director.HEART_RETRY;
+        }
+        if (id === this.pastAnswer && this.keptFound && !this.pastForgotten) {
+          this.keptFound = false;
+          this.keptWaits = true;
+          this.keptAgainAt = this.now + Director.HEART_RETRY;
+        }
+        break;
+      case 'stray':
+        if (this.strays.get(id) === 'south') this.heldMoved = false;
+        this.strays.delete(id);
+        break;
+      // A beat whose writing found no room is played again at the next meeting.
+      case 'enc':
+        this.played.set(id, Math.max(0, Number(n) - 1));
+        break;
+      default:
+        break;
     }
-    // A memory's line written alone found no room on the wall faced: offered again, on another wall.
-    const scene = /^memory:(.+)$/.exec(key);
-    if (scene && scene[1] !== Director.MEMORY.phraseId) {
-      this.scenes.offerFailed(scene[1]);
-      this.visible.delete(scene[1]);
-      this.memory.surfaced.delete(scene[1]);
-      this.sceneNoRoom = { surface: this.facing, at: this.now };
-    }
-    // The heart's line found no room beside the first line (the wall full): it is not spent. The
-    // wall is held for it and it is tried again in a while, as lines there fade (Codex, PR #57).
-    const heart = /^heart:(.+)$/.exec(key);
-    if (heart) {
-      if (heart[1] === this.heartAnswer) {
-        this.heartAnswer = null;
-        this.answerWaits = true;
-        this.heartAnswerAt = this.now + Director.HEART_RETRY;
-      }
-      if (heart[1] === this.pastAnswer && this.keptFound && !this.pastForgotten) {
-        this.keptFound = false;
-        this.keptWaits = true;
-        this.keptAgainAt = this.now + Director.HEART_RETRY;
-      }
-    }
-    if (key.startsWith('stray:')) {
-      if (this.strays.get(key.slice(6)) === 'south') this.heldMoved = false;
-      this.strays.delete(key.slice(6));
-    }
-    // A beat whose writing found no room is played again at the next meeting.
-    const m = /^enc:([^:]+):(\d+)$/.exec(key);
-    if (m) this.played.set(m[1], Math.max(0, Number(m[2]) - 1));
   }
 
-  /** Clears contributions from memory (privacy: "forget what I wrote"). */
+
   /**
    * The visitor asked to be forgotten: the counts the room keeps for this visit (memories heard,
    * how it was left) go too, so nothing is written back afterwards.
@@ -2445,6 +2383,7 @@ export class Director {
     this.keptWaits = false;
   }
 
+  /** Clears contributions from memory (privacy: "forget what I wrote"). */
   forgetContributions(): void {
     this.lastContrib = null;
     this.situations.drop('erosion');
@@ -2489,9 +2428,14 @@ export class Director {
   private keptAt = -Infinity;
   private exitShown = false;
 
+  /** The room is letting them go, or the way out has just been touched. */
+  private atTheWayOut(): boolean {
+    return !!this.letGo || this.now - this.letGoAsked <= Director.LET_GO.window;
+  }
+
   /** The way out may be taken: the visit has turned (contradiction or later), nothing else holds the room. */
   private exitOpen(): boolean {
-    return !this.departing && !this.letGo && !this.pendingPhase && this.now - this.lastTurnAt >= 20 && !this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-')) && (this.phase === 'contradiction' || this.phase === 'transform') && this.now >= 120 &&
+    return !this.departing && !this.letGo && !this.pendingPhase && this.now - this.lastTurnAt >= 20 && !this.turnPending() && this.late() && this.now >= 120 &&
       this.now - this.keptAt >= Director.LET_GO.again && !this.scenes.active && !this.aftermath() && this.now >= this.heldSilenceUntil && this.visible.has(Director.EXIT);
   }
 
@@ -2528,10 +2472,12 @@ export class Director {
   private ruleLeaving(input: VisitorInput) {
     this.lastYaw = input.yaw;
     // The line is on its wall by the time the visit turns: found, not watched (written while they face elsewhere).
-    if (!this.exitShown && (this.phase === 'contradiction' || this.phase === 'transform') && this.now >= 120 && this.facing !== 'south' && !this.visible.has(Director.EXIT) && !this.scheduler.hasPending(`reveal:${Director.EXIT}`) && this.now - this.lastStayVoiceAt >= 20) {
+    const there = this.visible.has(Director.EXIT);
+    const writable = this.facing !== 'south' && !this.scheduler.hasPending(`reveal:${Director.EXIT}`);
+    if (!this.exitShown && this.late() && this.now >= 120 && (there || (writable && this.now - this.lastStayVoiceAt >= 20))) {
       this.exitShown = true;
       this.exitShownAt = this.now;
-      this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
+      if (!there) this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
     }
     // (Standing there after the touch: the touch's own short walk to the words is not them going.)
     const since = this.now - this.letGoAsked;
@@ -2539,12 +2485,9 @@ export class Director {
       this.letGoAsked = -Infinity;
       this.beginLetGo();
     }
-    if (!this.exitShown && this.visible.has(Director.EXIT) && (this.phase === 'contradiction' || this.phase === 'transform') && this.now >= 120) {
-      this.exitShown = true;
-      this.exitShownAt = this.now;
-    }
     // Taken off the wall by something else: written back, while they face elsewhere.
     if (this.exitShown && !this.visible.has(Director.EXIT) && this.facing !== 'south' && !this.scheduler.hasPending(`reveal:${Director.EXIT}`)) this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
+
     const g = this.letGo;
     if (!g) return;
     // A moment in, the chair behind them, once: what they would be leaving (creative director).
@@ -2624,8 +2567,8 @@ export class Director {
     // The visit's sentence: the room's first line as the visit left it, and what its heart answered.
     const answer = this.answerRead();
     if (answer && this.hearts()) {
-      const stay = this.unfinished.has('stay') ? 'I wanted you to' : PHRASE_BY_ID.get('stay')!.text;
-      return `${stay}\n${PHRASE_BY_ID.get(answer)!.text}`;
+      const stay = this.unfinished.has('stay') ? 'I wanted you to' : must(PHRASE_BY_ID, 'stay').text;
+      return `${stay}\n${must(PHRASE_BY_ID, answer).text}`;
     }
     const shape = this.visitShape(this.left ? 'door' : how);
     // (Someone who stood still and never came to it: the stillness is what happened.)
@@ -2645,69 +2588,19 @@ export class Director {
    * isn't facing; by the chair). One that finds no moment before its time is up doesn't come.
    */
   private ruleEchoes() {
-    if (this.departing || this.scenes.active || this.attending()) return;
-    if (!this.scheduler.majorFree(this.now) || this.pacing.holding(this.now) || !this.pacing.intenseFree(this.now) || this.now < this.memoryQuietUntil) return;
+    if (this.departing || this.busy('attending', 'major', 'holding', 'intense') || this.now < this.memoryQuietUntil) return;
     for (const p of this.scenes.dueEchoes(this.now)) {
-      const cue = this.echoCue(p);
-      if (!cue) continue;
+      const def = VIGNETTE_BY_ID.get(p.vignette);
+      if (!def) continue;
+      const { id, when, write: w } = p.echo;
+      // On a wall the visitor isn't facing: found, never watched being written.
+      if (this.facing === 'south' || (when?.notFacing && def.anchor.phrase && PHRASE_BY_ID.get(def.anchor.phrase)?.surface === this.facing)) continue;
       this.scenes.echoDone(p);
-      for (const [delay, c, opts] of cue) this.queue(delay, c, `echo:${p.vignette}`, opts);
+      const key = `echo:${def.id}:${id}`;
+      // (Under the drawing alone, never beside the door's own line: two lines together read as a caption.)
+      this.queue(0, { type: 'write', key, text: w.text, hand: w.hand, size: w.size, under: 'ghost-door', surface: 'south', purpose: 'recall', ttl: 0, found: true }, `echo:${p.vignette}`, { key });
       return;
     }
-  }
-
-  private echoCue(p: PendingEcho): [number, Cue, { major?: boolean; ttl?: number; key?: string }][] | null {
-    const def = VIGNETTE_BY_ID.get(p.vignette);
-    if (!def) return null;
-    const e = p.echo;
-    const anchor = def.anchor.phrase ? PHRASE_BY_ID.get(def.anchor.phrase) : undefined;
-    const w = e.when ?? {};
-    if (w.notFacing && anchor && anchor.surface === this.facing) return null;
-    if (w.facing && w.facing !== this.facing) return null;
-    if (w.nearChair && this.visitor.distance > 1.4) return null;
-    if (e.write) {
-      const walls: Surface[] = ['north', 'east', 'south', 'west'];
-      // Another wall, and not the one being looked at: it is found, not watched being written.
-      // The one behind them first (a wall beside can be at the edge of the view).
-      const opposite: Partial<Record<Surface, Surface>> = { north: 'south', south: 'north', east: 'west', west: 'east' };
-      const behind = opposite[this.facing];
-      // Beside the room's drawn door (B's "tomorrow"): found there, never watched being written.
-      if (e.write.atDoor) {
-        if (this.facing === 'south') return null;
-        // (Under the drawing alone, never beside the door's own line: two lines together read as a caption.)
-        return [[0, {
-          type: 'write', key: `echo:${def.id}:${e.id}`, text: e.write.text, hand: e.write.hand, size: e.write.size,
-          under: 'ghost-door', surface: 'south',
-          purpose: 'recall', ttl: 0, found: true,
-        }, { key: `echo:${def.id}:${e.id}` }]];
-      }
-      const surface = e.write.otherWall
-        ? behind && behind !== anchor?.surface ? behind : walls.find((s) => s !== this.facing && s !== anchor?.surface)
-        : undefined;
-      return [[0, {
-        type: 'write', key: `echo:${def.id}:${e.id}`, text: e.write.text, hand: e.write.hand, size: e.write.size,
-        ...(e.write.beside ? { beside: e.write.beside } : {}), ...(surface ? { surface } : {}),
-        purpose: e.write.beside ? 'annotation' : 'recall', ...(e.write.strike && e.write.beside ? { strike: e.write.beside } : {}), ttl: 0,
-        // Found on a wall later, not watched being written.
-        found: true,
-      }, { key: `echo:${def.id}:${e.id}` }]];
-    }
-    if (e.voice) {
-      // A voice comes back only if it was recorded and kept.
-      if (!this.scenes.isAvailable(def.id)) return null;
-      const line = def.lines.find((l) => l.id === e.voice!.line);
-      if (!line) return null;
-      const position: VoicePosition = e.voice.place === 'beyond' ? { kind: 'beyond', surface: anchor?.surface ?? this.facing } : { kind: e.voice.place };
-      const tag = `echo:${def.id}:${e.id}`;
-      const laugh = !!e.voice.asLaugh;
-      const out: [number, Cue, { major?: boolean; ttl?: number; key?: string }][] = [[0, {
-        type: 'voice', kind: laugh ? 'laugh' : 'whisper', text: laugh ? null : line.text, caption: e.voice.caption ?? line.text, position, gain: 0.6,
-        assetId: lineKey(def, line), tag,
-      }, { major: true, ttl: 10 }]];
-      if (e.voice.stopAfter) out.push([e.voice.stopAfter, { type: 'stopVoice', tag, fade: 0.6 }, {}]);
-      return out;
-    }
-    return null;
   }
 
   /** Returning within the same session: the room has kept everything. */
@@ -2719,8 +2612,8 @@ export class Director {
     this.letGo = null;
     this.letGoAsked = -Infinity;
     this.keptAt = this.now;
-    const p = this.selector.select(this.ctx(), {
-      exclude: this.hiddenExcluding(),
+    const p = this.pick({
+      
       tiers: ['familiar', 'contradiction', 'transform', 'arrival'],
       bias: (x) => (x.id === 'glad-came' || x.id === 'remember-me' ? 0.6 : 0),
     });

@@ -1,5 +1,4 @@
 import { WOODLAND_FILM } from '../defs';
-import type { LivingSpec } from './woodland';
 
 /**
  * "Five More Minutes" as a film (2026-10-24; scripts/woodland-film/): how it sits on a screen. The
@@ -34,7 +33,13 @@ export function closeCover(aspect: number): [number, number] {
   return [across >= FACES.to - FACES.from ? (FACES.from + FACES.to) / 2 : HERS, v];
 }
 
-export interface FilmSpec extends Pick<LivingSpec, 'cover' | 'coverAt' | 'uprightAt'> {
+export interface FilmSpec {
+  /** The film uv kept at the screen's centre when it covers the view: wide, upright, ultra-wide. */
+  cover: { wide: [number, number]; upright: [number, number]; ultra: [number, number]; uprightScale?: number };
+  /** Where the film's centre is kept on a screen this wide (not upright), if it varies with the width. */
+  coverAt?: (aspect: number) => [number, number];
+  /** Upright, where the centre is kept at this film time (s), if it moves with the film. */
+  uprightAt?: (film: number, reduced?: boolean) => [number, number];
   /**
    * Let go before `before` (memory s), the film cuts to its frame at `to` (its own seconds) and
    * holds it as it goes back into the wall: the frame the wall's pencil draws.
@@ -42,7 +47,7 @@ export interface FilmSpec extends Pick<LivingSpec, 'cover' | 'coverAt' | 'uprigh
   leave?: { before: number; to: number };
   /**
    * Its close shots (memory s, from–to), when there are any: the room frames them as close (its
-   * vignette centred and further out, as for the rig's two-shot), and frames them by their own
+   * vignette centred and further out), and frames them by their own
    * focus: `upright`, on a screen narrower than it is tall; `coverAt`, on any other.
    */
   close?: {
@@ -55,7 +60,7 @@ export interface FilmSpec extends Pick<LivingSpec, 'cover' | 'coverAt' | 'uprigh
 }
 
 export const WOODLAND_FILM_SPEC: FilmSpec = {
-  // The wides as the rig's: centred; upright, the column between his face and her hand (both heads
+  // The wides: centred; upright, the column between his face and her hand (both heads
   // in it on a 9:19.5 phone: the interaction designer's review, 2026-10-18).
   cover: { wide: [0.5, 0.5], upright: [0.385, 0.5], ultra: [0.5, 0.5] },
   // (Let go before the cut, the film goes back to its first frame, the painting's own, both of them

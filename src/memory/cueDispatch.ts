@@ -8,8 +8,8 @@ import type { Marker } from './types';
  * hold at the end of the living scene): events inside the lookahead window are handed out once,
  * with how far ahead of now they fall, so the audio can schedule them on the AudioContext's clock.
  *
- * Seeking never plays anything: a jump marks everything it passed as heard. Seeking back (the
- * editor) re-arms what lies ahead, so playing forward again plays it again, once.
+ * Seeking never plays anything: a jump marks everything it passed as heard. Seeking back (a held
+ * capture) re-arms what lies ahead, so playing forward again plays it again, once.
  */
 export interface Due {
   marker: Marker;
@@ -25,10 +25,17 @@ const LASTING = /^(bed|music):/;
 const LATE_ONE_SHOT = 3;
 
 export class CueDispatch {
-  private fired = new Set<string>();
+  private readonly fired = new Set<string>();
   private last: number | null = null;
 
-  constructor(readonly markers: Marker[], readonly lookahead = 0.3, readonly tolerance = 0.12) {}
+  readonly markers: Marker[];
+  readonly lookahead: number;
+  readonly tolerance: number;
+  constructor(markers: Marker[], lookahead = 0.3, tolerance = 0.12) {
+    this.markers = markers;
+    this.lookahead = lookahead;
+    this.tolerance = tolerance;
+  }
 
   private id(m: Marker): string {
     return `${m.label}@${m.position.toFixed(3)}`;
@@ -90,17 +97,42 @@ export class CueDispatch {
     }
   }
 
-  /** It has sounded already: never hand it out again (after a step back that would re-arm it). */
-  markHeard(m: Marker): void {
-    this.fired.add(this.id(m));
-  }
-
-  /** The audio could not keep an event it was handed (paused before it sounded): arm it again. */
+  /** The audio could not keep an event it was handed (its context not running): arm it again. */
   unfire(m: Marker): void {
     this.fired.delete(this.id(m));
   }
 
-  get heard(): number {
-    return this.fired.size;
+  private takenBack = new Set<string>();
+  private cut: Marker[] = [];
+
+  /**
+   * A pause at `pos` took `back` from the audio (what hadn't sounded, and sentences it cut
+   * part-way): all of it is handed out again, and a sentence it cut is said again from its start
+   * when the pause ends (`resumeAt`).
+   */
+  pause(back: Marker[], pos: number): void {
+    for (const m of back) this.unfire(m);
+    this.takenBack = new Set(back.map((m) => this.id(m)));
+    this.cut = back.filter((m) => m.label.startsWith('voice:') && m.position <= pos + 0.005);
+  }
+
+  /**
+   * Where the first sentence the last pause cut begins (null: it cut none), so the sequence can
+   * step back to just before it with `stepBack`. Asked once per pause.
+   */
+  resumeAt(): number | null {
+    const at = this.cut.length ? Math.min(...this.cut.map((m) => m.position)) : null;
+    this.cut = [];
+    return at;
+  }
+
+  /**
+   * The sequence steps back from `was` to `from` to say a cut sentence again: what had sounded in
+   * between stays heard (the bed the audio has just restored, an effect); only what the pause took
+   * back is handed out again, so nothing is said over it.
+   */
+  stepBack(from: number, was: number): void {
+    this.seek(from);
+    for (const m of this.markers) if (m.position >= from && m.position < was && !this.takenBack.has(this.id(m))) this.fired.add(this.id(m));
   }
 }

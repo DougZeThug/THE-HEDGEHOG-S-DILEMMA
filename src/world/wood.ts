@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeNoise } from './noise';
+import { canvas } from './textures';
 import { Rng } from '../core/rng';
 import { scanDetail, scanNormal, sampleDetail, type NormalTile } from './scans';
 
@@ -38,14 +39,8 @@ function tileAt(t: NormalTile, xm: number, ym: number, out: number[]): number[] 
 
 export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; normal: THREE.CanvasTexture | null } {
   const W = 1024, H = 512;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d')!;
-  const rc = document.createElement('canvas');
-  rc.width = W;
-  rc.height = H;
-  const rg = rc.getContext('2d')!;
+  const [c, g] = canvas(W, H);
+  const [rc, rg] = canvas(W, H);
   const img = g.createImageData(W, H);
   const rimg = rg.createImageData(W, H);
   const warp = makeNoise(seed), fig = makeNoise(seed + 1), pore = new Rng(seed + 2);
@@ -60,7 +55,8 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
     const inSeat = y < seatH;
     // The seat: two boards, the joint across the middle of its depth; the back board's grain
     // starts elsewhere in the log and is a shade lighter.
-    const board = inSeat ? (y < seatH * 0.55 ? 0 : 1) : -1;
+    let board = -1;
+    if (inSeat) board = y < seatH * 0.55 ? 0 : 1;
     for (let x = 0; x < W; x++) {
       // Long, calm grain: lines run along U and only drift slowly.
       const yy = y + (board === 1 ? 157 : 0);
@@ -96,7 +92,9 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
       const b = t < 0.6 ? 0 : (t - 0.6) / 0.4;
       const i = (y * W + x) * 4;
       const at = atlasMetres(x, y, W, H, seatH, seatW);
-      const sz = at.seat ? (seatScan ? 0.24 * sampleDetail(seatScan, at.a, at.b) : 0) : grainScan ? 0.08 * sampleDetail(grainScan, -at.b, -at.a) : 0;
+      let sz = 0;
+      if (at.seat) sz = seatScan ? 0.24 * sampleDetail(seatScan, at.a, at.b) : 0;
+      else if (grainScan) sz = 0.08 * sampleDetail(grainScan, -at.b, -at.a);
       shade *= 1 + sz;
       // The seat's top has gone amber (oil and years), the legs stay the darker, redder walnut.
       const amber = inSeat && x < seatW ? [1, 1.06, 1.06] : [1, 1, 1];
@@ -131,10 +129,7 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
 function woodNormal(W: number, H: number, seatH: number, seatW: number): THREE.CanvasTexture | null {
   const grain = scanNormal('wood-grain'), seat = scanNormal('wood-seat');
   if (!grain || !seat) return null;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d')!;
+  const [c, g] = canvas(W, H);
   const img = g.createImageData(W, H);
   const px = [0, 0, 0];
   for (let y = 0; y < H; y++)

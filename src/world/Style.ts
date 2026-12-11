@@ -1,13 +1,10 @@
 /**
- * The room's look, as one set of numbers between how it was ("original") and the artist's
- * reference ("reference"): a frame where the wall you read is the brightest vertical surface,
+ * The room's look, the artist's reference: a frame where the wall you read is the brightest vertical surface,
  * the corners and the ceiling fall away, a soft pool holds the chair, and the light is cream
  * rather than grey. (docs/reviews/2026-10-illustrated.md.)
  *
- * Everything here is a light level, a light colour or a grade value: the presets change
- * uniforms only, so moving between them never compiles a shader. What the reviews decided
- * should simply be better (the chair's wood, its contact with the floor, softer seams, the
- * room's marks) is not a preset: it is the room.
+ * Everything here is a light level, a light colour or a grade value (uniforms only: nothing
+ * compiles). Each multiple is against the room as it was before the look (1 = as it was).
  *
  * Warmth lives in the light, never in the plaster or the grade: when the visitor comes close
  * the Director cools the light, and a warm wall or a warm grade would quietly undo that.
@@ -57,26 +54,11 @@ export interface Look {
   vigLow: number;
 }
 
-export const LOOKS = {
-  original: { fill: 1, area: 1, key: 1, cone: 1, glow: 1, warmth: 0, ceiling: 4, exposure: 1.05, vignette: 0.32, grain: 0.032, texture: 1, contact: 0, shadowSoft: 1.8, faint: 1, skyGlow: 0, contrast: 0, stains: 0, aim: 0, panel: 1, vigLow: 0 },
-  reference: { fill: 0.85, area: 1.5, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, ceiling: 3.5, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 1, shadowSoft: 1.6, faint: 1.2, skyGlow: 0.7, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 },
-} satisfies Record<string, Look>;
+/** The artist's reference: the room as visitors see it. */
+export const LOOK: Look = { fill: 0.85, area: 1.5, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, ceiling: 3.5, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 1, shadowSoft: 1.6, faint: 1.2, skyGlow: 0.7, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
 
-export type LookName = 'original' | 'subtle' | 'reference';
-export const LOOK_NAMES: LookName[] = ['original', 'subtle', 'reference'];
-
-/** A named look: subtle is halfway. */
-export function lookFor(name: LookName): Look {
-  const t = name === 'original' ? 0 : name === 'subtle' ? 0.5 : 1;
-  const a = LOOKS.original, b = LOOKS.reference;
-  const out = {} as Look;
-  for (const k of Object.keys(a) as (keyof Look)[]) out[k] = a[k] + (b[k] - a[k]) * t;
-  return out;
-}
-
-export function parseLook(s: string | null): LookName {
-  return s === 'original' || s === 'subtle' || s === 'reference' ? s : 'reference';
-}
+/** Tone-mapping exposure of the unlit room (the look's exposure belongs to the lit room). */
+export const BASE_EXPOSURE = 1.05;
 
 /** The light's colour at rest, from near-white to cream (the Director's warm and cool are its ends). */
 const NEUTRAL_0 = new THREE.Color('#fff8ee');

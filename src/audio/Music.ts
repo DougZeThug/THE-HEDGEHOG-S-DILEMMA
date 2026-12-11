@@ -1,5 +1,6 @@
 import type { AudioEngine } from './AudioEngine';
 import { Rng } from '../core/rng';
+import { mtof } from '../core/math';
 
 /**
  * Sparse, piano-like music that arrives without being announced and sometimes leaves
@@ -7,7 +8,7 @@ import { Rng } from '../core/rng';
  * felt-hammer thump and a closing filter. Each mood has a pool of notes that avoids
  * the comfort of a tonic; motifs are remembered and returned to, altered.
  */
-type Mood = 'warm' | 'tender' | 'uneasy' | 'sparse' | 'memory';
+export type Mood = 'warm' | 'tender' | 'uneasy' | 'sparse' | 'memory';
 
 interface MoodDef {
   pool: number[];
@@ -26,17 +27,16 @@ const MOODS: Record<Mood, MoodDef> = {
   uneasy: { pool: [49, 50, 56, 57, 61, 62, 68], gap: [1.6, 3.2], vel: [0.22, 0.38], dyad: 0.35, avoidEnd: [] },
 };
 
-const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-
 export class Music {
-  private out: GainNode;
-  private send: GainNode;
-  private rng = new Rng(2024);
-  private motifs = new Map<Mood, number[]>();
+  private readonly out: GainNode;
+  private readonly send: GainNode;
+  private readonly rng = new Rng(2024);
+  private readonly motifs = new Map<Mood, number[]>();
   private playingUntil = 0;
-  onNote?: (midi: number) => void;
 
-  constructor(private a: AudioEngine) {
+  private readonly a: AudioEngine;
+  constructor(a: AudioEngine) {
+    this.a = a;
     const c = a.ctx;
     this.out = c.createGain();
     this.out.gain.value = 0.32;
@@ -46,13 +46,9 @@ export class Music {
     this.out.connect(this.send).connect(a.musicReverb);
   }
 
-  get busy() {
-    return this.a.ctx.currentTime < this.playingUntil;
-  }
-
-  /** Compose and schedule a phrase. Returns its duration in seconds. */
+  /** Compose and schedule a phrase. Returns its duration in seconds (0 while another is playing). */
   play(mood: Mood, notes: number, truncate: boolean): number {
-    if (this.busy) return 0;
+    if (this.sounding()) return 0;
     const d = MOODS[mood];
     const prev = this.motifs.get(mood);
     let seq: number[];
@@ -74,19 +70,12 @@ export class Music {
     this.motifs.set(mood, seq);
     // Leaving before it resolves: drop the tail.
     const count = truncate ? Math.max(2, Math.ceil(seq.length * this.rng.range(0.4, 0.7))) : seq.length;
-
-    const c = this.a.ctx;
-    let t = c.currentTime + 0.3;
-    const k = 0.7 + 0.3 * this.a.intensity;
-    for (let i = 0; i < count; i++) {
+    return this.schedule(count, (i, t, k) => {
       const vel = this.rng.range(d.vel[0], d.vel[1]) * k * (i === count - 1 && truncate ? 0.6 : 1);
       this.note(seq[i], t, vel);
       if (this.rng.chance(d.dyad)) this.note(seq[i] + this.rng.pick([-5, -7, 3, 4, -10]), t + this.rng.range(0, 0.04), vel * 0.6);
-      t += this.rng.range(d.gap[0], d.gap[1]) * (mood === 'memory' && i % 4 === 3 ? 2 : 1);
-    }
-    const dur = t - c.currentTime + 3;
-    this.playingUntil = c.currentTime + dur;
-    return dur;
+      return this.rng.range(d.gap[0], d.gap[1]) * (mood === 'memory' && i % 4 === 3 ? 2 : 1);
+    });
   }
 
   /**
@@ -94,16 +83,24 @@ export class Music {
    * the last one quieter, the rest of the tune never arriving.
    */
   playMelody(notes: number[], stopAt?: number): number {
-    if (this.busy) return 0;
-    const c = this.a.ctx;
+    if (this.sounding()) return 0;
     const count = stopAt ? Math.min(notes.length, Math.max(1, stopAt)) : notes.length;
+    return this.schedule(count, (i, t, k) => {
+      this.note(notes[i], t, (i === count - 1 && stopAt ? 0.18 : this.rng.range(0.26, 0.36)) * k);
+      return this.rng.range(0.85, 1.15);
+    });
+  }
+
+  private sounding() {
+    return this.a.ctx.currentTime < this.playingUntil;
+  }
+
+  /** Lay out `count` notes from now: `step` plays note i at t (velocity scale k) and returns the gap to the next. */
+  private schedule(count: number, step: (i: number, t: number, k: number) => number): number {
+    const c = this.a.ctx;
     let t = c.currentTime + 0.3;
-    const k = 0.7 + 0.3 * this.a.intensity;
-    for (let i = 0; i < count; i++) {
-      const last = i === count - 1;
-      this.note(notes[i], t, (last && stopAt ? 0.18 : this.rng.range(0.26, 0.36)) * k);
-      t += this.rng.range(0.85, 1.15);
-    }
+    const k = this.a.intensityGain(0.3);
+    for (let i = 0; i < count; i++) t += step(i, t, k);
     const dur = t - c.currentTime + 3;
     this.playingUntil = c.currentTime + dur;
     return dur;
@@ -150,6 +147,5 @@ export class Music {
     n.connect(nf).connect(ng).connect(g);
     n.start(t, this.rng.range(0, 3));
     n.stop(t + 0.05);
-    if (this.onNote) setTimeout(() => this.onNote?.(midi), Math.max(0, (t - c.currentTime) * 1000));
   }
 }

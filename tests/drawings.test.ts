@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { DRAWINGS, STATIC_DRAWINGS, DRAWING_BY_ID } from '../src/content/drawings';
 import { PHRASES, PHRASE_BY_ID } from '../src/content/phrases';
 import { bakeDrawing } from '../src/world/sketch';
-import { layoutPhrases, overlaps, surfaceSize, RESERVED, drawingSpots, drawingBeside, layoutOf } from '../src/world/layout';
+import { layoutPhrases, overlaps, surfaceSize, RESERVED, drawingSpots, drawingBeside } from '../src/world/layout';
 import { Director } from '../src/state/Director';
 import type { VisitorInput } from '../src/state/VisitorModel';
 import type { TimedCue } from '../src/state/cues';
@@ -42,8 +42,8 @@ describe('the drawings: few, small, mostly already there', () => {
     }
   });
   it('their places are kept: no writing is laid over them, and they keep clear of the reserved spaces', () => {
-    const m = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
-    const spots = drawingSpots(DRAWINGS);
+    const { placements: m, layout } = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values());
+    const spots = [...drawingSpots(DRAWINGS).values()];
     for (const s of spots) {
       const size = surfaceSize(s.surface);
       expect(s.u - s.w / 2).toBeGreaterThan(0.05);
@@ -62,15 +62,14 @@ describe('the drawings: few, small, mostly already there', () => {
     for (const a of spots) for (const b of spots) if (a !== b && a.surface === b.surface) expect(Math.hypot(a.u - b.u, a.v - b.v)).toBeGreaterThan(0.4);
     // The drawing that sits beside a line finds room there, clear of all the writing.
     const cups = DRAWING_BY_ID.get('cups')!;
-    const p = drawingBeside(layoutOf(m), cups, m.get(cups.beside!));
+    const p = drawingBeside(layout, cups, m.get(cups.beside!));
     expect(p).toBeTruthy();
     for (const q of PHRASES) {
       const pl = m.get(q.id);
       if (pl && pl.surface === p!.surface) expect(overlaps(pl, p!, 0), q.id).toBe(false);
     }
     // And when there is none (the wall filled with notes), it says so rather than overlapping.
-    const full = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
-    const L = layoutOf(full);
+    const { placements: full, layout: L } = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values());
     const t = full.get(cups.beside!)!;
     for (let du = -1.5; du <= 1.5; du += 0.1) for (let dv = -1; dv <= 1; dv += 0.1) L.add({ surface: t.surface, u: t.u + du, v: t.v + dv, w: 0.1, h: 0.1, rot: 0 });
     expect(drawingBeside(L, cups, t)).toBeNull();

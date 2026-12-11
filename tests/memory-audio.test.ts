@@ -4,7 +4,7 @@ import { MemoryClock } from '../src/memory/clock';
 import { CueDispatch } from '../src/memory/cueDispatch';
 import { MemoryPlaybackController } from '../src/memory/MemoryPlaybackController';
 import { FULL } from '../src/memory/compose';
-import type { CueSheet } from '../src/memory/cueSheet';
+import type { CueSheet, VoiceCue } from '../src/memory/cueSheet';
 import type { Marker, TimelineSource } from '../src/memory/types';
 
 import { FakeCtx, FakeNode, FakeParam, FakeSource } from './fakeAudio';
@@ -401,7 +401,7 @@ describe("the woodland's cut, driven as the App drives it (one reading of the au
      *  opened on takes (frames are uneven: QA measured the cut 0.3 s out from one). */
     pause?: [number, number];
     pauseFrame?: number;
-    /** Held by hand (the editor) at 30 s, at this position, then played on. */
+    /** Held by hand (a capture) at 30 s, at this position, then played on. */
     seek?: number;
     /** Let go (looked away from) at this position. */
     letGo?: number;
@@ -827,7 +827,7 @@ describe('a voice that could not be loaded', () => {
         ctx: ctx as unknown as BaseAudioContext, out: new FakeNode(ctx) as unknown as AudioNode,
         load: async () => null as unknown as AudioBuffer, // the take would not fetch or decode
         impulse: () => ({}) as AudioBuffer, intensity: 1, where: () => [0, 0, 0], caption: (t) => captions.push(t),
-        fallback: preview ? (cue) => void stoodIn.push(cue.text ?? '') : undefined,
+        ...(preview ? { fallback: (cue: VoiceCue) => void stoodIn.push(cue.text ?? '') } : {}),
       };
       const audio = new MemoryAudio(host, sheet, markers);
       await audio.prepare();

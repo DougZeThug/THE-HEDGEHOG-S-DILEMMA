@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PHRASES } from '../src/content/phrases';
-import { layoutPhrases, layoutOf, overlaps, surfaceSize, RESERVED, SurfaceLayout, drawingSpots, type Placement } from '../src/world/layout';
+import { layoutPhrases, overlaps, surfaceSize, RESERVED, SurfaceLayout, drawingSpots, type Placement } from '../src/world/layout';
 import { DRAWINGS } from '../src/content/drawings';
 import { Rng } from '../src/core/rng';
 
@@ -12,7 +12,7 @@ const measure = (p: (typeof PHRASES)[number]) => {
 };
 
 describe('wall layout', () => {
-  const m = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
+  const m = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values()).placements;
   it('places every placeable phrase inside its surface', () => {
     for (const p of PHRASES) {
       if (p.tier === 'annotation') continue;
@@ -40,7 +40,7 @@ describe('wall layout', () => {
     }
   });
   it('is deterministic', () => {
-    const m2 = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
+    const m2 = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values()).placements;
     for (const [id, pl] of m) expect(m2.get(id)).toEqual(pl);
   });
   it('finds a place beside a phrase for annotations', () => {
@@ -147,8 +147,7 @@ describe('a line under another, inside a place on its wall (the line where the p
     let written = 0, tried = 0;
     for (const surface of ['north', 'east', 'south', 'west'] as const)
       for (let i = 0; i < 15; i++) {
-        const lay = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
-        const layout = layoutOf(lay);
+        const { placements: lay, layout } = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values());
         const size = surfaceSize(surface);
         // The woodland's line, written near where the visitor looks (as WallText.write's `near`).
         const rect = layout.findIn(surface, 0.9, 0.17, [(0.6 + (i / 14) * (size.w - 1.2)) / size.w - 0.08, (0.6 + (i / 14) * (size.w - 1.2)) / size.w + 0.08], [1.1 + (i % 3) * 0.35, 1.6 + (i % 3) * 0.35], 0.03, 200)

@@ -1,23 +1,13 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { clamp } from '../../core/math';
 
-/**
- * Sinking into a living memory (docs/reviews/2026-10-woodland.md). A full-screen pass, after
- * the room is tone-mapped and before the grade (so the room and the memory share one grain and
- * vignette). It draws the memory's painting (its render target) where the painting is on the
- * screen: at first exactly over its place on the wall (the four corners of the wall's quad,
- * projected), then, as `immerse` rises, spreading out from there until it covers the view, and
- * back again. One continuous homography: the wall's painting becomes the world without a cut.
- *
- * Its edge is ragged and soft (the noise the wall's mask uses), or torn (hard: the film), its
- * corners rounded (no corner is ever seen: image 3 has none), wide while it grows, the wall's own
- * painting and pencil showing through it (the creative director's and the skeptic's reviews,
- * 2026-10-18). As it shows, the wall's painting (pigment in the plaster) becomes the painting's own
- * light, at its place, over a second and more; only then does it open out (cinematic and creative
- * reviews, 2026-10-17: the painting's light grows, then its frame; never a pop).
- */
-const ImmersionShader = {
-  uniforms: {
+/** A living painting's edge, carried out of the wall: torn (hard and ragged: a film), a soft brush, or a shadow's (no raggedness, a wide fall). */
+export type Edge = 'torn' | 'soft' | 'shade';
+
+/** The immersion's uniforms, typed (a fresh set for each pass). */
+function immersionUniforms() {
+  return {
     tDiffuse: { value: null as THREE.Texture | null },
     uScene: { value: null as THREE.Texture | null },
     uNoise: { value: null as THREE.Texture | null },
@@ -39,7 +29,25 @@ const ImmersionShader = {
     uZoom: { value: new THREE.Vector3(0.5, 0.5, 1) },
     /** The part of the painting the render target holds (x0, y0, w, h). */
     uView: { value: new THREE.Vector4(0, 0, 1, 1) },
-  },
+  };
+}
+
+/**
+ * Sinking into a living memory (docs/reviews/2026-10-woodland.md). A full-screen pass, after
+ * the room is tone-mapped and before the grade (so the room and the memory share one grain and
+ * vignette). It draws the memory's painting (its render target) where the painting is on the
+ * screen: at first exactly over its place on the wall (the four corners of the wall's quad,
+ * projected), then, as `immerse` rises, spreading out from there until it covers the view, and
+ * back again. One continuous homography: the wall's painting becomes the world without a cut.
+ *
+ * Its edge is ragged and soft (the noise the wall's mask uses), or torn (hard: the film), its
+ * corners rounded (no corner is ever seen: image 3 has none), wide while it grows, the wall's own
+ * painting and pencil showing through it (the creative director's and the skeptic's reviews,
+ * 2026-10-18). As it shows, the wall's painting (pigment in the plaster) becomes the painting's own
+ * light, at its place, over a second and more; only then does it open out (cinematic and creative
+ * reviews, 2026-10-17: the painting's light grows, then its frame; never a pop).
+ */
+const ImmersionShader = {
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -83,16 +91,20 @@ const ImmersionShader = {
 
 export class Immersion {
   readonly pass: ShaderPass;
+  readonly u: ReturnType<typeof immersionUniforms>;
   /** Painting uv corners on the screen (screen uv), last computed. */
   private readonly quad = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
 
   constructor(noise: THREE.Texture) {
-    this.pass = new ShaderPass(ImmersionShader);
-    this.pass.uniforms.uNoise.value = noise;
-  }
-
-  get u() {
-    return this.pass.uniforms;
+    // Built from its own material, so the uniforms keep their types (ShaderPass's are untyped).
+    this.u = immersionUniforms();
+    this.pass = new ShaderPass(new THREE.ShaderMaterial({
+      name: 'unspecified',
+      uniforms: this.u,
+      vertexShader: ImmersionShader.vertexShader,
+      fragmentShader: ImmersionShader.fragmentShader,
+    }));
+    this.u.uNoise.value = noise;
   }
 
   /** Nothing to draw: the pass is skipped. */
@@ -106,7 +118,7 @@ export class Immersion {
    * One frame. `wall`: the painting's corners on the screen (screen uv; 00, 10, 11, 01), or null
    * if the wall's quad is behind the eye. `immerse` 0..1. `aspect`: the screen's (w / h).
    */
-  set(o: { scene: THREE.Texture; wall: THREE.Vector2[] | null; immerse: number; show: number; aspect: number; paint: number; focus: [number, number]; scale?: number; zoom: THREE.Vector3; view: THREE.Vector4; seed: number; torn?: boolean; shade?: boolean }): void {
+  set(o: { scene: THREE.Texture; wall: THREE.Vector2[] | null; immerse: number; show: number; aspect: number; paint: number; focus: [number, number]; scale?: number; zoom: THREE.Vector3; view: THREE.Vector4; seed: number; edge: Edge }): void {
     const u = this.u;
     if (o.show <= 0 || (!o.wall && o.immerse <= 0)) {
       this.off();
@@ -116,14 +128,14 @@ export class Immersion {
     u.uScene.value = o.scene;
     u.uShow.value = o.show;
     u.uSeed.value = o.seed;
-    u.uTorn.value = o.torn ? 1 : 0;
-    u.uShade.value = o.shade ? 1 : 0;
+    u.uTorn.value = o.edge === 'torn' ? 1 : 0;
+    u.uShade.value = o.edge === 'shade' ? 1 : 0;
     u.uAspect.value = o.paint;
-    (u.uZoom.value as THREE.Vector3).copy(o.zoom);
-    (u.uView.value as THREE.Vector4).copy(o.view);
+    u.uZoom.value.copy(o.zoom);
+    u.uView.value.copy(o.view);
     // (`immerse` arrives eased already: eased again, nine tenths of the opening out fell in two
     // thirds of a second, the threshold's briefest phase: cinematic review, 2026-10-18.)
-    const k = clamp01(o.immerse);
+    const k = clamp(o.immerse);
     // (`scale`: closer than just covering, e.g. a portrait phone's view of a drawing that is wider than tall)
     const full = coverQuad(o.aspect, o.paint, o.focus, 1.06 * (o.scale ?? 1));
     const from = o.wall ?? full.map((p) => p.clone().sub(new THREE.Vector2(0.5, 0.5)).multiplyScalar(0.3).add(new THREE.Vector2(0.5, 0.5)));
@@ -132,7 +144,7 @@ export class Immersion {
     // the overscan as it settles (never a strip of plaster left at the screen's edge once inside).
     u.uEdge.value = 0.18 - 0.168 * k;
     const h = squareToQuad(this.quad);
-    (u.uH.value as THREE.Matrix3).copy(h.invert());
+    u.uH.value.copy(h.invert());
   }
 
   /** The painting's corners on the screen now (for the window's crossfade, tests and captures). */
@@ -142,11 +154,10 @@ export class Immersion {
 
   /** Screen uv → painting uv, as last set (identity-free: check `pass.enabled`). */
   get screenToPainting(): THREE.Matrix3 {
-    return this.u.uH.value as THREE.Matrix3;
+    return this.u.uH.value;
   }
 }
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /** Narrower than this (width / height), a screen is upright: it sees a column of the painting. */
 export const UPRIGHT = 0.9;

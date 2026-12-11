@@ -6,15 +6,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { approach } from '../core/math';
 import type { Environment } from '../state/Director';
 
-/**
- * One quiet grading pass: saturation, a vignette that deepens at extremes, film grain,
- * near-black when the room needs it, and the white-out of arrival. It runs after OutputPass,
- * in display space (tone-mapped, sRGB), where its thresholds were tuned: luma rather than
- * luminance, which is what grain and vignette want. (Folding OutputPass into this pass would
- * save one full-screen pass; deferred until it can be measured on a real phone.)
- */
-const GradeShader = {
-  uniforms: {
+/** The grade's uniforms, typed (a fresh set for each pass). */
+function gradeUniforms() {
+  return {
     tDiffuse: { value: null as THREE.Texture | null },
     uSaturation: { value: 1 },
     uDarkness: { value: 0 },
@@ -27,7 +21,17 @@ const GradeShader = {
     uGrain: { value: 0.035 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
-  },
+  };
+}
+
+/**
+ * One quiet grading pass: saturation, a vignette that deepens at extremes, film grain,
+ * near-black when the room needs it, and the white-out of arrival. It runs after OutputPass,
+ * in display space (tone-mapped, sRGB), where its thresholds were tuned: luma rather than
+ * luminance, which is what grain and vignette want. (Folding OutputPass into this pass would
+ * save one full-screen pass; deferred until it can be measured on a real phone.)
+ */
+const GradeShader = {
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -78,8 +82,9 @@ const GradeShader = {
 
 export class Post {
   readonly composer: EffectComposer;
-  private grade: ShaderPass;
-  private cur = { sat: 1, dark: 0 };
+  private readonly grade: ShaderPass;
+  private readonly u = gradeUniforms();
+  private readonly cur = { sat: 1, dark: 0 };
   /** 1 = full white, 0 = the room. */
   white = 0;
   /** 1 = the black of the title card (the opening), 0 = the room. */
@@ -90,7 +95,7 @@ export class Post {
   depart = 0;
   reducedMotion = false;
   intensityScale = 1;
-  /** Film grain and vignette strengths (the ?tune panel changes them live). */
+  /** Film grain and vignette strengths (the look's). */
   grain = 0.032;
   vignette = 0.32;
   /** The vignette's shape (Look.vigLow). */
@@ -122,7 +127,13 @@ export class Post {
     this.outputPass = new OutputPass();
     this.composer.addPass(this.roomPass);
     this.composer.addPass(this.outputPass);
-    this.grade = new ShaderPass(GradeShader);
+    // Built from its own material, so the uniforms keep their types (ShaderPass's are untyped).
+    this.grade = new ShaderPass(new THREE.ShaderMaterial({
+      name: 'unspecified',
+      uniforms: this.u,
+      vertexShader: GradeShader.vertexShader,
+      fragmentShader: GradeShader.fragmentShader,
+    }));
     this.composer.addPass(this.grade);
   }
 
@@ -148,7 +159,7 @@ export class Post {
   setSize(w: number, h: number, pr: number) {
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
-    this.grade.uniforms.uRes.value.set(w * pr, h * pr);
+    this.u.uRes.value.set(w * pr, h * pr);
   }
 
   update(dt: number, env: Environment, time: number) {
@@ -156,7 +167,7 @@ export class Post {
     // Gentle mode keeps the darkest extremes in reserve.
     const darkTarget = Math.max(env.darkness * (0.55 + 0.45 * this.intensityScale), this.depart, this.scoreDark);
     this.cur.dark = approach(this.cur.dark, darkTarget, dt, this.depart > 0 ? 2.5 : 4);
-    const u = this.grade.uniforms;
+    const u = this.u;
     const im = this.immersed;
     u.uSaturation.value = this.cur.sat + (1 - this.cur.sat) * im;
     u.uDarkness.value = this.cur.dark * (1 - im);

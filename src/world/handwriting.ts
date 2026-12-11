@@ -2,17 +2,10 @@ import type { Hand } from '../content/types';
 import { Rng, hashString } from '../core/rng';
 
 /**
- * When each character of a piece of writing is put down: pure, deterministic timing, no
- * rendering. The baked texture records, for every inked pixel, which word it belongs to and
- * how far through that word it lies; the shader shows a pixel once the hand has reached it.
- *
- * Two kinds of timing:
- *  - a hand writing on its own: letter by letter at the pace of that implement, slower on
- *    wide letters, a breath between words, a longer pause at a comma or a full stop, and now
- *    and then a hesitation before a word;
- *  - a hand writing down what a voice is saying: each word starts when it is heard (never
- *    before), but a hand can't write as fast as people speak, so it falls a little behind and
- *    catches up in the pauses. Pauses in the speech stay pauses in the writing.
+ * When each character of a piece of writing is put down by a hand writing on its own: pure,
+ * deterministic timing, no rendering. Letter by letter at the pace of that implement, slower on
+ * wide letters, a breath between words, a longer pause at a comma or a full stop, and now and
+ * then a hesitation before a word. (A hand following a voice: WallText.speechPlan.)
  */
 
 /** Seconds per character of an average letter, by implement. */
@@ -46,8 +39,6 @@ export interface Timing {
   words: Word[];
   /** Seconds from the first stroke to the last. */
   duration: number;
-  /** True when the hand is following a recorded voice. */
-  speech?: boolean;
 }
 
 /** The words of a text as character ranges. */
@@ -92,52 +83,4 @@ export function handTiming(text: string, hand: Hand, key: string): Timing {
     t += d;
   }
   return finish(text, chars);
-}
-
-/**
- * A hand writing down speech. `speech` is the recording's character timing (start, end in
- * seconds from the start of the file), aligned to exactly this text.
- */
-export function speechTiming(text: string, hand: Hand, key: string, speech: [number, number][]): Timing {
-  const own = handTiming(text, hand, key);
-  const chars: [number, number][] = text.split('').map(() => [0, 0]);
-  let free = 0;
-  for (const wd of own.words) {
-    const heardStart = speech[wd.i0]?.[0] ?? free;
-    const heardEnd = speech[wd.i1 - 1]?.[1] ?? heardStart;
-    // Never before it is heard; never faster than about 1.6× the hand's own pace.
-    const start = Math.max(heardStart, free);
-    const ownDur = Math.max(0.05, wd.end - wd.start);
-    const dur = Math.max(heardEnd - heardStart, ownDur / 1.6);
-    const scale = dur / ownDur;
-    for (let i = wd.i0; i < wd.i1; i++) chars[i] = [start + (own.chars[i][0] - wd.start) * scale, start + (own.chars[i][1] - wd.start) * scale];
-    free = start + dur + 0.05;
-  }
-  // Spaces sit at the end of the word before them.
-  for (let i = 0; i < text.length; i++) if (text[i] === ' ' && i > 0) chars[i] = [chars[i - 1][1], chars[i - 1][1]];
-  return { ...finish(text, chars), speech: true };
-}
-
-/** Maximum words a single piece of writing can time separately (the shader's array size). */
-export const MAX_WORDS = 32;
-
-/**
- * Per-word [start, end] for the shader, with words past `upto` never written (a sentence
- * nobody finished). Longer texts share the last slot.
- */
-export function wordSlots(t: Timing, upto = Infinity): [number, number][] {
-  const out: [number, number][] = [];
-  for (let k = 0; k < MAX_WORDS; k++) {
-    const wd = t.words[k];
-    if (!wd) out.push([1e6, 1e6]);
-    else if (k >= upto) out.push([1e6, 1e6]);
-    else if (k === MAX_WORDS - 1 && t.words.length > MAX_WORDS) out.push([wd.start, t.words[t.words.length - 1].end]);
-    else out.push([wd.start, wd.end]);
-  }
-  return out;
-}
-
-/** Index of a word's slot in the shader (words beyond the array share the last slot). */
-export function slotOf(wordIndex: number): number {
-  return Math.min(wordIndex, MAX_WORDS - 1);
 }

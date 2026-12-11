@@ -23,7 +23,7 @@ const probe = document.createElement('canvas');
 if (!probe.getContext('webgl2')) {
   unsupported('this room needs WebGL2, which this browser does not offer');
 } else {
-  new App().boot().catch((e) => {
+  new App().boot().catch((e: unknown) => {
     console.error(e);
     unsupported('the room could not be built in this browser');
   });

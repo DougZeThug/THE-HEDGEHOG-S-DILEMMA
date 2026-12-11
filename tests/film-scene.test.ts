@@ -86,15 +86,15 @@ describe('a film as a living memory', () => {
 
   it('held: paused on the middle of the exact frame, and drawn only when something changed', () => {
     const { video, scene } = make();
-    expect(scene.update(gl, 5, { 'scene.film': 0 }, { view })).toBe(true);
+    expect(scene.update(gl, { 'scene.film': 0 }, { view })).toBe(true);
     expect(video.paused).toBe(true);
     expect(video.currentTime).toBeCloseTo(0.5 / 24, 9);
     // The same time again (a held memory): nothing new, no draw, no seek.
     const seeks = video.seeks.length;
-    expect(scene.update(gl, 5, { 'scene.film': 0 }, { view })).toBe(false);
+    expect(scene.update(gl, { 'scene.film': 0 }, { view })).toBe(false);
     expect(video.seeks.length).toBe(seeks);
     // A seek elsewhere (scrubbing): straight to that frame, still paused.
-    scene.update(gl, 5, { 'scene.film': 12.51 }, { view });
+    scene.update(gl, { 'scene.film': 12.51 }, { view });
     expect(video.paused).toBe(true);
     expect(video.currentTime).toBeCloseTo(300.5 / 24, 9);
   });
@@ -117,25 +117,25 @@ describe('a film as a living memory', () => {
     const scene = new FilmScene({ video: v as unknown as HTMLVideoElement, fps: 24, frames: 708 }, { width: 16, height: 16, reduced: false, close: [[132, 378]] });
     const at = (frame: number) => ({ 'scene.film': (frame + 0.5) / 24 });
     // Held on the close-up's last frame, landed.
-    scene.update(gl, 0, at(377), { view });
+    scene.update(gl, at(377), { view });
     v.land();
-    scene.update(gl, 0, at(377), { view });
+    scene.update(gl, at(377), { view });
     expect(scene.choose()).toBe(1);
     // The wide's first frame asked for: while its seek lands, the close-up is what is on the screen.
-    scene.update(gl, 0, at(378), { view });
+    scene.update(gl, at(378), { view });
     expect(v.seeking).toBe(true);
     expect(scene.choose()).toBe(1);
-    scene.update(gl, 0, at(378), { view });
+    scene.update(gl, at(378), { view });
     expect(scene.choose()).toBe(1);
     // Landed: sent, and framed as the wide.
     v.land();
-    expect(scene.update(gl, 0, at(378), { view })).toBe(true);
+    expect(scene.update(gl, at(378), { view })).toBe(true);
     expect(scene.choose()).toBe(0);
   });
 
   it("a held position doesn't play, however the memory's clock runs on", () => {
     const { video, scene } = make();
-    for (let i = 0; i < 30; i++) scene.update(gl, 20 + i / 60, { 'scene.film': 6 }, { view });
+    for (let i = 0; i < 30; i++) scene.update(gl, { 'scene.film': 6 }, { view });
     expect(video.plays).toBe(0);
     expect(video.paused).toBe(true);
     expect(video.currentTime).toBeCloseTo((6 * 24 + 0.5) / 24, 9);
@@ -190,14 +190,14 @@ describe('a film as a living memory', () => {
       const scene = new FilmScene({ video: v as unknown as HTMLVideoElement, fps, frames: Math.round(FILM_SECONDS * fps) }, { width: 16, height: 16, reduced: false });
       let off = 0, n = 0, behind = 0;
       let film = 0;
-      scene.update(gl, FILM_AT, { 'scene.film': 0 }, { view });
+      scene.update(gl, { 'scene.film': 0 }, { view });
       for (let ms = 0; ms < (FILM_SECONDS - 0.5) * 1000; ms += 1000 / 60) {
         now = ms;
         // (one long frame of 150 ms, as a busy page has)
         const step = Math.abs(ms - 15000) < 8 ? 1000 / 60 + 150 : 1000 / 60;
         v.tick(step);
         film += step / 1000;
-        scene.update(gl, FILM_AT + film, { 'scene.film': film }, { view });
+        scene.update(gl, { 'scene.film': film }, { view });
         await Promise.resolve();
         await Promise.resolve();
         n++;
@@ -229,19 +229,19 @@ describe('a film as a living memory', () => {
 
   it('a seek that lands later is drawn when it lands', () => {
     const { video, scene } = make();
-    scene.update(gl, 5, { 'scene.film': 3 }, { view });
-    expect(scene.update(gl, 5, { 'scene.film': 3 }, { view })).toBe(false);
+    scene.update(gl, { 'scene.film': 3 }, { view });
+    expect(scene.update(gl, { 'scene.film': 3 }, { view })).toBe(false);
     video.fire('seeked');
-    expect(scene.update(gl, 5, { 'scene.film': 3 }, { view })).toBe(true);
+    expect(scene.update(gl, { 'scene.film': 3 }, { view })).toBe(true);
   });
 
   it('playing: plays from the right frame, and is pulled back when it drifts', async () => {
     const { video, scene } = make();
     let t = 20;
     const film = (x: number) => ({ 'scene.film': x - FILM_AT });
-    scene.update(gl, t, film(t), { view });
+    scene.update(gl, film(t), { view });
     t += 1 / 60;
-    scene.update(gl, t, film(t), { view });
+    scene.update(gl, film(t), { view });
     await settle();
     expect(video.plays).toBe(1);
     expect(video.paused).toBe(false);
@@ -250,7 +250,7 @@ describe('a film as a living memory', () => {
     for (let i = 0; i < 120; i++) {
       t += 1 / 60;
       video.advance(1 / 60);
-      scene.update(gl, t, film(t), { view });
+      scene.update(gl, film(t), { view });
     }
     expect(video.seeks.length).toBe(seeks);
     // A stall in the decoder (a fifth of a second behind): taken up by the rate, without a seek.
@@ -259,7 +259,7 @@ describe('a film as a living memory', () => {
     for (let i = 0; i < 240; i++) {
       t += 1 / 60;
       video.advance(1 / 60);
-      scene.update(gl, t, film(t), { view });
+      scene.update(gl, film(t), { view });
     }
     expect(video.seeks.length).toBe(quiet);
     expect(Math.abs(video.currentTime - (t - FILM_AT))).toBeLessThan(1 / 24);
@@ -267,31 +267,31 @@ describe('a film as a living memory', () => {
     // Most of a second behind: one seek, aimed ahead of the clock (it takes time to land).
     video.stall(0.8);
     t += 1 / 60;
-    scene.update(gl, t, film(t), { view });
+    scene.update(gl, film(t), { view });
     expect(video.seeks.length).toBe(quiet + 1);
     expect(video.currentTime).toBeGreaterThan(t - FILM_AT);
     // Paused (a held memory): the video pauses too.
-    scene.update(gl, t, film(t), { view });
+    scene.update(gl, film(t), { view });
     expect(video.paused).toBe(true);
   });
 
   it('a refused play steps the film frame by frame; an interrupted one does not', async () => {
     const a = make();
     a.video.refuse = 'AbortError';
-    a.scene.update(gl, 20, { 'scene.film': 5 }, { view });
-    a.scene.update(gl, 20 + 1 / 60, { 'scene.film': 5 + 1 / 60 }, { view });
+    a.scene.update(gl, { 'scene.film': 5 }, { view });
+    a.scene.update(gl, { 'scene.film': 5 + 1 / 60 }, { view });
     await settle();
     a.video.refuse = null;
-    a.scene.update(gl, 20 + 2 / 60, { 'scene.film': 5 + 2 / 60 }, { view });
+    a.scene.update(gl, { 'scene.film': 5 + 2 / 60 }, { view });
     await settle();
     expect(a.video.paused).toBe(false);
     const b = make();
     b.video.refuse = 'NotAllowedError';
-    b.scene.update(gl, 20, { 'scene.film': 5 }, { view });
-    b.scene.update(gl, 20 + 1 / 60, { 'scene.film': 5 + 1 / 60 }, { view });
+    b.scene.update(gl, { 'scene.film': 5 }, { view });
+    b.scene.update(gl, { 'scene.film': 5 + 1 / 60 }, { view });
     await settle();
     b.video.refuse = null;
-    for (let i = 2; i < 10; i++) b.scene.update(gl, 20 + i / 60, { 'scene.film': 5 + i / 60 }, { view });
+    for (let i = 2; i < 10; i++) b.scene.update(gl, { 'scene.film': 5 + i / 60 }, { view });
     await settle();
     expect(b.video.plays).toBe(1);
     expect(b.video.paused).toBe(true);
@@ -303,8 +303,8 @@ describe('a film as a living memory', () => {
 
   it('its last frame is held, not played past', () => {
     const { video, scene } = make();
-    scene.update(gl, 50, { 'scene.film': FILM_SECONDS }, { view });
-    scene.update(gl, 50 + 1 / 60, { 'scene.film': FILM_SECONDS }, { view });
+    scene.update(gl, { 'scene.film': FILM_SECONDS }, { view });
+    scene.update(gl, { 'scene.film': FILM_SECONDS }, { view });
     expect(video.paused).toBe(true);
     expect(video.currentTime).toBeCloseTo((FILM_SECONDS * 24 - 0.5) / 24, 9);
   });
@@ -372,7 +372,7 @@ describe('a film as a living memory', () => {
     scene.dispose();
     expect(video.paused).toBe(true);
     expect(video.src).toBe('');
-    expect(scene.update(gl, 1, { 'scene.film': 1 }, { view })).toBe(false);
+    expect(scene.update(gl, { 'scene.film': 1 }, { view })).toBe(false);
   });
 
   it('chooses VP9 where it plays, else H.264, else nothing; on WebKit, H.264 first', () => {

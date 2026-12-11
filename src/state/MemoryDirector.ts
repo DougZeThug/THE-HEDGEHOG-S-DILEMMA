@@ -1,6 +1,8 @@
-import { ALL_MEMORIES, HEART_IDS, HEART_EARLIEST, MEMORY_BY_PHRASE, linesOf, type SceneMemory } from '../content/memories';
+import { ALL_MEMORIES, HEART_IDS, HEART_EARLIEST, MEMORY_BY_ID, MEMORY_BY_PHRASE, linesOf, type SceneMemory } from '../content/memories';
 import { VIGNETTE_BY_ID, chooseVariant, spokenLines, type Echo, type VariantContext } from '../content/vignettes';
 import { chooseVoices, voicesId } from '../content/memory-voices';
+import type { Cue } from './cues';
+import { must } from '../core/must';
 
 /**
  * When a living memory may open (docs/memories.md; decisions in
@@ -55,16 +57,8 @@ export interface SceneState {
   finished?: (phraseId: string) => boolean;
 }
 
-export interface SceneStart {
-  id: string;
-  phraseId: string;
-  variant: string;
-  minHold: number;
-  maxHold: number;
-  kind?: 'vignette';
-  /** A painted memory's overheard voices: which version (memory-voices.ts), if it has any. */
-  voices?: string;
-}
+/** A memory begun: the cue that opens it. */
+export type SceneStart = Extract<Cue, { type: 'vignette' | 'memory-scene' }>;
 
 /** Something a vignette left to come back later in the visit. */
 export interface PendingEcho {
@@ -76,14 +70,14 @@ export interface PendingEcho {
 
 /** Seconds a vignette keeps from the end of any other memory (more after one of its tone). */
 export const VIGNETTE_APART = 90;
-export const SAME_TONE_APART = 150;
+const SAME_TONE_APART = 150;
 /**
  * Never three in five minutes: at most this many vignettes begun in any `VIGNETTE_WINDOW` seconds.
  * (With more than one way into some, a settled visitor met three late in a visit; three close
  * together is the pushing the room never does: interaction review, 2026-10-27.)
  */
 export const VIGNETTE_WINDOW = 300;
-export const VIGNETTES_IN_WINDOW = 2;
+const VIGNETTES_IN_WINDOW = 2;
 
 interface Track {
   armed: boolean;
@@ -108,28 +102,29 @@ interface Track {
 }
 
 /** A look this long begins a vignette whose line the room has just pointed at (or that is owed). */
-export const EASY_LOOK = 1.5;
+const EASY_LOOK = 1.5;
 /** The room points at a line (an offer, or a line written again) at most this often… */
-export const POINT_APART = 120;
+const POINT_APART = 120;
 /** …this many times a visit (the painted memories' offers included)… */
-export const POINTS_PER_VISIT = 3;
+const POINTS_PER_VISIT = 3;
 /** …and never this soon after a vignette has ended. */
-export const POINT_AFTER_VIGNETTE = 60;
-/** The memories that can be a visit's heart. */
-const HEARTS: ReadonlySet<string> = HEART_IDS;
+const POINT_AFTER_VIGNETTE = 60;
 /** A heart pointed at and let be this long no longer keeps the others back. */
 export const HEART_LAPSE = 120;
 /** A heart pointed at and not taken up is written again once, no sooner than this. */
 export const HEART_REINK = 30;
 /** The heart keeps this far from the last pointing, the last memory and the last vignette. */
-export const HEART_POINT_APART = 45;
+const HEART_POINT_APART = 45;
 
 /** What the room points at: a line written alone where the visitor looks, or (`reink`) one already there, written again. */
 /** `key`: a re-ink of a line written alone for it (`memory:<phrase>`), not of the phrase in its own place. */
 export type OfferPick = SceneMemory & { reink?: boolean; key?: string };
 
+/** What the visitor has done, before anything (no variant context given). */
+const FIRST_VISIT: Omit<VariantContext, 'seen'> = { visits: 1, field: {}, motifs: [], withdrew: false };
+
 export class MemoryDirector {
-  private tracks = new Map<string, Track>();
+  private readonly tracks = new Map<string, Track>();
   /** `voiced`: a painted memory begun with overheard voices of its own. */
   active: { id: string; since: number; voiced?: boolean } | null = null;
   private cooldownUntil = -Infinity;
@@ -137,7 +132,7 @@ export class MemoryDirector {
   /** When the last memory (any) ended; kitchen-light's too, reported by the Director. */
   lastEnded = -Infinity;
   /** When each vignette of this visit began. */
-  private vignetteStarts: number[] = [];
+  private readonly vignetteStarts: number[] = [];
   /** The tone of the last vignette heard this visit. */
   private lastTone: string | null = null;
   /** Vignettes whose voices are recorded and approved (null: all, as in tests and previews). */
@@ -176,9 +171,9 @@ export class MemoryDirector {
     const t = this.tracks.get(id);
     if (!t || t.played || id === this.heart) return;
     if (this.heart) {
-      const was = this.tracks.get(this.heart)!;
+      const was = must(this.tracks, this.heart);
       if (was.offered || was.played) return;
-      was.notBefore = Math.max(was.notBefore, ALL_MEMORIES.find((m) => m.id === this.heart)!.earliest);
+      was.notBefore = Math.max(was.notBefore, must(MEMORY_BY_ID, this.heart).earliest);
     }
     this.heart = id;
     t.notBefore = Math.max(HEART_EARLIEST, notBefore);
@@ -187,7 +182,7 @@ export class MemoryDirector {
   /** The heart is chosen, may come now, and its line hasn't been pointed at yet. */
   heartDue(now: number): boolean {
     if (!this.heart) return false;
-    const t = this.tracks.get(this.heart)!;
+    const t = must(this.tracks, this.heart);
     return !t.offered && !t.played && now >= Math.max(HEART_EARLIEST, t.notBefore);
   }
 
@@ -217,7 +212,7 @@ export class MemoryDirector {
 
   /** Has this visit's heart been begun (or is it playing)? */
   get heartPlayed(): boolean {
-    return !!this.heart && this.tracks.get(this.heart)!.played;
+    return !!this.heart && must(this.tracks, this.heart).played;
   }
 
   /** The earliest it may come this visit (sooner for the heart). */
@@ -227,12 +222,17 @@ export class MemoryDirector {
 
   /** Forgotten (the visitor asked): what was heard on earlier visits, and this one, no longer counts. */
   forgetCounts(): void {
-    for (const k of Object.keys(this.counts)) delete this.counts[k];
+    this.counts = {};
+  }
+
+  /** How many times it has been heard or watched, on this visit or before. */
+  private seen(id: string): number {
+    return this.counts[id] ?? 0;
   }
 
   /** Heard or watched, on this visit or before. */
   heard(id: string): boolean {
-    return (this.counts[id] ?? 0) > 0;
+    return this.seen(id) > 0;
   }
 
   /** A vignette begun that never played (its cue lost, or withdrawn unseen to come again) holds no place in the window. */
@@ -260,7 +260,7 @@ export class MemoryDirector {
   tapped(phraseId: string): void {
     const m = MEMORY_BY_PHRASE.get(phraseId);
     if (!m) return;
-    const t = this.tracks.get(m.id)!;
+    const t = must(this.tracks, m.id);
     if (t.played) return;
     t.line = phraseId;
     t.armed = true;
@@ -285,7 +285,7 @@ export class MemoryDirector {
     if (m.kind === 'vignette' && !this.isAvailable(m.id)) return false;
     // Nor a painted memory once another has ended the arc: none comes now, so its line is the room's.
     if (this.arcEnded(m)) return false;
-    return !this.tracks.get(m.id)!.played;
+    return !must(this.tracks, m.id).played;
   }
 
   /** Has any scene played (or is one playing) this visit? */
@@ -299,12 +299,12 @@ export class MemoryDirector {
   }
 
   private painted(id: string): boolean {
-    return ALL_MEMORIES.find((m) => m.id === id)?.kind !== 'vignette';
+    return MEMORY_BY_ID.get(id)?.kind !== 'vignette';
   }
 
   /** A memory of the kitchen has been heard this visit (the kitchen-light memory then waits). */
   get kitchenTaken(): boolean {
-    return ALL_MEMORIES.some((m) => m.group === 'kitchen' && this.tracks.get(m.id)!.played);
+    return ALL_MEMORIES.some((m) => m.group === 'kitchen' && must(this.tracks, m.id).played);
   }
 
   /**
@@ -315,7 +315,7 @@ export class MemoryDirector {
   claimsVoice(phraseId: string): boolean {
     for (const def of VIGNETTE_BY_ID.values()) {
       if (!def.lines.some((l) => l.phraseId === phraseId)) continue;
-      if (!this.tracks.get(def.id)!.played && this.isAvailable(def.id)) return true;
+      if (!must(this.tracks, def.id).played && this.isAvailable(def.id)) return true;
     }
     return false;
   }
@@ -323,11 +323,6 @@ export class MemoryDirector {
   /** Its voices are recorded and kept (or no list was given). */
   isAvailable(id: string): boolean {
     return !this.available || this.available.has(id);
-  }
-
-  /** Is a vignette playing? */
-  get vignetteActive(): boolean {
-    return !!this.active && VIGNETTE_BY_ID.has(this.active.id);
   }
 
   /**
@@ -350,7 +345,7 @@ export class MemoryDirector {
     /** The kitchen-light memory's line has been offered this visit. */
     kitchenOffered?: boolean;
     /** When (a pointing, for the two minutes between them). */
-    kitchenOfferedAt?: number;
+    kitchenOfferedAt?: number | undefined;
     /**
      * Painted memories this visit has earned, best first (docs/reviews/2026-11-core-loop.md): the
      * one whose story rhymes with how the visitor has been with the chair. Ahead of the rest.
@@ -367,8 +362,8 @@ export class MemoryDirector {
     // The heart's line pointed at and not taken up: written again, once, the next time they rest on
     // that wall (half of them were never begun from a single pointing: interaction designer).
     if (this.heart && s.heartFree) {
-      const t = this.tracks.get(this.heart)!;
-      const m = ALL_MEMORIES.find((x) => x.id === this.heart)!;
+      const t = must(this.tracks, this.heart);
+      const m = must(MEMORY_BY_ID, this.heart);
       // (On the wall it was written on, which needn't be its phrase's own: the line written there is
       // the one written again. CodeRabbit, PR #57.)
       if (t.offered && !t.played && !t.reinked && this.heartOfferedAt !== null && s.now - this.heartOfferedAt >= HEART_REINK && !this.heartLapsed(s.now) && this.heartOfferWall !== null && s.facing === this.heartOfferWall && (s.visible?.(m.phraseId) ?? true)) {
@@ -393,7 +388,7 @@ export class MemoryDirector {
     // While it waits, nothing else takes its place.
     if (this.heartDue(s.now) && !heartOk) return null;
     if (!heartOk && (pointed >= POINTS_PER_VISIT || sincePoint < POINT_APART || s.now - this.lastVignetteEnded < POINT_AFTER_VIGNETTE)) return null;
-    const point = <T extends SceneMemory>(m: T, t: Track, reink: boolean): OfferPick => {
+    const point = (m: SceneMemory, t: Track, reink: boolean): OfferPick => {
       // (A line with its own place, found there later, doesn't point at anything: it doesn't spend
       // one of the visit's three pointings, nor make the next wait. Docs/reviews/2026-11-core-loop.md.)
       if (!m.offer?.wall) {
@@ -406,9 +401,15 @@ export class MemoryDirector {
       return reink ? { ...m, reink: true } : m;
     };
     // Painted memories never met first, then owed vignettes (read when they couldn't play), then those never heard on any visit.
-    const owed = (m: SceneMemory) => this.tracks.get(m.id)!.owed && m.kind === 'vignette';
+    const owed = (m: SceneMemory) => must(this.tracks, m.id).owed && m.kind === 'vignette';
     // (The door, once it may come, before other offers: it has a place of its own and is otherwise never found.)
-    const rank = (m: SceneMemory) => (m.offer?.wall ? 0.5 : (this.counts[m.id] ?? 0) === 0 && m.kind !== 'vignette' ? 1 : owed(m) ? 1.5 : (this.counts[m.id] ?? 0) === 0 ? 2 : 3);
+    const rank = (m: SceneMemory) => {
+      if (m.offer?.wall) return 0.5;
+      const unseen = this.seen(m.id) === 0;
+      if (unseen && m.kind !== 'vignette') return 1;
+      if (owed(m)) return 1.5;
+      return unseen ? 2 : 3;
+    };
     const pref = (m: SceneMemory) => {
       const i = s.prefer?.indexOf(m.id) ?? -1;
       return i < 0 ? Infinity : i;
@@ -416,7 +417,7 @@ export class MemoryDirector {
     const order = [...ALL_MEMORIES].sort((a, b) => rank(a) - rank(b) || pref(a) - pref(b));
     if (this.heart) order.unshift(...order.splice(order.findIndex((m) => m.id === this.heart), 1));
     for (const m of order) {
-      const t = this.tracks.get(m.id)!;
+      const t = must(this.tracks, m.id);
       const heart = m.id === this.heart;
       // (Only the heart while it is waiting to be pointed at: nothing else takes its slot.)
       if (heartOk && !heart) continue;
@@ -444,7 +445,9 @@ export class MemoryDirector {
         if (s.now - this.lastOfferAt < m.offer.apart) continue;
       }
       // The pale morning answers the dark: a few seconds after the held silence lifts.
-      if (m.offer.afterDark && !heart && !(s.darkEnded != null ? s.now >= s.darkEnded + 8 : s.now >= 200)) continue;
+      // (No held silence to have ended: from 200 s.)
+      const afterDark = s.darkEnded === null || s.darkEnded === undefined ? s.now >= 200 : s.now >= s.darkEnded + 8;
+      if (m.offer.afterDark && !heart && !afterDark) continue;
       // Already where they are looking: written again there rather than a second time (not a new line).
       if (!m.offer.wall && s.visibleFacing(m.phraseId)) {
         t.offered = true;
@@ -472,7 +475,7 @@ export class MemoryDirector {
    * nearly its time, not yet heard, recorded. With `distance`: and the visitor is near enough for it.
    */
   claimsChair(now = Infinity, finished: (id: string) => boolean = () => true, distance = 0): boolean {
-    return ALL_MEMORIES.some((m) => m.chair && distance <= m.chair.within && !this.tracks.get(m.id)!.played && this.isAvailable(m.id) && !(m.maxSeen !== undefined && (this.counts[m.id] ?? 0) >= m.maxSeen) && now >= m.earliest - 30 && (!m.afterFinished || finished(m.afterFinished)));
+    return ALL_MEMORIES.some((m) => m.chair && distance <= m.chair.within && !must(this.tracks, m.id).played && this.isAvailable(m.id) && this.seen(m.id) < (m.maxSeen ?? Infinity) && now >= m.earliest - 30 && (!m.afterFinished || finished(m.afterFinished)));
   }
 
   /** A preview played and ended: the room goes on; nothing is counted or left behind. */
@@ -485,7 +488,7 @@ export class MemoryDirector {
     const dt = this.last === null ? 0 : Math.max(0, s.now - this.last);
     this.last = s.now;
     for (const m of ALL_MEMORIES) {
-      const t = this.tracks.get(m.id)!;
+      const t = must(this.tracks, m.id);
       if (t.played) continue;
       if (m.chair) {
         // Opened by staying: still (or kneeling) close to the chair, once it may play.
@@ -501,8 +504,9 @@ export class MemoryDirector {
       if (!this.arcAllows(m, s.now, !!s.kitchenPlayed)) continue;
       // A memory with its own place (the door, under the room's drawn door) begins only there.
       if (m.offer?.wall && s.facing !== undefined && s.facing !== m.offer.wall) continue;
-      const looking = !!s.gazeId && lines.includes(s.gazeId);
-      if (looking) t.line = s.gazeId!;
+      const gaze = s.gazeId;
+      const looking = !!gaze && lines.includes(gaze);
+      if (looking) t.line = gaze;
       // Just pointed at, or owed and pointed at again: a shorter look is enough.
       // (Of the painted memories, only the door's line, and the heart's written again in front of them.)
       const easy = m.kind === 'vignette' || !!m.offer?.wall || (m.id === this.heart && t.reinked);
@@ -531,27 +535,25 @@ export class MemoryDirector {
   }
 
   /** A vignette keeps its distance, its phase, and its place (the kitchen is one kitchen). */
-  private vignetteAllows(m: SceneMemory, s: Pick<SceneState, 'now' | 'phase' | 'kitchenPlayed' | 'finished'>): boolean {
+  private vignetteAllows(m: SceneMemory, s: Pick<SceneState, 'now' | 'kitchenPlayed' | 'finished'>): boolean {
     if (m.kind !== 'vignette') return true;
     if (m.afterFinished && !(s.finished?.(m.afterFinished) ?? true)) return false;
     if (s.now - this.lastEnded < (this.lastTone === m.tone ? SAME_TONE_APART : VIGNETTE_APART)) return false;
     if (this.vignetteStarts.filter((at) => s.now - at < VIGNETTE_WINDOW).length >= VIGNETTES_IN_WINDOW) return false;
-    if (m.phases && s.phase && !m.phases.includes(s.phase as never)) return false;
     if (m.group === 'kitchen' && s.kitchenPlayed) return false;
-    if (m.requires && !((this.counts[m.requires.seen] ?? 0) > 0)) return false;
-    if (m.maxSeen !== undefined && (this.counts[m.id] ?? 0) >= m.maxSeen) return false;
+    if (this.seen(m.id) >= (m.maxSeen ?? Infinity)) return false;
     return true;
   }
 
   /** The version of a vignette this visitor meets (painted memories: by how often seen). */
   variantOf(id: string, s?: Pick<SceneState, 'variantCtx'>): string {
     const def = VIGNETTE_BY_ID.get(id);
-    const seen = this.counts[id] ?? 0;
+    const seen = this.seen(id);
     if (!def) {
-      const m = ALL_MEMORIES.find((x) => x.id === id)!;
+      const m = must(MEMORY_BY_ID, id);
       return seen === 0 ? m.variants.first : m.variants.revisit[(seen - 1) % m.variants.revisit.length] ?? m.variants.first;
     }
-    const ctx = s?.variantCtx?.() ?? { visits: 1, field: {}, motifs: [], withdrew: false };
+    const ctx = s?.variantCtx?.() ?? FIRST_VISIT;
     return chooseVariant(def, { ...ctx, seen });
   }
 
@@ -579,7 +581,7 @@ export class MemoryDirector {
    */
   comingSoon(now: number, kitchenPlayed = false): SceneMemory[] {
     return ALL_MEMORIES.filter((m) => {
-      const t = this.tracks.get(m.id)!;
+      const t = must(this.tracks, m.id);
       return m.kind !== 'vignette' && !t.played && !t.offered && now >= this.earliestOf(m) - 60 && this.arcAllows(m, now, kitchenPlayed);
     });
   }
@@ -590,7 +592,7 @@ export class MemoryDirector {
     // The heart needs nothing before it.
     if (m.id === this.heart) return true;
     // The other hearts don't take its place while it waits (unless it was pointed at long ago and let be).
-    if (this.heart && HEARTS.has(m.id) && !this.heartPlayed && !this.heartLapsed(now)) return false;
+    if (this.heart && HEART_IDS.has(m.id) && !this.heartPlayed && !this.heartLapsed(now)) return false;
     // (Another painted memory: a heard vignette doesn't change the visit's arc.)
     const another = kitchenPlayed || [...this.tracks.entries()].some(([id, t]) => id !== m.id && t.played && this.painted(id));
     if (m.arc === 'first') return !another && now <= (m.latest ?? Infinity);
@@ -602,8 +604,8 @@ export class MemoryDirector {
   private arcEnded(m: SceneMemory): boolean {
     if (m.kind === 'vignette') return false;
     // After the heart, the visit's painted arc is complete.
-    if (this.heart && m.id !== this.heart && this.tracks.get(this.heart)!.played) return true;
-    return ALL_MEMORIES.some((x) => x.last && x.id !== m.id && this.tracks.get(x.id)!.played);
+    if (this.heart && m.id !== this.heart && must(this.tracks, this.heart).played) return true;
+    return ALL_MEMORIES.some((x) => x.last && x.id !== m.id && must(this.tracks, x.id).played);
   }
 
   /**
@@ -611,33 +613,33 @@ export class MemoryDirector {
    * still waits with it.
    */
   external(id: string, now: number, voiced = false): void {
-    if (!this.active) this.active = { id, since: now, ...(voiced ? { voiced } : {}) };
+    this.active ??= { id, since: now, ...(voiced ? { voiced } : {}) };
   }
 
-  private begin(m: SceneMemory, now: number, s?: SceneState): SceneStart | null {
+  private begin(m: SceneMemory, now: number, s: SceneState): SceneStart | null {
     const variant = this.variantOf(m.id, s);
     if (m.kind === 'vignette') {
       // Voices not yet recorded (or not yet kept by the artist): it waits, unless this version
       // has none.
-      const def = VIGNETTE_BY_ID.get(m.id)!;
+      const def = must(VIGNETTE_BY_ID, m.id);
       if (this.available && !this.available.has(m.id) && spokenLines(def, variant).length > 0) return null;
     }
-    const t = this.tracks.get(m.id)!;
+    const t = must(this.tracks, m.id);
     t.played = true;
     t.requestedUntil = -Infinity;
     this.active = { id: m.id, since: now };
     if (m.kind === 'vignette') this.vignetteStarts.push(now);
     // Placed beside the line that was read (its own, or another that opens it).
     // (If that line has gone from the wall since, beside one of its lines still there.)
-    const shown = (p: string) => s?.visible(p) ?? true;
+    const shown = (p: string) => s.visible(p);
     const line = t.line && linesOf(m).includes(t.line) && shown(t.line) ? t.line : linesOf(m).find(shown) ?? m.phraseId;
-    if (m.kind === 'vignette') return { id: m.id, phraseId: line, variant, minHold: m.minHold, maxHold: m.maxHold, kind: 'vignette' };
+    if (m.kind === 'vignette') return { type: 'vignette', id: m.id, phraseId: line, variant };
     // Which version of its voices is heard: from what the visitor has done, never by chance.
-    const ctx = s?.variantCtx?.() ?? { visits: 1, field: {}, motifs: [], withdrew: false };
-    const chosen = chooseVoices(m.id, variant, { ...ctx, seen: this.counts[m.id] ?? 0 });
+    const ctx = s.variantCtx?.() ?? FIRST_VISIT;
+    const chosen = chooseVoices(m.id, variant, { ...ctx, seen: this.seen(m.id) });
     const voices = chosen && this.available?.has(voicesId(m.id, variant, chosen)) ? chosen : null;
     if (voices) this.active.voiced = true;
-    return { id: m.id, phraseId: m.phraseId, variant, minHold: m.minHold, maxHold: m.maxHold, ...(voices ? { voices } : {}) };
+    return { type: 'memory-scene', id: m.id, phraseId: m.phraseId, variant, minHold: m.minHold, maxHold: m.maxHold, voices: voices || undefined };
   }
 
   /** Its cue never found room (something else took the moment): not spent, still armed. */
@@ -679,7 +681,7 @@ export class MemoryDirector {
     // A vignette unseen a second time: spent for this visit, but not heard (nothing counted, and
     // nothing left to come back). (A painting withdrawn twice counts: it was there to be seen.)
     if (!seen && VIGNETTE_BY_ID.has(id)) return false;
-    this.counts[id] = (this.counts[id] ?? 0) + 1;
+    this.counts[id] = this.seen(id) + 1;
     const def = VIGNETTE_BY_ID.get(id);
     if (def) {
       this.lastTone = def.tone;

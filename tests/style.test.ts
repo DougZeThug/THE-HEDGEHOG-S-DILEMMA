@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Lighting } from '../src/world/Lighting';
-import { ROOM } from '../src/world/layout';
-import { LOOKS, lookFor, parseLook, neutralFor } from '../src/world/Style';
+import { LOOK, neutralFor, type Look } from '../src/world/Style';
+
+/** The room before the look: every multiple 1, the light near-white. */
+const ORIGINAL: Look = { fill: 1, area: 1, key: 1, cone: 1, glow: 1, warmth: 0, ceiling: 4, exposure: 1.05, vignette: 0.32, grain: 0.032, texture: 1, contact: 0, shadowSoft: 1.8, faint: 1, skyGlow: 0, contrast: 0, stains: 0, aim: 0, panel: 1, vigLow: 0 };
+const LOOKS = { original: ORIGINAL, reference: LOOK };
+const lookFor = (name: 'original' | 'reference') => LOOKS[name];
 import type { Environment } from '../src/state/Director';
 
 const env = { lightIntensity: 1, lightWarmth: 0, shadowDrift: 0, chairGlow: 0.2 } as unknown as Environment;
@@ -13,29 +17,6 @@ const settle = (l: Lighting, e = env) => {
 };
 
 describe('the room’s look', () => {
-  it('reference unless asked; subtle is halfway', () => {
-    expect(parseLook(null)).toBe('reference');
-    expect(parseLook('nonsense')).toBe('reference');
-    expect(parseLook('original')).toBe('original');
-    const s = lookFor('subtle');
-    for (const k of Object.keys(LOOKS.original) as (keyof typeof LOOKS.original)[]) {
-      expect(s[k]).toBeCloseTo((LOOKS.original[k] + LOOKS.reference[k]) / 2, 6);
-    }
-  });
-
-  it('original is the room’s light as it was', () => {
-    const l = new Lighting('low');
-    l.look = lookFor('original');
-    settle(l);
-    // The constants before the look existed: AREA 8, KEY 44, HEMI 1.15, and a near-white light,
-    // the first two compensated for the ceiling's height (they were set for 3.1 m).
-    const reach = (ROOM.height / 3.1) ** 2;
-    expect(l.area.intensity).toBeCloseTo(8 * reach, 3);
-    expect(l.key.intensity).toBeCloseTo(44 * reach, 3);
-    expect(l.hemi.intensity).toBeCloseTo(1.15, 3);
-    expect(l.key.color.getHexString()).toBe(new THREE.Color('#fff8ee').getHexString());
-  });
-
   it('the look belongs to the lit room: while the opening holds only the chair lit, it changes nothing, colour included', () => {
     const lit = (name: 'original' | 'reference') => {
       const l = new Lighting('low');

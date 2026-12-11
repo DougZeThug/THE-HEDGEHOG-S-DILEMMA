@@ -1,8 +1,8 @@
 import type { Values } from './types';
 
 /**
- * The one place authored and procedural values meet. Theatre.js writes the authored base (where a
- * layer is, how opaque, how warm the light); GSAP's behaviours write transient envelopes (the
+ * The one place authored and procedural values meet. The timeline gives the authored base (where a
+ * layer is, how opaque, how warm the light); behaviours.ts gives transient envelopes (the
  * emergence, the dissolve, a graceful exit, the curtain's breathing). Each field has one writer;
  * this function composes them deterministically into what is drawn and heard.
  *
@@ -28,7 +28,10 @@ export function weightsFor(reducedMotion: boolean, gentle: boolean): Weights {
   return { presence: gentle ? 0.6 : 1, motion: reducedMotion ? 0 : 1, parallax: reducedMotion ? 0.25 : 1 };
 }
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const clamp01 = (x: number) => {
+  if (x < 0) return 0;
+  return x > 1 ? 1 : x;
+};
 const env1 = (env: Values, k: string, d = 1) => (k in env ? env[k] : d);
 
 const smooth = (e0: number, e1: number, x: number) => {
@@ -41,11 +44,9 @@ const smooth = (e0: number, e1: number, x: number) => {
  *
  * A living memory (`living`, docs/reviews/2026-10-woodland.md) authors its own withdrawal (the
  * way out, then the colour and the graphite), so the dissolve doesn't take its reveal. Let go
- * early, it leaves in order as the exit envelope falls: the people first, then the way in in
- * reverse, and the wall's painting last, so the room lands back on it:
+ * early, it leaves in order as the exit envelope falls: the way in in reverse, and the wall's
+ * painting last, so the room lands back on it:
  *
- *   people   = base × s(0.55, 1, exit)
- *   shot     = the wide (0) as soon as it is let go
  *   immerse  = base × s(0.25, 0.75, exit)      (not × presence: gentle still goes all the way in)
  *   shadow   = the same (the chair's shadow, held by Memory VII, goes home with the way in)
  *   night    = the same (The Drive Home's night)
@@ -94,14 +95,6 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
         // (The light comes to the visitor only at the end of the whole of it, never after a let go.)
         out[k] = exitRaw < 0.999 ? 0 : v;
         break;
-      case 'people':
-        out[k] = clamp01(v * smooth(0.55, 1, exitRaw));
-        break;
-      case 'shot':
-        // Which shot (0 the wide painting, 1 the two of them close): held keys, never between; let
-        // go early, it cuts straight back to the wide (the way out is the wide's).
-        out[k] = exitRaw < 0.999 ? 0 : Math.round(v);
-        break;
       case 'skew':
         // A hanging thing's sway (the curtain): it is motion, so none under reduced motion.
         out[k] = (v + env1(env, `sway:${obj.replace(/^layer:/, '')}.skew`, 0)) * w.motion;
@@ -109,7 +102,6 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
       case 'x':
       case 'y':
       case 'rot':
-        // A layer's procedural offset (e.g. env `sway:curtain.x`), scaled by motion.
         out[k] = v + env1(env, `sway:${obj.replace(/^layer:/, '')}.${prop}`, 0) * w.motion;
         break;
       default:

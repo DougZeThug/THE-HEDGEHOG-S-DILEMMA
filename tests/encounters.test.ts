@@ -209,8 +209,7 @@ describe('encounter arcs (content)', () => {
       for (const variants of arc)
         for (const b of variants)
           for (const g of b.gestures) {
-            if ('annotate' in g) expect(PHRASE_BY_ID.has(g.annotate), `${id} → ${g.annotate}`).toBe(true);
-            if ('reveal' in g) expect(PHRASE_BY_ID.has(g.reveal), `${id} → ${g.reveal}`).toBe(true);
+            if (g.kind === 'annotate' || g.kind === 'reveal') expect(PHRASE_BY_ID.has(g.id), `${id} → ${g.id}`).toBe(true);
           }
     }
   });

@@ -1,6 +1,6 @@
 // A film of the woodland memory for the artist to review (docs/reviews/2026-10-woodland.md).
 // Software GL can't play it in real time, so every frame is the memory held at its exact
-// position (the controller's scrub, as the editor does: the same values as played), captured,
+// position (the controller's scrub: the same values as played), captured,
 // then joined with the memory's own sound (mixed offline: tests/playtest/woodland-audio.ts).
 //
 //   npm run build && npx vite preview --port 4173 &

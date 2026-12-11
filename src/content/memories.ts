@@ -40,7 +40,7 @@ export interface SceneMemory {
    * Offered later in a visit: its line is written alone on the wall the visitor faces (as the
    * kitchen-light memory's is), in these phases, at least `apart` seconds after another memory.
    */
-  offer?: { phases: Phase[]; apart: number; wall?: Surface; afterDark?: boolean };
+  offer?: { phases: Phase[]; apart: number; wall?: Surface; afterDark?: boolean } | undefined;
   /**
    * Its place in the visit's arc (company → solitude → absence): `first` only before any other
    * memory and before `latest`; `afterAnother` only once another memory has been.
@@ -50,17 +50,15 @@ export interface SceneMemory {
   /**
    * A vignette (src/content/vignettes.ts): heard, not painted. It keeps its distance from other
    * memories, may open from stillness by the chair rather than a line, and may share a place
-   * with another memory (`group`) or wait until another has been seen (`requires`).
+   * with another memory (`group`).
    */
   kind?: 'vignette';
-  tone?: Tone;
-  chair?: { within: number; still: number };
-  group?: 'kitchen';
-  requires?: { seen: string };
-  phases?: Phase[];
-  afterFinished?: string;
+  tone?: Tone | undefined;
+  chair?: { within: number; still: number } | undefined;
+  group?: 'kitchen' | undefined;
+  afterFinished?: string | undefined;
   /** Heard this many times (over all visits), it no longer comes. */
-  maxSeen?: number;
+  maxSeen?: number | undefined;
   /** Its line is kept off the walls until the memory offers it (it belongs to that moment). */
   reserved?: boolean;
   /** Once it has played, no other painted memory is offered in that visit (it ends the arc). */
@@ -151,8 +149,6 @@ export const VIGNETTE_MEMORIES: SceneMemory[] = VIGNETTES.map((v) => ({
   tone: v.tone,
   chair: v.anchor.chair,
   group: v.group,
-  requires: v.requires,
-  phases: v.phases,
   afterFinished: v.afterFinished,
   maxSeen: v.maxSeen,
   offer: v.offer,
@@ -160,12 +156,14 @@ export const VIGNETTE_MEMORIES: SceneMemory[] = VIGNETTES.map((v) => ({
 
 /** Every memory the Director may open: the painted ones, then the vignettes. */
 export const ALL_MEMORIES: SceneMemory[] = [...SCENE_MEMORIES, ...VIGNETTE_MEMORIES];
+export const MEMORY_BY_ID = new Map(ALL_MEMORIES.map((m) => [m.id, m]));
 /** By the line that opens it (the chair's vignette has none). */
 export const MEMORY_BY_PHRASE = new Map(ALL_MEMORIES.flatMap((m) => linesOf(m).map((p) => [p, m] as const)));
 
 /** Every line that opens a memory, its own first. */
 export function linesOf(m: SceneMemory): string[] {
-  return m.phraseIds?.length ? m.phraseIds : m.phraseId ? [m.phraseId] : [];
+  if (m.phraseIds?.length) return m.phraseIds;
+  return m.phraseId ? [m.phraseId] : [];
 }
 
 /**

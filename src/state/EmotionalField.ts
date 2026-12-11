@@ -1,7 +1,7 @@
 import { approach, clamp, smoothstep } from '../core/math';
 import type { VisitorModel } from './VisitorModel';
 import type { Memory } from './Memory';
-import type { Phase } from '../content/types';
+import { PHASES, type Phase } from '../content/types';
 import { PHRASE_BY_ID } from '../content/phrases';
 import { warmthOf } from './Memory';
 
@@ -19,8 +19,6 @@ export const FIELD_KEYS = ['warmth', 'exposure', 'solitude', 'relief', 'tension'
 export type FieldKey = (typeof FIELD_KEYS)[number];
 export type FieldValues = Record<FieldKey, number>;
 
-const PHASE_INDEX: Record<Phase, number> = { arrival: 0, familiar: 1, contradiction: 2, transform: 3 };
-
 export class EmotionalField {
   v: FieldValues = { warmth: 0.2, exposure: 0, solitude: 0.15, relief: 0.1, tension: 0.05, reminiscence: 0, hush: 0, dissonance: 0.05 };
   /** Transient impulses added on top of targets; they decay on their own. */
@@ -32,11 +30,11 @@ export class EmotionalField {
   private exposurePeak = 0;
 
   nudge(delta: Partial<FieldValues>): void {
-    for (const k of FIELD_KEYS) if (delta[k]) this.impulse[k] = clamp(this.impulse[k] + delta[k]!, -1, 1);
+    for (const k of FIELD_KEYS) if (delta[k]) this.impulse[k] = clamp(this.impulse[k] + delta[k], -1, 1);
   }
 
   update(dt: number, vis: VisitorModel, mem: Memory, phase: Phase): void {
-    const pi = PHASE_INDEX[phase];
+    const pi = PHASES.indexOf(phase);
     const n = smoothstep(2.9, 0.7, vis.distance); // proximity 0..1
     const restless = clamp(vis.speed / 0.9 * 0.5 + vis.lookActivity / 1.2 * 0.5);
     const settled = smoothstep(3, 20, vis.deepStillFor);
@@ -95,7 +93,6 @@ export class EmotionalField {
     for (const k of FIELD_KEYS) {
       const tgt = clamp(target[k] + this.impulse[k]);
       this.v[k] = clamp(approach(this.v[k], tgt, dt, tau[k]));
-      // impulses decay
       this.impulse[k] = approach(this.impulse[k], 0, dt, k === 'reminiscence' || k === 'dissonance' ? 50 : 18);
     }
     this.exposurePeak = Math.max(this.exposurePeak, this.v.exposure);

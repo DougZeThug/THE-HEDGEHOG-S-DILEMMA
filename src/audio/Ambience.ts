@@ -2,6 +2,7 @@ import type { AudioEngine } from './AudioEngine';
 import type { Environment } from '../state/Director';
 import { Rng } from '../core/rng';
 import { ROOM } from '../world/layout';
+import { mtof } from '../core/math';
 
 /**
  * Room tone, built from parts:
@@ -18,23 +19,21 @@ const DRONE_CHORDS = [
   [34, 41, 48, 53], // Bb F C F
   [40, 47, 50, 54], // E B D F# — unsettled
 ];
-const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class Ambience {
-  private hum: GainNode;
-  private vent: GainNode;
-  private ventFilter: BiquadFilterNode;
-  private outside: GainNode;
-  private outsideFilter: BiquadFilterNode;
-  private swell: GainNode;
-  private drone: GainNode;
-  private droneFilter: BiquadFilterNode;
-  private droneOsc: OscillatorNode[] = [];
-  private rng = new Rng(77);
+  private readonly hum: GainNode;
+  private readonly vent: GainNode;
+  private readonly ventFilter: BiquadFilterNode;
+  private readonly outside: GainNode;
+  private readonly outsideFilter: BiquadFilterNode;
+  private readonly swell: GainNode;
+  private readonly drone: GainNode;
+  private readonly droneFilter: BiquadFilterNode;
+  private readonly droneOsc: OscillatorNode[] = [];
+  private readonly rng = new Rng(77);
   private nextSwell = 25;
   private nextChord = 50;
   private chordIx = 0;
-  private started = false;
   /** Opening fade multiplier (0 → 1). */
   fade = 0;
   /**
@@ -43,7 +42,9 @@ export class Ambience {
    */
   readonly score = { hum: 1, vent: 1, outside: 1, drone: 1 };
 
-  constructor(private a: AudioEngine) {
+  private readonly a: AudioEngine;
+  constructor(a: AudioEngine) {
+    this.a = a;
     const c = a.ctx;
     const bus = a.buses.ambience;
 
@@ -59,14 +60,14 @@ export class Ambience {
     humDepth.gain.value = 1;
     humDepth.connect(this.hum);
     const amps = [0.5, 0.32, 0.12, 0.08, 0.035];
-    amps.forEach((amp, i) => {
+    for (const [i, amp] of amps.entries()) {
       const o = c.createOscillator();
       o.frequency.value = 60 * (i + 1) * (1 + (i % 2 ? 0.0015 : 0));
       const g = c.createGain();
       g.gain.value = amp;
       o.connect(g).connect(humDepth);
       o.start();
-    });
+    }
     // flutter
     const lfo = c.createOscillator();
     lfo.frequency.value = 0.13;
@@ -139,21 +140,16 @@ export class Ambience {
     dl.start();
   }
 
-  start() {
-    this.started = true;
-  }
-
   /** After a memory: nothing passes outside and the drone keeps its chord until `until` (room time). */
   hold(until: number) {
     this.nextSwell = Math.max(this.nextSwell, until + 30 + this.rng.range(0, 15));
     this.nextChord = Math.max(this.nextChord, until + 35);
   }
 
-  update(_dt: number, env: Environment, t: number) {
-    if (!this.started) return;
+  update(env: Environment, t: number) {
     const a = this.a;
     const f = this.fade;
-    const k = 0.6 + 0.4 * a.intensity;
+    const k = a.intensityGain(0.4);
     const sc = this.score;
     a.ramp(this.hum.gain, (0.012 + 0.03 * env.hum) * f * sc.hum, 0.4);
     a.ramp(this.vent.gain, (0.006 + 0.055 * env.vent) * f * sc.vent, 1);
@@ -185,12 +181,12 @@ export class Ambience {
       if (next === this.chordIx) next = (next + 1) % DRONE_CHORDS.length;
       this.chordIx = next;
       const now = a.ctx.currentTime;
-      this.droneOsc.forEach((o, i) => {
+      for (const [i, o] of this.droneOsc.entries()) {
         const note = DRONE_CHORDS[next][Math.floor(i / 2)];
         o.frequency.cancelScheduledValues(now);
         o.frequency.setValueAtTime(o.frequency.value, now);
         o.frequency.exponentialRampToValueAtTime(mtof(note), now + 9 + i * 0.7);
-      });
+      }
     }
   }
 }

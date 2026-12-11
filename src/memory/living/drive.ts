@@ -42,7 +42,8 @@ export function uprightAt(film: number, reduced = false): [number, number] {
   for (const [at, v] of SHOTS) {
     if (t < at) break;
     const x = typeof v === 'number' ? 0 : (t - v[2]) / (v[3] - v[2]);
-    u = typeof v === 'number' ? v : v[0] + (v[1] - v[0]) * (reduced ? (x < 0.5 ? 0 : 1) : ease(x));
+    const cut = x < 0.5 ? 0 : 1;
+    u = typeof v === 'number' ? v : v[0] + (v[1] - v[0]) * (reduced ? cut : ease(x));
   }
   return [u, 0.5];
 }

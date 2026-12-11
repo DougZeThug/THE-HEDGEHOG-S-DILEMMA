@@ -29,11 +29,11 @@ export interface Development {
   seen: boolean;
   label: string;
   /** For a memory: when it ends (its last sound, or its painting gone). */
-  endsAt?: number;
+  endsAt?: number | undefined;
   /** For writing: the surface it appeared on. */
-  surface?: Surface;
+  surface?: Surface | undefined;
   /** For a deliberate held silence: when it ends (the quiet inside it is chosen, not a gap). */
-  holdUntil?: number;
+  holdUntil?: number | undefined;
 }
 
 /**
@@ -63,7 +63,7 @@ export function nearWall(x: number, z: number): Surface | null {
 }
 
 /** `where`: the wall a phrase's line was written on this visit, for a line written alone for a memory. */
-export function classify(cue: Cue, where?: (phraseId: string) => Surface | undefined): { kind: Kind; label: string; recorded: boolean; surface?: Surface } | null {
+export function classify(cue: Cue, where?: (phraseId: string) => Surface | undefined): { kind: Kind; label: string; recorded: boolean; surface?: Surface | undefined } | null {
   switch (cue.type) {
     case 'voice':
       return cue.text
@@ -94,7 +94,7 @@ export function classify(cue: Cue, where?: (phraseId: string) => Surface | undef
     case 'draw':
       return { kind: 'text', label: `draw ${cue.id}`, recorded: false, surface: DRAWING_BY_ID.get(cue.id)?.surface };
     case 'glow':
-    case 'flash':
+
     case 'flinch':
       return { kind: 'light', label: cue.type, recorded: false };
     case 'memory':
@@ -160,7 +160,7 @@ export function visit(p: Persona, seconds: number, seed: number, dt = 0.1, past:
   const recognised: Record<number, Recognised> = {};
   const phases: { phase: string; t: number }[] = [];
   let phase = d.phase;
-  const tapper = d as unknown as { tapped?: (t: { phraseId?: string; chair?: boolean }) => boolean };
+  const tapper = d as unknown as { tapped?: (t: { phraseId?: string | undefined; chair?: boolean }) => boolean };
   // A living memory, as the App plays it: it runs to its natural close (about 22 s, then its
   // residue) unless the visitor leaves, and then reports back. Seen while it plays: it opens on
   // the line being looked at.

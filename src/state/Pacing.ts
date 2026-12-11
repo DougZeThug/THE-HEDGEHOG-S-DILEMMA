@@ -22,81 +22,48 @@ export type Rhythm = 'arrival' | 'recovery' | 'quiet' | 'stalled';
 
 export type DevKind = 'voice' | 'sound' | 'music' | 'text' | 'light' | 'chair' | 'silence';
 
-export interface Dev {
-  t: number;
-  kind: DevKind;
-  rule: string;
-  intense: boolean;
-}
-
 /** Seconds of quiet that still feel chosen, by phase (for a visitor who is engaging). Later, silence is allowed to last. */
 const QUIET: Record<Phase, number> = { arrival: 10, familiar: 18, contradiction: 26, transform: 36 };
 /** Seconds of held quiet after something intense: longest after a voice. */
 const RECOVERY = { voice: 20, other: 12 };
 
+const KIND: Record<Cue['type'], DevKind | null> = {
+  voice: 'voice', vignette: 'voice', sound: 'sound', music: 'music', silence: 'silence',
+  reveal: 'text', redraw: 'text', write: 'text', link: 'text', erode: 'text', air: 'text', draw: 'text',
+  glow: 'light', memory: 'light', 'memory-scene': 'light',
+  chairTurn: 'chair', chairNudge: 'chair',
+  hide: null, flinch: null, lift: null, stopVoice: null, leave: null,
+};
+
 export function devKind(cue: Cue): DevKind | null {
-  switch (cue.type) {
-    case 'voice':
-      return cue.text ? 'voice' : 'sound';
-    case 'vignette':
-      return 'voice';
-    case 'sound':
-      return 'sound';
-    case 'music':
-      return 'music';
-    case 'silence':
-      return 'silence';
-    case 'reveal':
-    case 'redraw':
-    case 'write':
-    case 'link':
-    case 'erode':
-    case 'air':
-    case 'draw':
-      return 'text';
-    case 'glow':
-    case 'flash':
-    case 'memory':
-    case 'memory-scene':
-      return 'light';
-    case 'chairTurn':
-    case 'chairNudge':
-      return 'chair';
-    default:
-      return null;
-  }
+  return cue.type === 'voice' && !cue.text ? 'sound' : KIND[cue.type];
 }
 
 export class Pacing {
-  readonly devs: Dev[] = [];
-  lastDev = 0;
-  lastIntense = -Infinity;
+  private readonly devs: { t: number; kind: DevKind }[] = [];
+  private lastDev = 0;
   private recoverUntil = -Infinity;
   /** The part of it owed to voices, music and situations (not to a silence). */
   private recoverOther = -Infinity;
   /** A deliberate held silence: nothing is to interrupt it. */
   private holdUntil = -Infinity;
-  /** Seconds spent stalled (waiting with nothing happening) so far — for the inspector and tests. */
-  stalledSeconds = 0;
 
   note(t: number, cue: Cue, rule: string) {
     const kind = devKind(cue);
     if (!kind) return;
-    // A dip in the room tone is a gesture, but it does not end a stall on its own.
-    const intense = kind === 'voice' || kind === 'music' || (cue.type === 'silence' && cue.depth >= 0.7) || rule.startsWith('sit:');
-    this.devs.push({ t, kind, rule, intense });
+    this.devs.push({ t, kind });
     if (this.devs.length > 200) this.devs.shift();
     // A dip in the room tone does not end a stall — unless it is the room deliberately not speaking.
     if (kind !== 'silence' || rule === 'withhold' || rule === 'held-silence') this.lastDev = t;
-    if (intense && kind !== 'silence') {
-      this.lastIntense = t;
+    if (kind === 'voice' || kind === 'music' || (kind !== 'silence' && rule.startsWith('sit:'))) {
       this.recoverOther = Math.max(this.recoverOther, t + (kind === 'voice' ? RECOVERY.voice : RECOVERY.other));
       this.recoverUntil = Math.max(this.recoverUntil, this.recoverOther);
     }
+    if (cue.type !== 'silence') return;
     // A deep silence, or the room deliberately not speaking, is held: nothing breaks into it.
-    if (cue.type === 'silence' && (cue.depth >= 0.7 || rule === 'withhold')) this.holdUntil = Math.max(this.holdUntil, t + cue.seconds);
+    if (cue.depth >= 0.7 || rule === 'withhold') this.holdUntil = Math.max(this.holdUntil, t + cue.seconds);
     // And a moment for the room's tone to come back from a deep one before music or a voice of its own.
-    if (cue.type === 'silence' && cue.depth >= 0.7) this.recoverUntil = Math.max(this.recoverUntil, t + cue.seconds + 6);
+    if (cue.depth >= 0.7) this.recoverUntil = Math.max(this.recoverUntil, t + cue.seconds + 6);
   }
 
   /**
@@ -110,34 +77,24 @@ export class Pacing {
 
   /** How long quiet may last before it reads as waiting. Active visitors are answered sooner. */
   quietLimit(phase: Phase, activity: number): number {
-    const base = QUIET[phase];
-    return base * (activity > 0.25 ? 0.75 : activity > 0.1 ? 0.9 : 1.15);
+    if (activity > 0.25) return QUIET[phase] * 0.75;
+    return QUIET[phase] * (activity > 0.1 ? 0.9 : 1.15);
   }
 
   rhythm(now: number, phase: Phase, activity: number): Rhythm {
     if (now < 6) return 'arrival';
-    if (now < this.recoverUntil || now < this.holdUntil) return 'recovery';
+    if (!this.intenseFree(now)) return 'recovery';
     // Waiting only exists for someone who is doing something. A visitor who has done
     // nothing for half a minute is not kept waiting: they are in the quiet (and stillness
     // has its own answers).
-    if (activity <= 0) return 'quiet';
-    return now - this.lastDev > this.quietLimit(phase, activity) ? 'stalled' : 'quiet';
+    return activity > 0 && now - this.lastDev > this.quietLimit(phase, activity) ? 'stalled' : 'quiet';
   }
 
-  /** Things that happened in the last minute (not counting dips in the room tone). */
-  density(now: number): number {
+  /** Enough is happening (five things in the last minute, dips in the room tone aside): the room's own life should hold back. */
+  crowded(now: number): boolean {
     let n = 0;
     for (let i = this.devs.length - 1; i >= 0 && now - this.devs[i].t < 60; i--) if (this.devs[i].kind !== 'silence') n++;
-    return n;
-  }
-
-  /** Enough is happening: the room's own life (not its answers) should hold back. */
-  crowded(now: number): boolean {
-    return this.density(now) >= 5;
-  }
-
-  tick(dt: number, now: number, phase: Phase, activity: number) {
-    if (this.rhythm(now, phase, activity) === 'stalled') this.stalledSeconds += dt;
+    return n >= 5;
   }
 
   /** Something intense may begin now (not in the middle of recovering from the last). */
@@ -161,7 +118,8 @@ export class Pacing {
 
   /** The same kind of thing has just happened: prefer something else. */
   repeats(kind: DevKind, now: number, within = 20): boolean {
-    for (let i = this.devs.length - 1; i >= 0 && now - this.devs[i].t < within; i--) if (this.devs[i].kind === kind && kind !== 'silence') return true;
+    if (kind === 'silence') return false;
+    for (let i = this.devs.length - 1; i >= 0 && now - this.devs[i].t < within; i--) if (this.devs[i].kind === kind) return true;
     return false;
   }
 

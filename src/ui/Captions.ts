@@ -1,6 +1,29 @@
+/**
+ * What a caption carries: words (from one of two speakers, `side`, so a vignette's two people can
+ * be told apart without names), or a sound. `vignette`: it belongs to a vignette or a memory's
+ * overheard voices.
+ */
+export type CaptionOf = { kind: 'words'; side?: 'left' | 'right' | undefined; vignette?: boolean } | { kind: 'sound'; vignette?: boolean };
+
+export const SOUND: CaptionOf = { kind: 'sound' };
+
+const fadeOut = (el: Element, after: number) =>
+  setTimeout(() => {
+    el.classList.remove('on');
+    setTimeout(() => el.remove(), 1600);
+  }, after);
+
 /** Quiet captions for what is heard. One at a time. */
 export class Captions {
   private _enabled = true;
+  private wordsUntil = 0;
+  private lastWords: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
+
+  private readonly el: HTMLElement;
+  constructor(el: HTMLElement) {
+    this.el = el;
+  }
+
   get enabled() {
     return this._enabled;
   }
@@ -8,7 +31,6 @@ export class Captions {
     this._enabled = v;
     if (!v) this.clear();
   }
-  constructor(private el: HTMLElement) {}
 
   /**
    * Over a dark picture (a memory at dusk), a sound's caption is light text with a dark glow rather
@@ -18,40 +40,32 @@ export class Captions {
   set dim(v: boolean) {
     this.el.classList.toggle('dim', v);
   }
-  private wordsUntil = 0;
+
   /** A caption of words (not a sound) is on screen: a sound's caption must not replace it. */
   get speaking() {
     return performance.now() < this.wordsUntil;
   }
 
-  /**
-   * `side`: which of two speakers is talking (a vignette's two people), so they can be told
-   * apart without names.
-   */
-  show(text: string, seconds: number, sound = false, side?: 'left' | 'right', vignette = false) {
+  show(text: string, seconds: number, of: CaptionOf = { kind: 'words' }) {
     if (!this.enabled || !text) return;
+    const sound = of.kind === 'sound';
     // A vignette's sound while its words are still on screen goes beneath them, not over them.
-    const alongside = vignette && sound && this.speaking;
-    if (!alongside)
+    if (!(of.vignette && sound && this.speaking))
       for (const old of [...this.el.children]) {
         old.classList.remove('on');
         setTimeout(() => old.remove(), 900);
       }
     const s = document.createElement('span');
-    s.className = 'cap' + (sound ? ' sound' : '') + (side ? ` side-${side}` : '') + (vignette ? ' vig' : '');
+    s.className = 'cap' + (sound ? ' sound' : '') + (of.kind === 'words' && of.side ? ` side-${of.side}` : '') + (of.vignette ? ' vig' : '');
     s.textContent = text;
     this.el.appendChild(s);
     requestAnimationFrame(() => s.classList.add('on'));
     const hold = Math.max(2.5, seconds + 1.2) * 1000;
-    this.wordsUntil = sound ? (this.speaking ? this.wordsUntil : 0) : performance.now() + hold;
-    const timer = setTimeout(() => {
-      s.classList.remove('on');
-      setTimeout(() => s.remove(), 1600);
-    }, hold);
-    if (!sound) this.lastWords = { el: s, timer };
+    const timer = fadeOut(s, hold);
+    if (sound) return;
+    this.wordsUntil = performance.now() + hold;
+    this.lastWords = { el: s, timer };
   }
-
-  private lastWords: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
 
   /**
    * Someone waits for an answer that doesn't come: what was last said stays, dimmed, for
@@ -64,10 +78,7 @@ export class Captions {
     w.el.classList.add('waiting');
     // (Its words are on screen still: a sound's caption goes beneath them, not over.)
     this.wordsUntil = performance.now() + seconds * 1000;
-    w.timer = setTimeout(() => {
-      w.el.classList.remove('on');
-      setTimeout(() => w.el.remove(), 1600);
-    }, seconds * 1000);
+    w.timer = fadeOut(w.el, seconds * 1000);
   }
 
   clear() {

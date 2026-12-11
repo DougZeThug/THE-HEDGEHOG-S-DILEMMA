@@ -1,10 +1,6 @@
-import type { Rng } from '../../core/rng';
-import type { Phase, Phrase, Surface, VoiceStyle } from '../../content/types';
-import type { VisitorModel } from '../VisitorModel';
-import type { Memory } from '../Memory';
-import type { FieldValues } from '../EmotionalField';
-import type { Cue, VoicePosition } from '../cues';
-import type { VisibleState } from '../Director';
+import type { Surface } from '../../content/types';
+import type { Cue } from '../cues';
+import type { Director } from '../Director';
 
 /**
  * Situations: authored, multi-beat episodes that bind concrete things (a wall, a phrase,
@@ -31,31 +27,11 @@ export interface ContributionTrace {
   at: number;
 }
 
-/** What a situation may see and do. Implemented by the Director. */
-export interface SituationHost {
-  readonly now: number;
-  /** A meeting with a line is under way (its beat is pending): nothing new should start over it. */
-  attending?(): boolean;
-  readonly visitor: VisitorModel;
-  readonly memory: Memory;
-  readonly field: FieldValues;
-  readonly phase: Phase;
-  readonly facing: Surface;
-  readonly visible: ReadonlyMap<string, VisibleState>;
-  readonly rng: Rng;
-  geometry(phraseId: string): PhraseGeometry | undefined;
-  /** Distance from the visitor to a wall (metres). */
-  distToSurface(s: Surface): number;
-  emit(rule: string, delay: number, cue: Cue, opts?: { major?: boolean; ttl?: number; priority?: number }): void;
-  cancel(rule: string): void;
-  reveal(rule: string, id: string, delay: number, mode: 'emerge' | 'still', seconds: number): void;
-  speak(rule: string, p: Phrase, position: VoicePosition, delay: number, style: VoiceStyle, gain: number): void;
-  musicReady(seconds: number): boolean;
-  markMusic(): void;
-  /** The room's music is over for this visit (the woodland's afternoon was its last). */
-  readonly musicWithdrawn?: boolean;
-  lastContribution(): ContributionTrace | null;
-}
+/** What a situation may see and do: the Director. */
+export type SituationHost = Pick<
+  Director,
+  'now' | 'visitor' | 'field' | 'phase' | 'facing' | 'visible' | 'rng' | 'scheduler' | 'geometry' | 'distToSurface' | 'queue' | 'reveal' | 'musicReady' | 'musicWithdrawn' | 'lastContrib' | 'situationBusy'
+>;
 
 export interface SituationState {
   stage: string;
@@ -103,14 +79,16 @@ export class SituationRunner {
   readonly pending: SituationDef[];
   readonly active: Active[] = [];
   readonly finished: { id: string; at: number; how: string; stage: string }[] = [];
-  private claims = new Map<Channel, string>();
+  private readonly claims = new Map<Channel, string>();
   private lastStart = -Infinity;
   /** Last time any situation held the 'beyond' channel. */
   lastBeyond = -Infinity;
   maxActive = 2;
   startGap = 40;
 
-  constructor(readonly repertoire: SituationDef[]) {
+  readonly repertoire: SituationDef[];
+  constructor(repertoire: SituationDef[]) {
+    this.repertoire = repertoire;
     this.pending = [...repertoire];
   }
 
@@ -138,7 +116,7 @@ export class SituationRunner {
         a.st.stageAt = h.now;
       },
       emit(delay, cue, opts) {
-        h.emit(rule, delay, cue, opts);
+        h.queue(delay, cue, rule, opts);
       },
       claim(ch) {
         const holder = self.claims.get(ch);
@@ -167,7 +145,7 @@ export class SituationRunner {
     for (const [ch, id] of this.claims) if (ch === 'beyond' && id) this.lastBeyond = h.now;
     if (this.active.length >= this.maxActive || h.now - this.lastStart < this.startGap) return;
     // Nothing loud begins while the visitor is in the middle of meeting a line, or over something else.
-    const busy = h.attending?.() ?? false;
+    const busy = h.situationBusy();
     for (const def of this.pending) {
       if (busy && !def.gentle) continue;
       if (!def.ready(h, (ch) => this.claimed(ch))) continue;

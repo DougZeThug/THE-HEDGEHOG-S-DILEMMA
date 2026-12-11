@@ -133,8 +133,8 @@ const at64 = (env: Float32Array, i: number) => {
 function rms(xs: Float32Array[]): number {
   let s = 0, n = 0;
   for (const x of xs) {
-    for (let i = 0; i < x.length; i++) {
-      s += x[i] * x[i];
+    for (const xi of x) {
+      s += xi * xi;
       n++;
     }
   }
@@ -220,7 +220,7 @@ export function renderCicadas(): Float32Array<ArrayBuffer>[] {
   const x = new Float32Array(Math.ceil(TIMES.length * RATE));
   const T = TIMES;
   const level = (t: number) => 0.5 + 0.5 * smooth(T.inside[0], T.inside[1], t);
-  T.near.forEach(([a, b], i) => cicada(x, { ...NEAR, seed: NEAR.seed + i }, a, b, level));
+  for (const [i, [a, b]] of T.near.entries()) cicada(x, { ...NEAR, seed: NEAR.seed + i }, a, b, level);
   normalise([x], -45);
   return [x];
 }
@@ -307,7 +307,7 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
     biquad(ch, 'lowpass', 7500, 0.7);
   }
   // A third less than it was against the two either side (demoted with them: the reviews of
-  // 2026-10-19). (It swelled 3 dB with the painted rig's gust; the film has no gust: 2026-10-24.)
+  // 2026-10-19).
   const chorusLv = control(n, (t) => smooth(T.chorusFrom, T.chorusFrom + 2.5, t) * (0.45 + 0.55 * opened(t)));
   for (let i = 0; i < n; i++) {
     const lv = at64(chorusLv, i);
@@ -322,6 +322,6 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
 export async function synthWoods(ctx: BaseAudioContext, kind: WoodsKind): Promise<AudioBuffer> {
   const ch = kind === 'cicadas' ? renderCicadas() : await renderWoods();
   const buf = ctx.createBuffer(ch.length, ch[0].length, RATE);
-  ch.forEach((c, i) => buf.copyToChannel(c, i));
+  for (const [i, c] of ch.entries()) buf.copyToChannel(c, i);
   return buf;
 }

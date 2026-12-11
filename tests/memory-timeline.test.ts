@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { seedState } from '../src/memory/seed';
-import { useInitialState, sheetSource, sheetMarkers } from '../src/memory/theatre';
+import { timeline, type SheetSeed } from '../src/memory/timeline';
 import { MemoryPlaybackController } from '../src/memory/MemoryPlaybackController';
 import { FULL } from '../src/memory/compose';
 
-const state = seedState({
-  probe: {
+const probe: SheetSeed = {
     tracks: {
       'window.reveal': [[0, 0], [4, 1]],
       'light.intensity': [[0, 0], [5, 1], [12, 1], [14, 0.2]],
@@ -20,9 +18,7 @@ const state = seedState({
       { label: 'sfx:spoon', position: 6.5 },
       { label: 'bed:kitchen', position: 3 },
     ],
-  },
-});
-useInitialState(state);
+};
 const schema = {
   window: { reveal: [0, 0, 1], parallax: [0, 0, 1] },
   light: { intensity: [0, 0, 3] },
@@ -30,16 +26,26 @@ const schema = {
 } as const;
 const FALLBACK = { sections: { active: 1, exit: 2, residue: 3, end: 4 }, markers: [] };
 
-describe('Theatre.js as the authored timeline', () => {
-  it('reads sections and sound markers from the committed state, with fallbacks', () => {
-    const m = sheetMarkers('probe', FALLBACK);
+describe('the authored timeline', () => {
+  it('reads sections and sound markers from its markers, with fallbacks', () => {
+    const m = timeline(probe, schema as never, FALLBACK);
     expect(m.sections).toEqual({ active: 5, exit: 12, residue: 15, end: 18 });
     expect(m.markers.map((x) => x.label)).toEqual(['bed:kitchen', 'sfx:spoon']);
-    expect(sheetMarkers('missing', FALLBACK).sections).toEqual(FALLBACK.sections);
+    expect(timeline({ tracks: {}, markers: [] }, schema as never, FALLBACK).sections).toEqual(FALLBACK.sections);
+  });
+
+  it('a soft key eases in and out; a hold holds; a value stays in its range', () => {
+    const t = timeline({ tracks: { 'window.reveal': [[0, 0], [2, 1, 'hold'], [4, 0]], 'light.intensity': [[0, 0], [1, 9]] }, markers: [] }, schema as never, FALLBACK);
+    expect(t.at(0.2)['window.reveal']).toBeLessThan(0.05);
+    expect(t.at(1)['window.reveal']).toBeCloseTo(0.5, 6);
+    expect(t.at(1.8)['window.reveal']).toBeGreaterThan(0.95);
+    expect(t.at(3.9)['window.reveal']).toBe(1);
+    expect(t.at(4)['window.reveal']).toBe(0);
+    expect(t.at(2)['light.intensity']).toBe(3);
   });
 
   it('values follow the position synchronously, both ways, including static ones', () => {
-    const src = sheetSource('probe', schema as never, FALLBACK);
+    const src = timeline(probe, schema as never, FALLBACK);
     const a = src.at(2);
     expect(a['window.reveal']).toBeGreaterThan(0.2);
     expect(a['window.reveal']).toBeLessThan(0.8);
@@ -50,8 +56,8 @@ describe('Theatre.js as the authored timeline', () => {
     expect(src.at(13)['light.intensity']).toBeLessThan(1);
   });
 
-  it('production reproduces the authored sequence through the controller, without Studio', () => {
-    const src = sheetSource('probe', schema as never, FALLBACK);
+  it('the controller plays the authored sequence as it reads', () => {
+    const src = timeline(probe, schema as never, FALLBACK);
     const c = new MemoryPlaybackController({ timeline: src, weights: FULL, reduced: false, entrance: 0.5, sways: [], exit: 1, maxHold: 60, tail: 0 });
     c.start();
     const seen: number[] = [];

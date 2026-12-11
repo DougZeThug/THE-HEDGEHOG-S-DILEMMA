@@ -1,4 +1,4 @@
-import type { Phase } from '../content/types';
+import { PHASES, type Phase } from '../content/types';
 import type { VisitorModel } from './VisitorModel';
 import type { Memory } from './Memory';
 import type { Engagement } from './Engagement';
@@ -15,7 +15,7 @@ import type { Engagement } from './Engagement';
  * first half-minute, contradiction around the first minute (two at most), transformation
  * between two and four minutes for an engaged visitor; five for one who barely moves.
  */
-export const PHASE_GATES: Record<Exclude<Phase, 'arrival'>, { depth: number; floor: number; fallback: number }> = {
+const PHASE_GATES: Record<Exclude<Phase, 'arrival'>, { depth: number; floor: number; fallback: number }> = {
   familiar: { depth: 3, floor: 8, fallback: 40 },
   contradiction: { depth: 16, floor: 25, fallback: 120 },
   transform: { depth: 45, floor: 100, fallback: 300 },
@@ -29,8 +29,8 @@ export class PhaseTracker {
     const t = v.t;
     // A formed motif is the room recognising a pattern: it counts toward depth.
     const depth = e.depth + m.formed.size * 2;
-    const next: Phase | null = this.phase === 'arrival' ? 'familiar' : this.phase === 'familiar' ? 'contradiction' : this.phase === 'contradiction' ? 'transform' : null;
-    if (!next) return null;
+    const next = PHASES[PHASES.indexOf(this.phase) + 1];
+    if (!next || next === 'arrival') return null;
     const g = PHASE_GATES[next];
     // Each phase also lasts a little while before the next can open.
     const settled = t - this.changedAt >= (next === 'familiar' ? 0 : 20);
