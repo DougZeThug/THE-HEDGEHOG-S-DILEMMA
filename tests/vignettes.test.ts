@@ -167,7 +167,7 @@ describe('when a vignette opens', () => {
     expect(read(m, 'jumper', 100)).toBeNull();
     const s = read(m, 'jumper', 160);
     expect(s?.id).toBe('a-bag');
-    expect(s?.kind).toBe('vignette');
+    expect(s?.type).toBe('vignette');
     expect(s?.variant).toBe('first');
   });
 

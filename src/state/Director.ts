@@ -1539,8 +1539,7 @@ export class Director {
         withdrew: v.sinceWithdraw < 60,
       }),
     });
-    if (start?.kind === 'vignette') this.queue(0, { type: 'vignette', id: start.id, phraseId: start.phraseId, variant: start.variant }, 'vignette', { major: true, ttl: 3, priority: DESIGNED });
-    else if (start) this.queue(0, { type: 'memory-scene', id: start.id, phraseId: start.phraseId, variant: start.variant, minHold: start.minHold, maxHold: start.maxHold, voices: start.voices }, 'memory-scene', { major: true, ttl: 3, priority: DESIGNED });
+    if (start) this.queue(0, start, start.type, { major: true, ttl: 3, priority: DESIGNED });
     if (this.scenes.active) this.pacing.holdFor(this.now, 0.5);
     // A later memory's line is offered as the kitchen-light memory's is: written alone, where
     // the visitor is looking, and the room holds still a moment so a visitor who stays with it

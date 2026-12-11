@@ -159,7 +159,8 @@ describe('the painted memories\' voices, played', () => {
       const base = (o: Partial<SceneState>): SceneState => ({ now: 30, visible: (id) => id === 'cereal', gazeId: null, gazeFor: 0, free: true, otherMemory: false, departing: false, ...o });
       m.tapped('cereal');
       const st = m.update(base({ now: 32.1 }));
-      return st ? { start: st, active: m.active } : null;
+      return st?.type === 'memory-scene' ? { start: st, active: m.active } : null;
+
     };
     // Nothing kept (or nothing said): wordless, to the Director as to the App.
     for (const r of [begin(new Set()), begin(null)]) {

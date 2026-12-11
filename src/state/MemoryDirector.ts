@@ -1,6 +1,7 @@
 import { ALL_MEMORIES, HEART_IDS, HEART_EARLIEST, MEMORY_BY_ID, MEMORY_BY_PHRASE, linesOf, type SceneMemory } from '../content/memories';
 import { VIGNETTE_BY_ID, chooseVariant, spokenLines, type Echo, type VariantContext } from '../content/vignettes';
 import { chooseVoices, voicesId } from '../content/memory-voices';
+import type { Cue } from './cues';
 
 /**
  * When a living memory may open (docs/memories.md; decisions in
@@ -55,16 +56,8 @@ export interface SceneState {
   finished?: (phraseId: string) => boolean;
 }
 
-export interface SceneStart {
-  id: string;
-  phraseId: string;
-  variant: string;
-  minHold: number;
-  maxHold: number;
-  kind?: 'vignette';
-  /** A painted memory's overheard voices: which version (memory-voices.ts), if it has any. */
-  voices?: string;
-}
+/** A memory begun: the cue that opens it. */
+export type SceneStart = Extract<Cue, { type: 'vignette' | 'memory-scene' }>;
 
 /** Something a vignette left to come back later in the visit. */
 export interface PendingEcho {
@@ -610,7 +603,7 @@ export class MemoryDirector {
     if (!this.active) this.active = { id, since: now, ...(voiced ? { voiced } : {}) };
   }
 
-  private begin(m: SceneMemory, now: number, s?: SceneState): SceneStart | null {
+  private begin(m: SceneMemory, now: number, s: SceneState): SceneStart | null {
     const variant = this.variantOf(m.id, s);
     if (m.kind === 'vignette') {
       // Voices not yet recorded (or not yet kept by the artist): it waits, unless this version
@@ -625,15 +618,15 @@ export class MemoryDirector {
     if (m.kind === 'vignette') this.vignetteStarts.push(now);
     // Placed beside the line that was read (its own, or another that opens it).
     // (If that line has gone from the wall since, beside one of its lines still there.)
-    const shown = (p: string) => s?.visible(p) ?? true;
+    const shown = (p: string) => s.visible(p);
     const line = t.line && linesOf(m).includes(t.line) && shown(t.line) ? t.line : linesOf(m).find(shown) ?? m.phraseId;
-    if (m.kind === 'vignette') return { id: m.id, phraseId: line, variant, minHold: m.minHold, maxHold: m.maxHold, kind: 'vignette' };
+    if (m.kind === 'vignette') return { type: 'vignette', id: m.id, phraseId: line, variant };
     // Which version of its voices is heard: from what the visitor has done, never by chance.
-    const ctx = s?.variantCtx?.() ?? FIRST_VISIT;
+    const ctx = s.variantCtx?.() ?? FIRST_VISIT;
     const chosen = chooseVoices(m.id, variant, { ...ctx, seen: this.counts[m.id] ?? 0 });
     const voices = chosen && this.available?.has(voicesId(m.id, variant, chosen)) ? chosen : null;
     if (voices) this.active.voiced = true;
-    return { id: m.id, phraseId: m.phraseId, variant, minHold: m.minHold, maxHold: m.maxHold, ...(voices ? { voices } : {}) };
+    return { type: 'memory-scene', id: m.id, phraseId: m.phraseId, variant, minHold: m.minHold, maxHold: m.maxHold, voices: voices || undefined };
   }
 
   /** Its cue never found room (something else took the moment): not spent, still armed. */
