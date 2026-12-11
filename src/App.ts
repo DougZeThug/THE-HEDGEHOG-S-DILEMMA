@@ -118,6 +118,26 @@ interface Vignette extends Held {
   heldSince: number | null;
 }
 
+type LivingFrame = { t: number; state: Lifecycle; position: number; final: Record<string, number> };
+
+/**
+ * `?vignette=<id>[&variant=<v>]`, or `?memory=<id>[&variant=<v>][&voices=<version>]` (a painted
+ * memory with its overheard voices): played as a preview (the audition sheet's links), recorded
+ * or not: an unrecorded line is a wordless voice with its caption.
+ */
+type Preview = ({ kind: 'vignette'; id: string; variant: string } | { kind: 'memory'; id: string; variant: string; voices: string | null }) & { at: number | null };
+
+function previewFromUrl(): Preview | null {
+  const p = new URLSearchParams(location.search);
+  const memory = p.get('memory'), vignette = p.get('vignette');
+  if (memory) {
+    const variant = p.get('variant') ?? (SCENE_MEMORIES.find((m) => m.id === memory)?.variants.first ?? 'first');
+    const voices = p.get('voices') ?? chooseVoices(memory, variant, { seen: 0, visits: 1, field: {}, motifs: [], withdrew: false });
+    return { kind: 'memory', id: memory, variant, voices, at: null };
+  }
+  return vignette ? { kind: 'vignette', id: vignette, variant: p.get('variant') ?? 'first', at: null } : null;
+}
+
 type Anchor = NonNullable<ReturnType<WallText['anchorOf']>>;
 
 export class App {
@@ -154,8 +174,8 @@ export class App {
   private touch = matchMedia('(pointer: coarse)').matches;
   private tabIndex = 0;
   private departTimer = 0;
-  /** Leaving plays the opening backwards: the room's light goes, then the chair's, then black (wall-clock time it began). */
-  private leaving: number | null = null;
+  /** When the visitor left (wall clock): leaving plays the opening backwards. */
+  private departedAt = 0;
   /** A memory's light on a wall, and the writing it falls across. */
   readonly memoryLight = new MemoryLight();
   /** Streetlights passing across a living memory's wall (The Drive Home, docs/drive-home.md). */
@@ -171,27 +191,8 @@ export class App {
   private vignette: Vignette | null = null;
   private vignetteClock = new MemoryClock(1);
   private vignetteGen = 0;
-  /**
-   * `?vignette=<id>[&variant=<v>]`: play one, as a preview, a few seconds after the room is
-   * open (recorded or not: an unrecorded line is a wordless voice with its caption).
-   */
-  private previewVignette: { id: string; variant: string; at: number | null } | null = (() => {
-    const p = new URLSearchParams(location.search);
-    const id = p.get('vignette');
-    return id ? { id, variant: p.get('variant') ?? 'first', at: null } : null;
-  })();
-  /**
-   * `?memory=<id>[&variant=<v>][&voices=<version>]`: play a painted memory with its overheard
-   * voices, as a preview, a few seconds after the room is open (takes kept or not; an unrecorded
-   * line is a wordless voice with its caption).
-   */
-  private previewMemory: { id: string; variant: string; voices: string | null; at: number | null } | null = (() => {
-    const p = new URLSearchParams(location.search);
-    const id = p.get('memory');
-    if (!id) return null;
-    const variant = p.get('variant') ?? (SCENE_MEMORIES.find((m) => m.id === id)?.variants.first ?? 'first');
-    return { id, variant, voices: p.get('voices') ?? chooseVoices(id, variant, { seen: 0, visits: 1, field: {}, motifs: [], withdrew: false }), at: null };
-  })();
+  /** A preview asked for in the address (`previewFromUrl`), and when it plays (wall clock), once the room is open. */
+  private preview = previewFromUrl();
   private prefetched = new Set<string>();
   private memoryRuntime: Promise<typeof import('./memory/runtime')> | null = null;
   private memoryKey: string | null = null;
@@ -501,17 +502,6 @@ export class App {
   }
 
   /**
-   * Play a living memory round the line it belongs to (on whatever wall it is written).
-   * Returns false if the line isn't on a wall or the memory couldn't be prepared.
-   */
-  /** Walk to where a memory is seen whole and face it (the editor's Start: the real framing). */
-  frameMemory(phraseId: string) {
-    const a = this.text.anchorOf(phraseId);
-    const c = a && this.text.centreOf(a.key);
-    if (c) this.rig.attend(c, 2.4);
-  }
-
-  /**
    * The version of a painted memory's overheard voices it may speak: every line kept by the
    * artist, or (a preview) taken so far, kept or not. Otherwise null: wordless, as it always was.
    */
@@ -523,6 +513,10 @@ export class App {
     return keys.every((k) => (preview ? voices.filesOf(k).length > 0 : voices.hasAsset(k))) || preview ? version : null;
   }
 
+  /**
+   * Play a living memory round the line it belongs to (on whatever wall it is written).
+   * Returns false if the line isn't on a wall or the memory couldn't be prepared.
+   */
   async playMemory(id: string, phraseId: string, variant = 'first', voiced?: string | null, preview = false): Promise<boolean> {
     let a = this.text.anchorOf(phraseId, this.gazeId ?? this.lastTappedKey);
     // A memory that opens from a drawing can begin from the drawing alone.
@@ -692,7 +686,7 @@ export class App {
    * painted sun is still half there, at the painted pane's size, place and slant, so one becomes
    * the other; then it is the kitchen-light memory's own light, fading on its own time.
    */
-  private bleedMemory(l: Living, frame: { state: Lifecycle; position: number; final: Record<string, number> }) {
+  private bleedMemory(l: Living, frame: LivingFrame) {
     const def = l.memory.prepared.def;
     if (l.bled || def.bleed !== 'kitchen-light' || this.memoryLight.active) return;
     const c = l.memory.controller;
@@ -959,31 +953,32 @@ export class App {
     return sr;
   }
 
+  /** A preview, a few seconds after the room is open: it hears the takes generated so far, kept or not (visitors only ever the kept). */
+  private stepPreview() {
+    const pr = this.preview;
+    if (!pr || this.mode !== 'room' || this.opening || this.living) return;
+    pr.at ??= wallClock() + 4;
+    if (wallClock() < pr.at) return;
+    this.preview = null;
+    const loaded = this.voices?.loadPreview() ?? Promise.resolve();
+    if (pr.kind === 'vignette') {
+      void loaded.then(() => this.playVignette(pr.id, pr.variant, true));
+      return;
+    }
+    const phraseId = SCENE_MEMORIES.find((m) => m.id === pr.id)?.phraseId;
+    if (!phraseId) return;
+    if (!this.text.anchorOf(phraseId)) this.text.setShown(phraseId);
+    setTimeout(() => {
+      // Walk to where it is seen whole and face it.
+      const a = this.text.anchorOf(phraseId);
+      const c = a && this.text.centreOf(a.key);
+      if (c) this.rig.attend(c, 2.4);
+      void loaded.then(() => this.playMemory(pr.id, phraseId, pr.variant, pr.voices, true));
+    }, 600);
+  }
+
   private stepVignette() {
-    const pm = this.previewMemory;
-    if (pm && this.mode === 'room' && !this.opening && !this.living) {
-      pm.at ??= wallClock() + 4;
-      if (wallClock() >= pm.at) {
-        this.previewMemory = null;
-        const phraseId = SCENE_MEMORIES.find((m) => m.id === pm.id)?.phraseId;
-        if (phraseId) {
-          if (!this.text.anchorOf(phraseId)) this.text.setShown(phraseId);
-          setTimeout(() => {
-            this.frameMemory(phraseId);
-            void (this.voices?.loadPreview() ?? Promise.resolve()).then(() => this.playMemory(pm.id, phraseId, pm.variant, pm.voices, true));
-          }, 600);
-        }
-      }
-    }
-    const pv = this.previewVignette;
-    if (pv && this.mode === 'room' && !this.opening && !this.living) {
-      pv.at ??= wallClock() + 4;
-      if (wallClock() >= pv.at) {
-        this.previewVignette = null;
-        // A preview hears the takes generated so far, kept or not (visitors only ever the kept).
-        void (this.voices?.loadPreview() ?? Promise.resolve()).then(() => this.playVignette(pv.id, pv.variant, true));
-      }
-    }
+    this.stepPreview();
     const v = this.vignette;
     if (!v) return;
     const p = v.player;
@@ -995,10 +990,7 @@ export class App {
     // (its light runs on scene time and wouldn't wait).
     const held = this.mode === 'settings' || (!!this.audio && this.audio.ctx.state !== 'running');
     v.heldSince = held ? v.heldSince ?? wallClock() : null;
-    if (v.heldSince !== null && wallClock() - v.heldSince > 10 && !p.releasedHow) {
-      v.uncounted = true;
-      p.release('interrupt');
-    }
+    if (v.heldSince !== null && wallClock() - v.heldSince > 10 && !p.releasedHow) this.dropVignette(v);
     // Turning away (toward a voice, often) or touching the walls never ends it. Walking off
     // does (well away from where it began, for a moment, whether still moving or not): the
     // sentence being said is finished, nothing more is said. Coming back within 2.5 m forgives.
@@ -1028,6 +1020,29 @@ export class App {
     writeMemoryCounts(counts);
   }
 
+  /** A vignette let go before its end, uncounted (it comes back, the same, another time). */
+  private dropVignette(v: Vignette) {
+    v.uncounted = true;
+    v.player.release('interrupt');
+  }
+
+  /**
+   * A tab hidden pauses what plays; back, it plays on (no stale time); away for more than 10 s, it
+   * ends (uncounted). Here, not in the frame loop: a background tab runs no frames.
+   */
+  private hiddenFor(h: Held, clock: MemoryClock, pause: () => void, end: () => void) {
+    if (document.hidden) {
+      h.hiddenSince = performance.now();
+      pause();
+      return;
+    }
+    if (h.hiddenSince === null) return;
+    const away = performance.now() - h.hiddenSince;
+    h.hiddenSince = null;
+    clock.reset();
+    if (away > 10000) end();
+  }
+
   /** Which vignettes may speak: every line of every version recorded and kept by the artist. */
   private vignettesAvailable(): Set<string> {
     const out = new Set<string>();
@@ -1054,12 +1069,7 @@ export class App {
       return null;
     }
     const f = l.memory.controller.scrub(position);
-    this.memoryWindow.update(f.final);
-    // (The streetlights too, so a capture or the editor shows where a pass is; and the light that
-    // comes to the visitor at the end, on its own clock, as it would played.)
-    this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
-    this.leanToVisitor(l, f.final['room.lean'] ?? 0);
-    this.drawLiving(l, f, 0);
+    this.showLiving(l, f, 0);
     return { state: f.state, position: f.position, final: f.final };
   }
 
@@ -1121,13 +1131,7 @@ export class App {
     if (!l) return;
     if (l.held) {
       const f = l.memory.controller.frame;
-      if (f) {
-        this.memoryWindow.update(f.final);
-        this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
-        this.leanToVisitor(l, f.final['room.lean'] ?? 0);
-        this.drawLiving(l, f, 0);
-        this.bleedMemory(l, f);
-      }
+      if (f) this.showLiving(l, f, 0);
       return;
     }
     // One reading of the audio clock for the frame: the memory's clock and every sound it schedules
@@ -1152,13 +1156,16 @@ export class App {
     const dt = this.memoryClock.tick(performance.now() / 1000, now ?? 0, running, paused);
     this.judgeMemoryAttention(l, dt);
     const frame = l.memory.step(dt, now);
-    if (frame) {
-      this.memoryWindow.update(frame.final);
-      this.memoryWindow.setBand(this.street.update(frame.final['room.street'] ?? 0));
-      this.leanToVisitor(l, frame.final['room.lean'] ?? 0);
-      this.drawLiving(l, frame, dt);
-      this.bleedMemory(l, frame);
-    }
+    if (frame) this.showLiving(l, frame, dt);
+  }
+
+  /** A living memory's frame on its wall, its streetlights, the light that comes to the visitor, its painting, its sun in the room. */
+  private showLiving(l: Living, f: LivingFrame, dt: number) {
+    this.memoryWindow.update(f.final);
+    this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
+    this.leanToVisitor(l, f.final['room.lean'] ?? 0);
+    this.drawLiving(l, f, dt);
+    this.bleedMemory(l, f);
   }
 
   /**
@@ -1166,7 +1173,7 @@ export class App {
    * part of the painting on the screen. The window is placed first (its painting's place is
    * where the visitor is carried to).
    */
-  private drawLiving(l: Living, f: { t: number; state: Lifecycle; position: number; final: Record<string, number> }, dt: number) {
+  private drawLiving(l: Living, f: LivingFrame, dt: number) {
     const pl = l.memory.prepared.living;
     // (How far it has played, for variants with no scene too: their seenAt is judged by it.)
     l.reached = Math.max(l.reached, f.position);
@@ -1338,25 +1345,8 @@ export class App {
       lv = mix;
       if (k >= 1) return this.finishOpening();
     }
-    $<HTMLElement>('title').style.opacity = String(lv.title);
-    if (lv.title <= 0.001 && t > 1 && !$('threshold').hidden) $('threshold').hidden = true;
-    this.post.black = lv.black;
-    this.post.scoreDark = lv.dark;
-    const sc = this.lighting.score;
-    sc.key = lv.key;
-    sc.area = lv.area;
-    sc.hemi = lv.hemi;
-    sc.glow = lv.glow;
-    sc.cone = lv.cone;
-    this.room.setLit(lv.panel, lv.ceiling);
-    if (this.ambience) {
-      this.ambience.score.hum = lv.hum;
-      this.ambience.score.vent = lv.vent;
-      this.ambience.score.outside = 0.35 + 0.65 * lv.vent;
-    }
-    this.rig.enabled = lv.look > 0.5;
-    this.rig.walk = lv.walk > 0.5;
-    document.body.classList.toggle('dark-room', lv.area < 0.5);
+    this.applyLevels(lv);
+    if (lv.title <= 0.001 && t > 1) $('threshold').hidden = true;
     if (o.skip) return;
     o.score.events.forEach((ev, i) => {
       if (o.fired.has(i) || t < ev.at) return;
@@ -1423,6 +1413,19 @@ export class App {
   private writeDoneAt = 0;
 
   /** The writing a voice will write in the opening: made once, in advance. */
+  /** The opening's levels (the room's own, `ROOM_LEVELS`, after it): title, image, light, sound, and what the visitor may do. */
+  private applyLevels(lv: Levels) {
+    $('title').style.opacity = String(lv.title);
+    this.post.black = lv.black;
+    this.post.scoreDark = lv.dark;
+    Object.assign(this.lighting.score, { key: lv.key, area: lv.area, hemi: lv.hemi, glow: lv.glow, cone: lv.cone });
+    this.room.setLit(lv.panel, lv.ceiling);
+    if (this.ambience) Object.assign(this.ambience.score, { hum: lv.hum, vent: lv.vent, outside: 0.35 + 0.65 * lv.vent });
+    this.rig.enabled = lv.look > 0.5;
+    this.rig.walk = lv.walk > 0.5;
+    document.body.classList.toggle('dark-room', lv.area < 0.5);
+  }
+
   private prepareVoiceLine(ev: Extract<ScoreEvent, { kind: 'voice' }>): string | null {
     const key = `opening:${ev.phrase}`;
     if (this.text.items.has(key)) return key;
@@ -1506,17 +1509,9 @@ export class App {
   private finishOpening() {
     if (!this.opening) return;
     this.opening = null;
-    const sc = this.lighting.score;
-    sc.area = sc.hemi = sc.glow = 1;
-    sc.key = ROOM_LEVELS.key;
-    sc.cone = ROOM_LEVELS.cone;
-    this.room.setLit(1, 1);
-    this.post.black = 0;
-    this.post.scoreDark = 0;
-    if (this.ambience) Object.assign(this.ambience.score, { hum: 1, vent: 1, outside: 1, drone: 1 });
+    this.applyLevels(ROOM_LEVELS);
+    if (this.ambience) this.ambience.score.drone = 1;
     this.rig.enabled = this.mode === 'room';
-    this.rig.walk = true;
-    document.body.classList.remove('dark-room');
     $('threshold').hidden = true;
     $('skip').hidden = true;
     $('menu-btn').hidden = false;
@@ -1552,7 +1547,7 @@ export class App {
     // is the Director's. Hints only once the room is theirs, and only if they haven't found out.
     if (this.mode !== 'threshold') {
       if (this.ambience) this.ambience.fade = 1;
-      if (this.leaving !== null) this.playLeaving();
+      if (this.mode === 'departed') this.playLeaving();
       else if (this.opening) this.playOpening();
       else {
         // The room's light, when the Director takes it back to the chair alone: the fixture goes
@@ -2172,32 +2167,10 @@ export class App {
       if (document.hidden && (this.mode === 'room' || this.mode === 'settings' || this.mode === 'contribute')) this.keepTrace();
       // Away during the opening: on return, the room is simply there.
       if (document.hidden && this.opening) this.skipOpening();
-      // A living memory pauses with the tab; away for more than 10 s, it ends (uncounted).
-      // (Here, not in the frame loop: a background tab runs no frames.) A vignette too; back in
-      // time, the sentence the pause cut is said again from its start.
-      const vg = this.vignette;
-      if (vg && document.hidden) {
-        vg.hiddenSince = performance.now();
-        vg.player.pause();
-      } else if (vg && vg.hiddenSince !== null) {
-        const away = performance.now() - vg.hiddenSince;
-        vg.hiddenSince = null;
-        this.vignetteClock.reset();
-        if (away > 10000) {
-          vg.uncounted = true;
-          vg.player.release('interrupt');
-        }
-      }
-      const l = this.living;
-      if (l && document.hidden) {
-        l.hiddenSince = performance.now();
-        l.memory.controller.pause();
-      } else if (l && l.hiddenSince !== null) {
-        const away = performance.now() - l.hiddenSince;
-        l.hiddenSince = null;
-        this.memoryClock.reset();
-        if (away > 10000) this.endLivingMemory('hidden');
-      }
+      // (A vignette back in time says the sentence the pause cut again from its start.)
+      const vg = this.vignette, l = this.living;
+      if (vg) this.hiddenFor(vg, this.vignetteClock, () => vg.player.pause(), () => this.dropVignette(vg));
+      if (l) this.hiddenFor(l, this.memoryClock, () => l.memory.controller.pause(), () => this.endLivingMemory('hidden'));
       if (document.hidden) {
         void this.audio?.suspend();
         this.wakeLock = null; // released by the browser when hidden
@@ -2538,7 +2511,7 @@ export class App {
     const line = this.director.departureLine(how);
     this.keepTrace();
     this.director.depart();
-    this.leaving = wallClock();
+    this.departedAt = wallClock();
     this.voices?.stopSpeech();
     // The hum goes on a little after the visitor has gone.
     if (this.audio) this.audio.silence(0.97, 9999, 3);
@@ -2584,7 +2557,7 @@ export class App {
   private playLeaving() {
     const k = this.prefs.reducedMotion ? 0.35 : 1;
     // Wall clock, like the opening, so the overlay (on a timer) never arrives before the dark.
-    const t = (wallClock() - (this.leaving ?? wallClock())) / k;
+    const t = (wallClock() - this.departedAt) / k;
     const ease = (a: number, b: number) => {
       const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
       return x * x * (3 - 2 * x);
@@ -2606,11 +2579,9 @@ export class App {
     this.mode = 'room';
     this.director.returnAfterDeparture();
     // Back in from the dark, slowly: the overlay fades while the room lightens beneath it.
-    this.leaving = null;
     this.lighting.cancelDim();
     this.post.depart = 0;
-    Object.assign(this.lighting.score, { area: 1, hemi: 1, glow: 1, key: ROOM_LEVELS.key, cone: ROOM_LEVELS.cone });
-    this.room.setLit(1, 1);
+    this.applyLevels(ROOM_LEVELS);
     this.rig.pos.set(0.15, 0, 2.55);
     this.rig.yaw = 0.06;
     this.rig.pitch = -0.06;
