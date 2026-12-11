@@ -525,9 +525,7 @@ export class MemoryDirector {
     if (m.afterFinished && !(s.finished?.(m.afterFinished) ?? true)) return false;
     if (s.now - this.lastEnded < (this.lastTone === m.tone ? SAME_TONE_APART : VIGNETTE_APART)) return false;
     if (this.vignetteStarts.filter((at) => s.now - at < VIGNETTE_WINDOW).length >= VIGNETTES_IN_WINDOW) return false;
-    if (m.phases && s.phase && !m.phases.includes(s.phase as never)) return false;
     if (m.group === 'kitchen' && s.kitchenPlayed) return false;
-    if (m.requires && !((this.counts[m.requires.seen] ?? 0) > 0)) return false;
     if (m.maxSeen !== undefined && (this.counts[m.id] ?? 0) >= m.maxSeen) return false;
     return true;
   }

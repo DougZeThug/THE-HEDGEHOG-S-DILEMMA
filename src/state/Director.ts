@@ -393,6 +393,16 @@ export class Director {
     return why.some((w) => BUSY[w](this));
   }
 
+  /** A turn of the visit is waiting to sound. */
+  private turnPending(): boolean {
+    return this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-'));
+  }
+
+  /** Something (other than a dip in the room tone) is about to happen, within `seconds`. */
+  private somethingWithin(seconds: number): boolean {
+    return this.scheduler.pending().some((e) => e.at - this.now < seconds && (devKind(e.payload.cue) ?? 'silence') !== 'silence');
+  }
+
   /** The visitor is in the middle of meeting a line: its beat is waiting or about to sound. */
   attending(): boolean {
     return this.heldBeats.size > 0 || this.memoryAwaited() || !!this.scenes.active || this.scheduler.pending().some((e) => e.payload.rule.startsWith('encounter:') && e.payload.cue.type === 'voice');
@@ -991,7 +1001,7 @@ export class Director {
     if (this.scenes.active || this.aftermath() || this.now < this.heldSilenceUntil || this.now - this.airAt < 60) return;
     // (Nor on a turn of the visit that writes or dims, which it would cut short. A turn that does
     // neither is not one a visitor can see: QA, 2026-11-06, found the first return lost to it.)
-    if (this.now - this.markedTurnAt < 16 || this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-'))) return;
+    if (this.now - this.markedTurnAt < 16 || this.turnPending()) return;
     const r = Director.RECOIL[this.recoils++];
     this.queue(0, { type: 'flinch', amount: r.amount, chair: r.chair }, 'return-recoil', { ttl: 0.5 });
     if (this.recoiledAt === null) this.recoiledAt = this.now;
@@ -1218,7 +1228,7 @@ export class Director {
     const now = this.now;
     if (this.pacing.rhythm(now, this.phase, this.engagement.activity(now)) !== 'stalled' || !this.scheduler.ready('respond', now, 8) || this.attending()) return;
     // Something already on its way will answer.
-    if (this.scheduler.pending().some((e) => e.at - now < 4 && devKind(e.payload.cue) && devKind(e.payload.cue) !== 'silence')) return;
+    if (this.somethingWithin(4)) return;
     this.scheduler.mark('respond', now);
     const v = this.visitor;
     const last = this.engagement.last();
@@ -1826,7 +1836,7 @@ export class Director {
     // A rare gesture, so not held back by the room being busy, only by it being busy right now:
     // nothing for a few seconds before it and nothing about to happen.
     if (this.busy('major', 'holding') || this.pacing.sinceDev(this.now) < 6) return;
-    if (this.scheduler.pending().some((e) => e.at - this.now < 6 && devKind(e.payload.cue) && devKind(e.payload.cue) !== 'silence')) return;
+    if (this.somethingWithin(6)) return;
     this.airDone = true;
     this.airAt = this.now;
     // (Then it is let be read, and they decide whether to come closer: the room holds when the words
@@ -2413,7 +2423,7 @@ export class Director {
 
   /** The way out may be taken: the visit has turned (contradiction or later), nothing else holds the room. */
   private exitOpen(): boolean {
-    return !this.departing && !this.letGo && !this.pendingPhase && this.now - this.lastTurnAt >= 20 && !this.scheduler.pending().some((e) => e.payload.rule.startsWith('phase-')) && this.late() && this.now >= 120 &&
+    return !this.departing && !this.letGo && !this.pendingPhase && this.now - this.lastTurnAt >= 20 && !this.turnPending() && this.late() && this.now >= 120 &&
       this.now - this.keptAt >= Director.LET_GO.again && !this.scenes.active && !this.aftermath() && this.now >= this.heldSilenceUntil && this.visible.has(Director.EXIT);
   }
 
@@ -2450,10 +2460,12 @@ export class Director {
   private ruleLeaving(input: VisitorInput) {
     this.lastYaw = input.yaw;
     // The line is on its wall by the time the visit turns: found, not watched (written while they face elsewhere).
-    if (!this.exitShown && this.late() && this.now >= 120 && this.facing !== 'south' && !this.visible.has(Director.EXIT) && !this.scheduler.hasPending(`reveal:${Director.EXIT}`) && this.now - this.lastStayVoiceAt >= 20) {
+    const there = this.visible.has(Director.EXIT);
+    const writable = this.facing !== 'south' && !this.scheduler.hasPending(`reveal:${Director.EXIT}`);
+    if (!this.exitShown && this.late() && this.now >= 120 && (there || (writable && this.now - this.lastStayVoiceAt >= 20))) {
       this.exitShown = true;
       this.exitShownAt = this.now;
-      this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
+      if (!there) this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
     }
     // (Standing there after the touch: the touch's own short walk to the words is not them going.)
     const since = this.now - this.letGoAsked;
@@ -2461,12 +2473,9 @@ export class Director {
       this.letGoAsked = -Infinity;
       this.beginLetGo();
     }
-    if (!this.exitShown && this.visible.has(Director.EXIT) && this.late() && this.now >= 120) {
-      this.exitShown = true;
-      this.exitShownAt = this.now;
-    }
     // Taken off the wall by something else: written back, while they face elsewhere.
     if (this.exitShown && !this.visible.has(Director.EXIT) && this.facing !== 'south' && !this.scheduler.hasPending(`reveal:${Director.EXIT}`)) this.reveal(Director.EXIT, 0, 'exit-line', 'emerge', 8);
+
     const g = this.letGo;
     if (!g) return;
     // A moment in, the chair behind them, once: what they would be leaving (creative director).

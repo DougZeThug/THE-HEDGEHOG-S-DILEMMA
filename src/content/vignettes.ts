@@ -158,11 +158,8 @@ export interface VignetteDef {
   arm: number;
   commit: number;
   lookBack: boolean;
-  phases?: Phase[];
   /** Shares a place with another memory: the kitchen (cereal, kitchen-light). */
   group?: 'kitchen';
-  /** Only once another memory has been seen (on any visit). */
-  requires?: { seen: string };
   /** Only once this unfinished line has been finished (the chair's vignette waits for "stay"). */
   afterFinished?: string;
   /** Begins at once, with no settling hush (the room cuts into it). */

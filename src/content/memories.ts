@@ -50,14 +50,12 @@ export interface SceneMemory {
   /**
    * A vignette (src/content/vignettes.ts): heard, not painted. It keeps its distance from other
    * memories, may open from stillness by the chair rather than a line, and may share a place
-   * with another memory (`group`) or wait until another has been seen (`requires`).
+   * with another memory (`group`).
    */
   kind?: 'vignette';
   tone?: Tone;
   chair?: { within: number; still: number };
   group?: 'kitchen';
-  requires?: { seen: string };
-  phases?: Phase[];
   afterFinished?: string;
   /** Heard this many times (over all visits), it no longer comes. */
   maxSeen?: number;
@@ -151,8 +149,6 @@ export const VIGNETTE_MEMORIES: SceneMemory[] = VIGNETTES.map((v) => ({
   tone: v.tone,
   chair: v.anchor.chair,
   group: v.group,
-  requires: v.requires,
-  phases: v.phases,
   afterFinished: v.afterFinished,
   maxSeen: v.maxSeen,
   offer: v.offer,
