@@ -670,10 +670,11 @@ export class Director {
     // A voice that was to write its line as it was heard: the line was marked as there when the
     // voice was queued. Unheard, it was never written, so it isn't there.
     if (cue.write) this.unwrite(cue.phraseId);
-    if (this.memory.spoken.get(cue.phraseId) !== undefined) this.memory.spoken.delete(cue.phraseId);
+    this.memory.spoken.delete(cue.phraseId);
     this.heard.delete(cue.phraseId);
-    const m = /^encounter:([^:]+):(\d+)$/.exec(rule);
-    if (m) this.played.set(m[1], Math.max(0, Number(m[2]) - 1));
+    // A meeting's beat that never sounded is played again at the next meeting.
+    const [kind, id, n] = rule.split(':');
+    if (kind === 'encounter') this.played.set(id, Math.max(0, Number(n) - 1));
   }
 
   /** A line marked as there when its voice was queued, to be written as it was heard, that won't be. */
@@ -825,10 +826,10 @@ export class Director {
     return SCENE_MEMORIES.some((m) => m.reserved && m.phraseId === id && !this.scenes.wasOffered(m.id));
   }
 
-  /** Lines about leaving and staying, kept back while "I wanted you to" is unfinished. */
   /** What may be written in the air, in order of preference. */
   static readonly AIR_LINES = ['closer', 'far-enough', 'come-back-dont'];
 
+  /** Lines about leaving and staying, kept back while "I wanted you to" is unfinished. */
   static readonly ANSWERS_TO_STAY = ['w-stay', 'closer', 'need-no-one', 'if-closer', 'not-going', 'still-here', 'far-enough', 'afraid-leave', 'come-back-dont', 'maybe-wanted', 'w-away', 'w-almost'];
 
   /**
@@ -1050,13 +1051,6 @@ export class Director {
   }
   private airAt = -Infinity;
 
-  /**
-   * The first seconds. The room must not feel as if it is loading: the line in front of the
-   * visitor writes itself as the light comes up, and — differently from visit to visit — the
-   * room has only just been left: a door closing behind them, or the chair settling with a
-   * warmth still on it, or the hum simply dropping as the line is finished.
-   */
-  /** Hold the room for the authored opening. */
   hold() {
     this.held = true;
   }
@@ -1746,10 +1740,6 @@ export class Director {
     this.writeAnswer(a, 'heart-answer');
   }
 
-  /**
-   * The App reports a living memory has gone (or could not begin). `seen`: watched past its first
-   * moments. Returns whether it counts as seen (persisted for revisits).
-   */
   /** The App could not begin it (its art or sound failed to load): not spent. */
   memoryFailed(id: string): void {
     this.scenes.cancel(id, this.now);
@@ -1767,6 +1757,10 @@ export class Director {
     this.scenes.external(id, this.now, voiced);
   }
 
+  /**
+   * The App reports a living memory has gone. `seen`: watched past its first moments. Returns
+   * whether it counts as seen (persisted for revisits).
+   */
   memoryEnded(id: string, seen: boolean, ranToEnd: boolean): boolean {
     const counted = this.scenes.ended(id, this.now, seen, ranToEnd);
     this.scenesQuietAt = this.now + 6;
@@ -2187,8 +2181,6 @@ export class Director {
       case 'wandering':
         this.fragment('motif-wandering', FRAGMENT['vf-two-voices'], { kind: 'beyond', surface: this.rng.pick(SURFACES) }, 6, 0.35);
         break;
-      default:
-        break;
     }
   }
 
@@ -2202,11 +2194,9 @@ export class Director {
 
   private onPhase(p: Phase) {
     this.lastTurnAt = this.now;
-    if (p === 'contradiction' || p === 'transform') this.markedTurnAt = this.now;
-    if (p === 'contradiction') {
-      // The contradiction phase brings the fear of being left onto the wall; what it means is left to later meetings.
-      if (!this.visible.has('afraid-leave')) this.reveal('afraid-leave', 0, 'phase-contradiction', 'emerge', 6);
-    }
+    if (p !== 'familiar') this.markedTurnAt = this.now;
+    // The contradiction phase brings the fear of being left onto the wall; what it means is left to later meetings.
+    if (p === 'contradiction' && !this.visible.has('afraid-leave')) this.reveal('afraid-leave', 0, 'phase-contradiction', 'emerge', 6);
     if (p === 'transform') {
       // Already inside the long held silence: that silence, and its dark, are the turn. It keeps
       // clear of a vignette just ended (25 s; 45 after one that dimmed the room), so the turn isn't
@@ -2214,9 +2204,8 @@ export class Director {
       // (that memory was the dark).
       const { delay: d0, dark } = this.turnClear(2);
       // (Just after the held silence, not a second one in its exhale: 15 s clear of it.)
-      const delay = this.now + d0 > this.heldSilenceUntil ? Math.max(d0, this.heldSilenceUntil + 15 - this.now) : d0;
       if (this.now + d0 > this.heldSilenceUntil)
-        this.queue(delay, { type: 'silence', depth: 0.7, seconds: 14, ...(dark ? { dim: 0.15, dimSeconds: 11 } : {}) }, 'phase-transform', { major: true, ttl: 30 });
+        this.queue(Math.max(d0, this.heldSilenceUntil + 15 - this.now), { type: 'silence', depth: 0.7, seconds: 14, ...(dark ? { dim: 0.15, dimSeconds: 11 } : {}) }, 'phase-transform', { major: true, ttl: 30 });
       const late = this.pick({ tiers: ['transform'] });
       if (late) this.reveal(late.id, 10, 'phase-transform', 'emerge', 14);
     }
@@ -2314,7 +2303,6 @@ export class Director {
     }
   }
 
-  /** The world could not find room for a piece of writing: let its relation be tried again later. */
   /** A drawing found no room on its wall: it may be tried again later, once. */
   drawFailed(id: string): void {
     if (this.drawRetried.has(id)) return;
@@ -2325,6 +2313,7 @@ export class Director {
   private drawRetried = new Set<string>();
   private drawAgainAt = 0;
 
+  /** The world could not find room for a piece of writing: let it be tried again later. */
   writeFailed(key: string): void {
     const [kind, id, n] = key.split(':');
     switch (kind) {
@@ -2364,7 +2353,6 @@ export class Director {
   }
 
 
-  /** Clears contributions from memory (privacy: "forget what I wrote"). */
   /**
    * The visitor asked to be forgotten: the counts the room keeps for this visit (memories heard,
    * how it was left) go too, so nothing is written back afterwards.
@@ -2379,6 +2367,7 @@ export class Director {
     this.keptWaits = false;
   }
 
+  /** Clears contributions from memory (privacy: "forget what I wrote"). */
   forgetContributions(): void {
     this.lastContrib = null;
     this.situations.drop('erosion');
