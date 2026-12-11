@@ -1,9 +1,6 @@
 import * as THREE from 'three';
 import type { Surface } from '../content/types';
-import { ROOM, surfaceSize } from './layout';
-
-/** Where the frosted panel hangs: north of the chair, so the chair's shadow falls toward whoever arrives. */
-export const PANEL = { x: 0.1, z: -0.95 };
+import { ROOM, PANEL, surfaceSize } from './layout';
 import { wallMaps, floorMaps, ceilingMaps, surfaceDetail, handMarks, weatheringMap } from './surfaces';
 import { ceilingFor, panelFor, type Look } from './Style';
 import { makeNoise } from './noise';

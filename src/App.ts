@@ -1616,7 +1616,7 @@ export class App {
     this.lighting.update(dt, env, this.time, this.chair.group.position, this.chair.group.rotation.y);
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
-    const room = THREE.MathUtils.clamp(this.lighting.score.area, 0, 1) * this.lighting.roomLight;
+    const room = this.lighting.lit;
     this.renderer.toneMappingExposure = BASE_EXPOSURE + (this.look.exposure - BASE_EXPOSURE) * room;
     this.text.faintBoost = 1 + (this.look.faint - 1) * room;
     this.post.contrast = this.look.contrast * room;

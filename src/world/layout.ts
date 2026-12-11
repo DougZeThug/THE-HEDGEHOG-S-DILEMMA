@@ -6,6 +6,9 @@ import { Rng, hashString } from '../core/rng';
 // 3.6 m high: a taller box than a house's room (the artist's reference is this proportion).
 export const ROOM = { halfW: 3.2, halfD: 3.2, height: 3.6 };
 
+/** Where the frosted panel hangs: north of the chair, so the chair's shadow falls toward whoever arrives. */
+export const PANEL = { x: 0.1, z: -0.95 };
+
 export interface SurfaceSize {
   /** Extent along u (metres). */
   w: number;
@@ -93,8 +96,8 @@ const CLUSTERS: Record<Surface, Cluster[]> = {
 export const RESERVED: Partial<Record<Surface, Rect[]>> = {
   north: [{ u: ROOM.halfW, v: 1.55, w: 1.1, h: 1.2 }],
   south: [{ u: ROOM.halfW, v: 1.45, w: 2.2, h: 0.9 }],
-  // The skylight's opening (Room.PANEL), with a margin: nothing is written into the light.
-  ceiling: [{ u: ROOM.halfW + 0.1, v: ROOM.halfD - 0.95, w: 1.6, h: 1.6 }],
+  // The skylight's opening, with a margin: nothing is written into the light.
+  ceiling: [{ u: ROOM.halfW + PANEL.x, v: ROOM.halfD + PANEL.z, w: 1.6, h: 1.6 }],
 };
 
 function chooseCluster(p: Phrase): string {
