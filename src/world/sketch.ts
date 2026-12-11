@@ -1,4 +1,5 @@
 import type { DrawingDef, DrawingStyle, Shape } from '../content/drawings';
+import { smoothstep as smooth } from '../core/math';
 import { Rng, hashString } from '../core/rng';
 import { nearestFill, packInk } from './strokes';
 
@@ -183,10 +184,6 @@ const hash2 = (x: number, y: number, s: number) => {
   let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 };
 /** Value noise at a cell size of `cell` px, for where an eraser has been. */
 function valueNoise(x: number, y: number, cell: number, s: number) {

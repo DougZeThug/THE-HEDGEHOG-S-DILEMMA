@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep as ss } from '../core/math';
 import { Rng } from '../core/rng';
 import { makeNoise } from './noise';
 import type { Surface } from '../content/types';
@@ -314,10 +315,6 @@ export function weatheringMap(surface: Surface, wM: number, hM: number, seed: nu
   const r = new Rng(seed);
   const n = makeNoise(seed + 3), m = makeNoise(seed + 7);
   const side = surface === 'east' || surface === 'west';
-  const ss = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
   // Streaks (metres): where the water started, how far it ran, how wide, how dark.
   // On the side walls a few distinct runs gathered in two places (near each end), clean wall
   // between, as in the reference; elsewhere a couple of faint ones.

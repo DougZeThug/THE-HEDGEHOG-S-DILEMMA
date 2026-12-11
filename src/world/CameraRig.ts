@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { approach, angleDiff, clamp } from '../core/math';
+import { approach, angleDiff, clamp, smoothstep } from '../core/math';
 import type { Room } from './Room';
 
 const EYE = 1.58;
@@ -13,7 +13,7 @@ const OPENING_EYE = 1.4;
 /** Standing up takes this long, eased at both ends. */
 const RISE_S = 2.8;
 /** Where the opening is seen from: centred on the chair, from the back of the room. */
-export const OPENING_POS = { x: 0, z: 2.85, zPortrait: 2.85, yaw: 0, yawPortrait: 0.05 };
+export const OPENING_POS = { x: 0, z: 2.85, yaw: 0, yawPortrait: 0.05 };
 
 /**
  * First-person body: slow, weighted walking; a view that settles. Supports mouse
@@ -100,9 +100,9 @@ export class CameraRig {
    * screen and the chair sits just below centre on a phone held upright.
    */
   frameOpening(aspect: number) {
-    // An upright phone sees less across: it starts nearer, so the chair still holds the frame.
-    this.pos.set(OPENING_POS.x, 0, aspect < 1 ? OPENING_POS.zPortrait : OPENING_POS.z);
-    this.yaw = OPENING_POS.yaw;
+    this.pos.set(OPENING_POS.x, 0, OPENING_POS.z);
+    // An upright phone sees less across: turned a touch, so the unfinished line keeps its "I".
+    this.yaw = aspect < 1 ? OPENING_POS.yawPortrait : OPENING_POS.yaw;
     // Low and centred, the chair large and the room a box around it; under reduced motion the
     // visitor starts standing (no rise of the view later).
     this.restEye = this.eye = this.reducedMotion ? EYE : OPENING_EYE;
@@ -113,8 +113,6 @@ export class CameraRig {
     // skylight at the top of the frame, the chair two-thirds of the way down.
     this.pitch = aspect < 1 ? (low ? -0.08 : -0.2) : low ? -0.03 : -0.12;
     this.wideOpening = aspect >= 1;
-    // An upright phone sees less across: turned a touch, so the unfinished line keeps its "I".
-    if (aspect < 1) this.yaw = OPENING_POS.yawPortrait;
   }
 
   /** Walk toward a world point, stopping `stopAt` metres short. */
@@ -151,16 +149,12 @@ export class CameraRig {
    * own and seeking it gives the same view. Nothing is left moving.
    */
   place(x: number, z: number, yaw: number, pitch: number) {
-    this.goal = null;
     this.lookGoal = null;
-    this.vel.set(0, 0);
     this.yawVel = 0;
-    this.pos.set(x, 0, z);
     this.yaw = yaw;
     this.pitch = pitch;
-    this.camera.position.set(x, this.eye, z);
     this.camera.rotation.set(pitch, yaw, 0);
-    this.camera.updateMatrixWorld();
+    this.drift(x, z);
   }
 
   /**
@@ -275,7 +269,7 @@ export class CameraRig {
       const r = this.rise;
       r.t += dt;
       const k = Math.min(1, r.t / RISE_S);
-      this.eye = r.from + (EYE - r.from) * k * k * (3 - 2 * k);
+      this.eye = r.from + (EYE - r.from) * smoothstep(0, 1, k);
       if (k >= 1) {
         this.rise = null;
         this.restEye = EYE;
