@@ -11,6 +11,15 @@ import type { Marker, Sections } from './types';
  *
  * Loaded only with the memory runtime (a lazy chunk).
  */
+/** A line told to a screen reader at a moment of a memory (see `announce`). */
+export interface Announcement {
+  at: number;
+  text: string;
+  inside?: boolean;
+  wall?: boolean;
+  shot?: number;
+}
+
 export interface MemoryDef {
   id: string;
   /** Art folder in public/memories/<art>/<variant>/. */
@@ -61,7 +70,7 @@ export interface MemoryDef {
    * to someone taken in (`inside`), only to someone it stayed on the wall for (`wall`), or only
    * while a close-up is shown (`shot`).
    */
-  announce?: (variant: string) => { at: number; text: string; inside?: boolean; wall?: boolean; shot?: number }[];
+  announce?: (variant: string) => Announcement[];
   /**
    * A line written where the painting was, as it goes (the woodland's: decisions 119–123): once, at
    * `at` (sequence seconds) of `variant`, in the hand and size of the memory's own line, under it

@@ -15,6 +15,7 @@ import { warmFilm } from './memory/living/filmMaterial';
 import { MemoryClock } from './memory/clock';
 import { fetchBlob } from './memory/fetched';
 import type { Lifecycle } from './memory/types';
+import type { Announcement } from './memory/defs';
 import type { LivingMemory } from './memory/runtime';
 import type { MemoryAudioHost } from './memory/MemoryAudio';
 import { VignettePlayer, type VignetteHost } from './memory/VignettePlayer';
@@ -47,6 +48,10 @@ import { hashString } from './core/rng';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** When the page is idle (Safari has no requestIdleCallback: soon, then). */
 const whenIdle = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
+/** The settings' checkboxes and the preference each sets. */
+const CHECKS = [['opt-mute', 'muted'], ['opt-captions', 'captions'], ['opt-speech', 'speech'], ['opt-motion', 'reducedMotion']] as const;
+/** Antialiasing samples for each quality setting. */
+const SAMPLES: Record<Prefs['quality'], number> = { low: 0, medium: 2, high: 4 };
 /** How far the room goes down while the visitor is inside a living memory's painting (−26 dB). */
 const DEEP_HUSH = 0.95;
 
@@ -298,8 +303,7 @@ export class App {
         .filter((p): p is NonNullable<typeof p> => !!p && p.surface !== 'floor' && p.surface !== 'ceiling'),
     );
 
-    const samples = this.prefs.quality === 'high' ? 4 : this.prefs.quality === 'medium' ? 2 : 0;
-    this.post = new Post(this.renderer, this.scene, this.rig.camera, samples);
+    this.post = new Post(this.renderer, this.scene, this.rig.camera, SAMPLES[this.prefs.quality]);
     const immersion = new Immersion(this.memoryWindow.noise);
     this.post.addOverlay(immersion.pass);
     this.inside = new Inside(this.rig, this.memoryWindow, immersion, this.post);
@@ -644,7 +648,7 @@ export class App {
     const l = this.living;
     if (!l) return;
     // What the picture is, for a screen reader (not shown: the captions are for sounds).
-    if (s === 'active') this.srRegion().textContent = l.memory.prepared.def.describe(l.memory.prepared.variant);
+    if (s === 'active') this.say(l.memory.prepared.def.describe(l.memory.prepared.variant));
     // Letting go early: the room's own light comes back with it (over about 4 s; Memory VII's
     // keeps the room down while its shade goes back into the wall: `roomDimOut`).
     if (s === 'withdrawing' && l.memory.prepared.def.roomDim) this.lighting.dimToChair(l.memory.prepared.def.roomDim, l.memory.prepared.def.roomDimOut ?? 4, this.time);
@@ -746,7 +750,7 @@ export class App {
     if (dir.z < -1e-6) t = Math.min(t, (-hz - eye.z) / dir.z);
     const at = new THREE.Vector3(eye.x + dir.x * t, t < 2.95 ? 1.2 : 0, eye.z + dir.z * t);
     this.lighting.leanTo(at, this.time);
-    this.srRegion().textContent = 'The light moves a little toward you.';
+    this.say('The light moves a little toward you.');
   }
 
   /** Let the playing memory go: gracefully, or (switch, depart, hidden) at once. */
@@ -931,8 +935,7 @@ export class App {
     this.audio?.memoryHush(def.hush, def.coldOpen ? 0.2 : 1.6);
     // The room waits with it (a preview too, though a preview is never counted).
     if (this.director.scenes.active?.id !== id) this.director.memoryExternal(id);
-    const sr = this.srRegion();
-    sr.textContent = def.describe;
+    this.say(def.describe);
     setTimeout(() => {
       if (this.vignette?.player !== player) return;
       this.vignetteClock.reset();
@@ -941,16 +944,9 @@ export class App {
     return true;
   }
 
-  private srRegion(): HTMLElement {
-    let sr = document.getElementById('memory-sr');
-    if (!sr) {
-      sr = document.createElement('div');
-      sr.id = 'memory-sr';
-      sr.className = 'sr-only';
-      sr.setAttribute('aria-live', 'polite');
-      document.body.append(sr);
-    }
-    return sr;
+  /** Told to a screen reader (not shown: the captions are for sounds). */
+  private say(text: string) {
+    $('memory-sr').textContent = text;
   }
 
   /** A preview, a few seconds after the room is open: it hears the takes generated so far, kept or not (visitors only ever the kept). */
@@ -1183,12 +1179,8 @@ export class App {
       this.washUnderPainting(l, f.final);
       // Of what it would have told, a still tells only its going back into the wall (a film that
       // could not be had left a screen reader with its opening line alone: QA, 2026-10-22).
-      const later = l.memory.prepared.def.announce?.(l.memory.prepared.variant) ?? [];
       const exit = l.memory.prepared.def.sections.exit;
-      while (l.told < later.length && f.position >= later[l.told].at && f.state !== 'emerging') {
-        const line = later[l.told++];
-        if (line.at >= exit && !line.inside && line.shot === undefined) this.srRegion().textContent = line.text;
-      }
+      this.tellLater(l, f, (line) => line.at >= exit && !line.inside && line.shot === undefined);
       return;
     }
     const aspect = innerWidth / innerHeight;
@@ -1235,18 +1227,21 @@ export class App {
     if (leave && (f.state === 'withdrawing' || f.state === 'residue') && f.position < leave.before) l.leftEarly = true;
     const values = l.leftEarly && leave ? { ...f.final, 'scene.film': leave.to } : f.final;
     pl.scene.update(this.renderer, values, { view: this.inside.view, aspect });
-    // What changes later, told to a screen reader when it happens (not before: the cut is not given away).
-    const later = l.memory.prepared.def.announce?.(l.memory.prepared.variant) ?? [];
-    while (l.told < later.length && f.position >= later[l.told].at && f.state !== 'emerging') {
-      const line = later[l.told++];
-      // (A close-up's line only while it is shown; what happens inside only to someone taken in;
-      // the wall's own line only to someone it stayed on the wall for.)
-      const told = line.shot !== undefined ? shot === line.shot : line.inside ? this.inside.entered : line.wall ? !this.inside.entered : true;
-      if (told) this.srRegion().textContent = line.text;
-    }
+    // (A close-up's line only while it is shown; what happens inside only to someone taken in;
+    // the wall's own line only to someone it stayed on the wall for.)
+    this.tellLater(l, f, (line) => (line.shot !== undefined ? shot === line.shot : line.inside ? this.inside.entered : line.wall ? !this.inside.entered : true));
     const coda = l.memory.prepared.def.coda;
     if (coda && dt > 0 && f.position >= coda.at) this.writeCoda(l);
     if (go) this.endLivingMemory('interrupt');
+  }
+
+  /** What changes later, told to a screen reader when it happens (not before: the cut is not given away). */
+  private tellLater(l: Living, f: LivingFrame, told: (line: Announcement) => boolean) {
+    const later = l.memory.prepared.def.announce?.(l.memory.prepared.variant) ?? [];
+    while (l.told < later.length && f.position >= later[l.told].at && f.state !== 'emerging') {
+      const line = later[l.told++];
+      if (told(line)) this.say(line.text);
+    }
   }
 
   /**
@@ -1264,7 +1259,7 @@ export class App {
       purpose: 'annotation', now: this.time, source: this.text.phraseOf(l.key) ?? undefined }) : null;
     if (waiting) {
       this.director.keepBack(waiting);
-      this.srRegion().textContent = `Written on the wall where the painting was: ${coda.text}`;
+      this.say(`Written on the wall where the painting was: ${coda.text}`);
     }
   }
 
@@ -1576,23 +1571,11 @@ export class App {
     this.gazeChair = this.raycaster.intersectObject(this.chair.hit, false).length > 0 && this.rig.distanceToChair() < 6;
 
     if (running) {
-      const input = {
-        x: this.rig.pos.x - this.chair.group.position.x,
-        z: this.rig.pos.z - this.chair.group.position.z,
-        yaw: this.rig.yaw,
-        pitch: this.rig.pitch,
-        gazePhraseId: gazePhrase,
-        gazeChair: this.gazeChair,
-        nearSurface: this.room.nearWall(this.rig.pos.x, this.rig.pos.z),
-        kneeling: this.rig.kneeling,
-        carried: this.inside.carrying,
-      };
-      const cues = this.director.tick(dt, input, this.room.facing(this.rig.yaw));
-      for (const c of cues) {
+      for (const c of this.tickDirector(dt, gazePhrase, this.gazeChair, this.inside.carrying)) {
         this.apply(c.cue);
         // The way out is told to a screen reader as it is seen: the room going, and what keeps or takes it.
-        if (c.rule === 'leaving' && c.cue.type === 'silence') this.srRegion().textContent = 'The room begins to let you go. Walk on to leave; turn back, or wait, to stay.';
-        else if (c.rule === 'leaving-kept') this.srRegion().textContent = 'The room comes back.';
+        if (c.rule === 'leaving' && c.cue.type === 'silence') this.say('The room begins to let you go. Walk on to leave; turn back, or wait, to stay.');
+        else if (c.rule === 'leaving-kept') this.say('The room comes back.');
       }
     }
 
@@ -1633,6 +1616,14 @@ export class App {
     }
 
     this.post.render();
+  }
+
+  /** The Director's moment: where the visitor is, from the chair, and what they look at. */
+  private tickDirector(dt: number, gazePhraseId: string | null, gazeChair: boolean, carried: boolean | undefined) {
+    const { pos, yaw, pitch, kneeling } = this.rig;
+    const c = this.chair.group.position;
+    const input = { x: pos.x - c.x, z: pos.z - c.z, yaw, pitch, gazePhraseId, gazeChair, nearSurface: this.room.nearWall(pos.x, pos.z), kneeling, carried };
+    return this.director.tick(dt, input, this.room.facing(yaw));
   }
 
   // ─────────────────────────────── cues ───────────────────────────────
@@ -1943,7 +1934,7 @@ export class App {
     this.rig.faceToward(vis[this.tabIndex].centre);
     // Without sight, the writing turned to is read out (the way out among it: QA, 2026-11-06).
     const { words, where } = vis[this.tabIndex];
-    if (words) this.srRegion().textContent = `${where}: ${words}`;
+    if (words) this.say(`${where}: ${words}`);
   }
 
   private bindInput() {
@@ -2123,11 +2114,11 @@ export class App {
     $('skip').addEventListener('click', () => this.skipOpening());
     // A tab closed without leaving: how the visit left the chair is kept all the same.
     addEventListener('pagehide', () => {
-      if (this.mode === 'room' || this.mode === 'settings' || this.mode === 'contribute') this.keepTrace();
+      if (this.visiting) this.keepTrace();
     });
     document.addEventListener('visibilitychange', () => {
       // (A phone may discard a hidden tab without pagehide: this is the last sure moment.)
-      if (document.hidden && (this.mode === 'room' || this.mode === 'settings' || this.mode === 'contribute')) this.keepTrace();
+      if (document.hidden && this.visiting) this.keepTrace();
       // Away during the opening: on return, the room is simply there.
       if (document.hidden && this.opening) this.skipOpening();
       // (A vignette back in time says the sentence the pause cut again from its start.)
@@ -2330,18 +2321,18 @@ export class App {
 
     const vol = $<HTMLInputElement>('opt-volume');
     vol.addEventListener('input', () => this.setPref('volume', Number(vol.value)));
-    $<HTMLInputElement>('opt-mute').addEventListener('change', (e) => this.setPref('muted', (e.target as HTMLInputElement).checked));
-    $<HTMLInputElement>('opt-captions').addEventListener('change', (e) => {
-      this.prefs.captionsChosen = true;
-      this.setPref('captions', (e.target as HTMLInputElement).checked);
-    });
-    $<HTMLInputElement>('opt-speech').addEventListener('change', (e) => this.setPref('speech', (e.target as HTMLInputElement).checked));
-    $<HTMLInputElement>('opt-motion').addEventListener('change', (e) => {
-      this.prefs.reducedMotionChosen = true;
-      this.setPref('reducedMotion', (e.target as HTMLInputElement).checked);
-    });
-    $<HTMLSelectElement>('opt-intensity').addEventListener('change', (e) => this.setPref('intensity', (e.target as HTMLSelectElement).value as Prefs['intensity']));
-    $<HTMLSelectElement>('opt-quality').addEventListener('change', (e) => this.setPref('quality', (e.target as HTMLSelectElement).value as Prefs['quality']));
+    for (const [id, k] of CHECKS) {
+      const box = $<HTMLInputElement>(id);
+      box.addEventListener('change', () => {
+        // (Chosen by the visitor: no longer a default that follows the system.)
+        if (k === 'captions') this.prefs.captionsChosen = true;
+        if (k === 'reducedMotion') this.prefs.reducedMotionChosen = true;
+        this.setPref(k, box.checked);
+      });
+    }
+    const intensity = $<HTMLSelectElement>('opt-intensity'), quality = $<HTMLSelectElement>('opt-quality');
+    intensity.addEventListener('change', () => this.setPref('intensity', intensity.value as Prefs['intensity']));
+    quality.addEventListener('change', () => this.setPref('quality', quality.value as Prefs['quality']));
 
     const form = $<HTMLFormElement>('contribute-form');
     form.addEventListener('submit', (e) => {
@@ -2414,19 +2405,28 @@ export class App {
         sh.map = null as unknown as THREE.WebGLRenderTarget;
         this.lighting.invalidateShadow();
       }
-      this.post.setSamples(p.quality === 'high' ? 4 : p.quality === 'medium' ? 2 : 0);
+      this.post.setSamples(SAMPLES[p.quality]);
     }
   }
 
   private syncSettingsUI() {
     const p = this.prefs;
     $<HTMLInputElement>('opt-volume').value = String(p.volume);
-    $<HTMLInputElement>('opt-mute').checked = p.muted;
-    $<HTMLInputElement>('opt-captions').checked = p.captions;
-    $<HTMLInputElement>('opt-speech').checked = p.speech;
-    $<HTMLInputElement>('opt-motion').checked = p.reducedMotion;
+    for (const [id, k] of CHECKS) $<HTMLInputElement>(id).checked = p[k];
     $<HTMLSelectElement>('opt-intensity').value = p.intensity;
     $<HTMLSelectElement>('opt-quality').value = p.quality;
+  }
+
+  /** In the room, with or without a panel over it (not at the door, not gone). */
+  private get visiting() {
+    return this.mode === 'room' || this.mode === 'settings' || this.mode === 'contribute';
+  }
+
+  /** A panel opens over the room: the mouse, held keys and any walk toward something are let go. */
+  private letGoOfInput() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.rig.keys.clear();
+    this.rig.cancelAttend();
   }
 
   openSettings() {
@@ -2434,9 +2434,7 @@ export class App {
     this.mode = 'settings';
     // (Paused as the room let them go: they stayed.)
     this.director.stayed();
-    if (document.pointerLockElement) document.exitPointerLock();
-    this.rig.keys.clear();
-    this.rig.cancelAttend();
+    this.letGoOfInput();
     $('settings').hidden = false;
     $('resume').focus();
     if (this.audio) this.audio.ramp(this.audio.pause.gain, 0.3, 0.8);
@@ -2456,9 +2454,7 @@ export class App {
     this.endLivingMemory('interrupt');
     if (this.mode !== 'room') return;
     this.mode = 'contribute';
-    if (document.pointerLockElement) document.exitPointerLock();
-    this.rig.keys.clear();
-    this.rig.cancelAttend();
+    this.letGoOfInput();
     $('contribute').hidden = false;
     const inp = $<HTMLInputElement>('contribute-input');
     inp.value = '';
@@ -2592,18 +2588,8 @@ export class App {
   advance(seconds: number, step = 0.1) {
     const cam = this.rig.camera;
     for (let t = 0; t < seconds; t += step) {
-      const input = {
-        x: this.rig.pos.x - this.chair.group.position.x,
-        z: this.rig.pos.z - this.chair.group.position.z,
-        yaw: this.rig.yaw,
-        pitch: this.rig.pitch,
-        gazePhraseId: this.text.phraseOf(this.text.attention(cam)),
-        gazeChair: false,
-        nearSurface: this.room.nearWall(this.rig.pos.x, this.rig.pos.z),
-        kneeling: this.rig.kneeling,
-      };
       this.time += step;
-      for (const c of this.director.tick(step, input, this.room.facing(this.rig.yaw))) this.apply(c.cue);
+      for (const c of this.tickDirector(step, this.text.phraseOf(this.text.attention(cam)), false, undefined)) this.apply(c.cue);
       this.text.update(step, this.time, cam, this.director.env, this.text.attention(cam), this.director.visitor.gazeFor);
     }
   }
