@@ -433,7 +433,7 @@ export class Director {
 
   private queue(delay: number, cue: Cue, rule: string, opts: { major?: boolean; key?: string; ttl?: number; priority?: number } = {}) {
     // The room's own events never come together (a burst reads as a machine): spaced by the scheduler.
-    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, room: ROOM_OWN.test(rule), group: rule, marks: rule.startsWith('phase-') });
+    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, spacing: ROOM_OWN.test(rule) ? 'room' : rule.startsWith('phase-') ? 'marks' : 'free', group: rule });
   }
 
   private reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {

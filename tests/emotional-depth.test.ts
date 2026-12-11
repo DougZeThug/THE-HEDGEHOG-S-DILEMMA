@@ -213,8 +213,8 @@ describe('after the afternoon (decision 118): two habits wait, a first approach 
 describe('never two of the room’s own things at once', () => {
   it('the scheduler keeps the next of them until the gap has passed, and loses none', () => {
     const s = new EventScheduler<string>(7, 2.5);
-    s.schedule(1, 'a', { room: true });
-    s.schedule(1, 'b', { room: true });
+    s.schedule(1, 'a', { spacing: 'room' });
+    s.schedule(1, 'b', { spacing: 'room' });
     s.schedule(1, 'answer');
     expect(s.tick(1)).toEqual(['a', 'answer']);
     expect(s.tick(2)).toEqual([]);
@@ -223,15 +223,15 @@ describe('never two of the room’s own things at once', () => {
 
   it('a major one held back for the room’s gap takes no major slot, and is not lost', () => {
     const s = new EventScheduler<string>(7, 2.5);
-    s.schedule(1, 'room', { room: true });
-    s.schedule(2, 'major room', { room: true, major: true, ttl: 4 });
+    s.schedule(1, 'room', { spacing: 'room' });
+    s.schedule(2, 'major room', { spacing: 'room', major: true, ttl: 4 });
     expect(s.tick(1)).toEqual(['room']);
     expect(s.tick(2)).toEqual([]);
     expect(s.tick(3.6)).toEqual(['major room']);
     // A drawn gap: never a fixed pulse.
     let n = 0;
     const j = new EventScheduler<number>(7, () => [4, 6.5, 5][n++ % 3]);
-    for (let i = 0; i < 4; i++) j.schedule(0, i, { room: true });
+    for (let i = 0; i < 4; i++) j.schedule(0, i, { spacing: 'room' });
     const at: number[] = [];
     for (let t = 0; t < 20; t += 0.5) if (j.tick(t).length) at.push(t);
     expect(at).toEqual([0, 4, 10.5, 15.5]);
