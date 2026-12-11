@@ -273,8 +273,10 @@ function graphiteSmudges(g: CanvasRenderingContext2D, W: number, H: number, r: R
  * along beneath a line from about its middle, a thumb at its end. Painted onto a wall's map
  * once the writing is laid out (u, v: the line's centre in the wall's metres; w, h its size).
  */
-export function handMarks(map: THREE.CanvasTexture, lines: { u: number; v: number; w: number; h: number }[], seed: number) {
+export function handMarks(map: THREE.CanvasTexture, wallW: number, lines: { u: number; v: number; w: number; h: number }[], seed: number) {
   const c = map.image as HTMLCanvasElement;
+  // (The density it was painted at, from the map itself: the wall's width is known.)
+  const ppm = c.width / wallW, s = ppm / 200;
   const g = c.getContext('2d')!;
   const H = c.height;
   const r = new Rng(seed);
@@ -291,12 +293,12 @@ export function handMarks(map: THREE.CanvasTexture, lines: { u: number; v: numbe
     g.restore();
   };
   for (const l of lines) {
-    const base = H - (l.v - l.h / 2 - r.range(0.03, 0.06)) * PX_PER_M;
-    const x0 = (l.u - l.w / 2 + l.w * 0.4) * PX_PER_M;
-    const len = l.w * r.range(0.35, 0.55) * PX_PER_M;
+    const base = H - (l.v - l.h / 2 - r.range(0.03, 0.06)) * ppm;
+    const x0 = (l.u - l.w / 2 + l.w * 0.4) * ppm;
+    const len = l.w * r.range(0.35, 0.55) * ppm;
     // The drag: several overlapping soft strokes along the baseline.
-    for (let k = 0; k < 5; k++) soft(x0 + (len * k) / 5, base + r.range(-1.5, 1.5) * K, len / 5, r.range(2, 4) * K, r.range(-0.06, 0.04), r.range(0.1, 0.16));
-    soft((l.u + l.w / 2) * PX_PER_M + r.range(1, 4) * K, base - r.range(2, 8) * K, r.range(3, 5) * K, r.range(2.5, 4) * K, r.range(0, 3), r.range(0.12, 0.18));
+    for (let k = 0; k < 5; k++) soft(x0 + (len * k) / 5, base + r.range(-1.5, 1.5) * s, len / 5, r.range(2, 4) * s, r.range(-0.06, 0.04), r.range(0.1, 0.16));
+    soft((l.u + l.w / 2) * ppm + r.range(1, 4) * s, base - r.range(2, 8) * s, r.range(3, 5) * s, r.range(2.5, 4) * s, r.range(0, 3), r.range(0.12, 0.18));
   }
   map.needsUpdate = true;
 }

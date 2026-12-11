@@ -188,8 +188,8 @@ export class Room {
         const weather = new THREE.Mesh(new THREE.PlaneGeometry(size.w, size.h), wm);
         weather.position.z = 0.002;
         weather.receiveShadow = true;
-        weather.name = 'weathering';
         group.add(weather);
+        this.stretched.push(weather);
         this.weathering.push(wm);
       }
       this.group.add(group);
@@ -262,6 +262,9 @@ export class Room {
   private ceilingBounce = 1;
   private panelGlow = 1;
   private weathering: THREE.MeshStandardMaterial[] = [];
+  /** What stretches along a wall as the room's scale changes (the trim and the weathering), and the corner seams kept at the walls' ends. */
+  private stretched: THREE.Object3D[] = [];
+  private corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
   private warmth = 0;
 
   /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass, its well, the ceiling's bounce. */
@@ -298,31 +301,24 @@ export class Room {
     const sk = new THREE.Mesh(new THREE.BoxGeometry(w, SKIRT, 0.015), trim);
     sk.position.set(0, -h / 2 + SKIRT / 2, 0.0075);
     sk.receiveShadow = true;
-    sk.name = 'skirting';
     const above = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('bottom'));
     above.position.set(0, -h / 2 + SKIRT + SEAM / 2, 0.0015);
-    above.name = 'skirting';
     // On the board's face, where it meets the floor.
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM * 0.6), Room.seam('contact'));
     contact.position.set(0, -h / 2 + SEAM * 0.3, 0.0155);
-    contact.name = 'skirting';
     // The board's rounded top edge catches the light: a lit lip a few millimetres deep.
     const lit = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.005), Room.lipMaterial);
     lit.position.set(0, -h / 2 + SKIRT - 0.0025, 0.0152);
-    lit.name = 'skirting';
-    group.add(lit);
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('top'));
     top.position.set(0, h / 2 - SEAM / 2, 0.0015);
-    top.name = 'skirting';
-    group.add(sk, above, contact, top);
+    group.add(lit, sk, above, contact, top);
+    this.stretched.push(lit, sk, above, contact, top);
     // Down each corner (kept at the wall's ends as the room scales: `setScale`).
     for (const side of [-1, 1]) {
       const corner = new THREE.Mesh(new THREE.PlaneGeometry(SEAM, h), Room.seam(side < 0 ? 'left' : 'right'));
       corner.position.set((side * (w - SEAM)) / 2, 0, 0.0016);
-      corner.name = 'corner';
-      corner.userData.side = side;
-      corner.userData.halfW = w / 2;
       group.add(corner);
+      this.corners.push({ mesh: corner, side, halfW: w / 2 });
     }
   }
 
@@ -370,13 +366,9 @@ export class Room {
     f.south.group.position.set(0, H / 2, ROOM.halfD * s);
     f.east.group.position.set(ROOM.halfW * s, H / 2, 0);
     f.west.group.position.set(-ROOM.halfW * s, H / 2, 0);
-    for (const k of ['north', 'south', 'east', 'west'] as Surface[]) {
-      f[k].mesh.scale.x = s;
-      for (const o of f[k].group.children) {
-        if (o.name === 'skirting' || o.name === 'weathering') o.scale.x = s;
-        else if (o.name === 'corner') o.position.x = o.userData.side * (o.userData.halfW * s - SEAM / 2);
-      }
-    }
+    for (const k of ['north', 'south', 'east', 'west'] as const) f[k].mesh.scale.x = s;
+    for (const o of this.stretched) o.scale.x = s;
+    for (const c of this.corners) c.mesh.position.x = c.side * (c.halfW * s - SEAM / 2);
     f.floor.mesh.scale.set(s, s, 1);
     if (s !== this.ceilingAt) {
       this.ceilingAt = s;
@@ -390,7 +382,7 @@ export class Room {
     for (const s of ['north', 'east', 'south', 'west'] as Surface[]) {
       const own = lines.filter((l) => l.surface === s);
       const map = (this.frames[s].mesh.material as THREE.MeshStandardMaterial).map as THREE.CanvasTexture | null;
-      if (own.length && map) handMarks(map, own, seeds[s]);
+      if (own.length && map) handMarks(map, this.frames[s].size.w, own, seeds[s]);
     }
   }
 
