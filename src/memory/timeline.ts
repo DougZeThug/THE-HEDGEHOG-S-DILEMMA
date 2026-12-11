@@ -70,6 +70,8 @@ export function timeline(seed: SheetSeed, schema: Schema, fallback: { sections: 
       for (const p of props) out[p.path] = p.keys ? sample(p.keys, position) : p.value;
       return out;
     },
-    dispose() {},
+    dispose() {
+      // Nothing to release: the sheet is plain data.
+    },
   };
 }

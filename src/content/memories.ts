@@ -162,7 +162,8 @@ export const MEMORY_BY_PHRASE = new Map(ALL_MEMORIES.flatMap((m) => linesOf(m).m
 
 /** Every line that opens a memory, its own first. */
 export function linesOf(m: SceneMemory): string[] {
-  return m.phraseIds?.length ? m.phraseIds : m.phraseId ? [m.phraseId] : [];
+  if (m.phraseIds?.length) return m.phraseIds;
+  return m.phraseId ? [m.phraseId] : [];
 }
 
 /**

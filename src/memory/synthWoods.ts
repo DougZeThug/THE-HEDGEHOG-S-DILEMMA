@@ -133,8 +133,8 @@ const at64 = (env: Float32Array, i: number) => {
 function rms(xs: Float32Array[]): number {
   let s = 0, n = 0;
   for (const x of xs) {
-    for (let i = 0; i < x.length; i++) {
-      s += x[i] * x[i];
+    for (const xi of x) {
+      s += xi * xi;
       n++;
     }
   }

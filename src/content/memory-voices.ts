@@ -61,7 +61,10 @@ export interface MemoryVoicesDef {
   variants: Record<string, VariantVoices>;
 }
 
-export const MEMORY_VOICES: MemoryVoicesDef[] = (DATA as unknown as { memories: MemoryVoicesDef[] }).memories;
+// JSON's inferred types are wider than these (arrays, not tuples): the file is data, its shape is
+// checked by tests/memory-voices.test.ts, and it is read through `unknown`, once.
+const RAW: unknown = DATA;
+export const MEMORY_VOICES: MemoryVoicesDef[] = (RAW as { memories: MemoryVoicesDef[] }).memories;
 export const MEMORY_VOICES_BY_ID = new Map(MEMORY_VOICES.map((m) => [m.id, m]));
 
 /** The manifest key of a line's recordings (the vignettes' namespace: one recording pipeline). */
@@ -89,7 +92,7 @@ export function saidFor(text: string): number {
 /** When a version's first line begins (sequence seconds; Infinity: it has none). */
 export function voicesStart(id: string, variant: string, version: string | null | undefined): number {
   const v = versionOf(id, variant, version);
-  return v && v.beats.length ? Math.min(...v.beats.map((b) => b.at)) : Infinity;
+  return v?.beats.length ? Math.min(...v.beats.map((b) => b.at)) : Infinity;
 }
 
 /** When a version's last line will have been said (sequence seconds; 0: it has none). */
@@ -140,7 +143,10 @@ export function withVoices(
   // one channel: the caption is how a phone visitor knows who). One voice alone is centred.
   const order: string[] = Object.keys(def.speakers);
   const at = (speaker: string) => v.beats.find((b) => def.lines.find((l) => l.id === b.line)?.speaker === speaker)?.place.u ?? 0;
-  const side = (speaker: string): 'left' | 'right' | undefined => (order.length < 2 ? undefined : at(speaker) < 0 ? 'left' : 'right');
+  const side = (speaker: string): 'left' | 'right' | undefined => {
+    if (order.length < 2) return undefined;
+    return at(speaker) < 0 ? 'left' : 'right';
+  };
   const mute = new Set(v.mute ?? []);
   const cues: Record<string, Cue> = { ...sheet.cues };
   for (const [label, gainDb] of Object.entries(v.gains ?? {})) if (cues[label]) cues[label] = { ...cues[label], gainDb };

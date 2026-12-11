@@ -180,7 +180,8 @@ export class MemoryAudio implements AudioSink {
   }
 
   /** Start one marker's cue at context time `at`, `into` seconds into its own timeline. */
-  private start(marker: Marker, at: number, into: number, fade?: number, caption = false): void {
+  private start(marker: Marker, atAsked: number, intoAsked: number, fade?: number, caption = false): void {
+    let at = atAsked, into = intoAsked;
     const sound = soundOf(this.sheet.cues, marker.label);
     const buf = this.buffers.get(marker.label);
     if (!sound) return;

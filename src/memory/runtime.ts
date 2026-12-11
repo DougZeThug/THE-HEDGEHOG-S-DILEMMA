@@ -187,7 +187,7 @@ function colourTimes(bitmap: ImageBitmap): ((u: number, v: number) => number) | 
 
 /** A living scene's render target: the screen's shape, capped by quality (its long side). */
 function targetSize(host: RuntimeHost): { width: number; height: number } {
-  const cap = host.quality === 'low' ? 1280 : host.quality === 'medium' ? 1600 : 1920;
+  const cap = { low: 1280, medium: 1600, high: 1920 }[host.quality];
   const w = host.screen?.width ?? 1280, h = host.screen?.height ?? 720;
   const aspect = Math.min(2.6, Math.max(0.42, w / h));
   const long = Math.min(cap, Math.max(w, h));
@@ -249,7 +249,8 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
   const wallLayers = manifest.variants[v].filter((l) => !(lm && l.name === 'scene'));
   const url = (file: string, sfx = suffix) => `${base}${def.art}/${file}${sfx}.webp`;
   const settled = await Promise.allSettled(wallLayers.map((l) => loadLayer(url(l.file))));
-  const loaded: { texture: THREE.Texture; bitmap: ImageBitmap; name: string; kind: LayerKind }[] = [];
+  // (The living scene's own entry has no bitmap.)
+  const loaded: { texture: THREE.Texture; bitmap: ImageBitmap | null; name: string; kind: LayerKind }[] = [];
   for (const [i, r] of settled.entries()) {
     if (r.status === 'fulfilled') loaded.push({ ...r.value, name: wallLayers[i].name, kind: wallLayers[i].kind });
   }
@@ -264,7 +265,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     scene?.dispose();
     audio?.dispose(0);
   };
-  const failed = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+  const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   if (failed) {
     letGo();
     throw failed.reason;
@@ -290,7 +291,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       const spec = FILM_SPECS[def.id] ?? ALMOST;
       scene = new FilmScene({ video, fps: lm.fps, frames: lm.frames }, { ...size, reduced: !!host.reduced, close: spec.close?.frames });
       living = { scene, spec, immerse: lm.immerse, edge: lm.edge ?? 'torn', crop: manifest.crop ?? [0, 0, 1, 1], aspect: manifest.size[0] / manifest.size[1], order: orderR?.texture ?? null, colourAt: orderR ? colourTimes(orderR.bitmap) : null, feather: lm.feather };
-      loaded.unshift({ texture: scene.target.texture, bitmap: null as unknown as ImageBitmap, name: 'scene', kind: 'pigment' });
+      loaded.unshift({ texture: scene.target.texture, bitmap: null, name: 'scene', kind: 'pigment' });
     } catch (e) {
       // The film couldn't be had: the wall's poster instead, still (as any memory).
       console.warn('film unavailable; the memory stays a still', e);
@@ -367,17 +368,17 @@ export class LivingMemory {
   readonly prepared: Prepared;
   constructor(prepared: Prepared, o: PlayOptions) {
     this.prepared = prepared;
-    const { def, timeline } = prepared;
+    const { def, timeline: tl } = prepared;
     this.controller = new MemoryPlaybackController({
-      timeline,
+      timeline: tl,
       audio: prepared.audio ?? undefined,
       weights: weightsFor(o.reduced, o.gentle),
       reduced: o.reduced,
       // The procedural entrance is only the soft start of what the timeline authors.
-      entrance: Math.min(2, timeline.sections.active * 0.4),
+      entrance: Math.min(2, tl.sections.active * 0.4),
       sways: def.sways,
       exit: def.exit,
-      maxHold: Math.max(def.maxHold, timeline.sections.exit),
+      maxHold: Math.max(def.maxHold, tl.sections.exit),
       tail: def.tail,
       living: !!prepared.living,
       onState: o.onState,

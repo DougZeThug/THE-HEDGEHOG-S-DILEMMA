@@ -34,12 +34,14 @@ function fakeAudio() {
         log.push(`play ${d.marker.label}`);
         sink.live++;
       }
+      return [];
     },
     release(mode, fade) {
       log.push(`release ${mode} ${fade.toFixed(2)}`);
     },
     pause() {
       log.push('pause');
+      return [];
     },
     resume() {
       log.push('resume');

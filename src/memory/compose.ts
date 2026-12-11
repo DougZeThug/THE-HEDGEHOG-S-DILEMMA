@@ -28,7 +28,10 @@ export function weightsFor(reducedMotion: boolean, gentle: boolean): Weights {
   return { presence: gentle ? 0.6 : 1, motion: reducedMotion ? 0 : 1, parallax: reducedMotion ? 0.25 : 1 };
 }
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const clamp01 = (x: number) => {
+  if (x < 0) return 0;
+  return x > 1 ? 1 : x;
+};
 const env1 = (env: Values, k: string, d = 1) => (k in env ? env[k] : d);
 
 const smooth = (e0: number, e1: number, x: number) => {

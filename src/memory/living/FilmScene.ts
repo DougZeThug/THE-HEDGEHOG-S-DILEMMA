@@ -98,8 +98,9 @@ export async function loadFilm(
       };
       const fail = () => (cleanup(), reject(new Error(`film could not be decoded: ${v.error?.message ?? 'no frame'}`)));
       const nudge = () => {
-        const p = v.play();
-        if (p) p.then(() => v.pause(), () => {});
+        // (Older browsers return nothing from play(); a refused play is simply not nudged.)
+        const p: Promise<void> | undefined = v.play();
+        void p?.then(() => v.pause(), () => undefined);
       };
       const timer = setTimeout(fail, timeout);
       const cleanup = () => {

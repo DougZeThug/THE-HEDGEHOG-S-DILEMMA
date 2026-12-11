@@ -25,12 +25,12 @@ import type { Lifecycle, Marker, MemoryFrame, ReleaseReason, Sections, TimelineS
 export interface AudioSink {
   /** Events due now or within the lookahead; `delay` is seconds ahead of `now`. Returns those it
    *  couldn't schedule (its sound not running), to be handed out again. */
-  play(due: Due[], now?: number): Marker[] | void;
+  play(due: Due[], now?: number): Marker[] | undefined;
   /** Leaving: beds fade over `fade` seconds; tails may run on. */
   release(mode: 'natural' | 'interrupt', fade: number, soft?: boolean): void;
   /** Returns events it was handed but hadn't sounded yet, so they are handed out again on resume.
    *  `now`: the frame the picture stopped on. */
-  pause(now?: number): Marker[] | void;
+  pause(now?: number): Marker[] | undefined;
   /** `now`: the frame the picture moves on from, where it stopped; `back`: seconds the picture
    *  stepped back as it did (music keeps its place in the timeline with it). */
   resume(now?: number, back?: number): void;
@@ -151,9 +151,12 @@ export class MemoryPlaybackController {
     this.mode = !hard && this.pos >= this.holdAt - 0.05 ? 'natural' : 'interrupt';
     this.released = this._t;
     const dissolve = Math.max(0.5, this.s.residue - this.s.exit);
-    this.leave = { mode: this.mode, seconds: (this.mode === 'natural' ? dissolve : hard ? 0.3 : this.o.exit) * (this.o.reduced ? 1.6 : 1) };
+    const slower = this.o.reduced ? 1.6 : 1;
+    const going = this.mode === 'natural' ? dissolve : this.o.exit;
+    // (A natural going is never hard: hard forces 'interrupt'.)
+    this.leave = { mode: this.mode, seconds: (hard ? 0.3 : going) * slower };
     // The sound goes with the picture: under reduced motion the picture's withdrawal is slower, and so is its fade.
-    this.o.audio?.release(this.mode, hard ? 0.3 : (this.mode === 'natural' ? dissolve : this.o.exit) * (this.o.reduced ? 1.6 : 1), !hard);
+    this.o.audio?.release(this.mode, hard ? 0.3 : going * slower, !hard);
     this.set('withdrawing');
   }
 
@@ -188,13 +191,12 @@ export class MemoryPlaybackController {
    * `now` is the audio time this frame's position stands for. Returns the frame to draw, or null
    * once complete.
    */
-  step(dt: number, now?: number): MemoryFrame | null {
+  step(dtFrame: number, now?: number): MemoryFrame | null {
     if (this._state === 'dormant' || this._state === 'complete') return null;
     if (this.paused) return this.last;
-    if (this.still) {
-      this.still = false;
-      dt = 0;
-    }
+    // Held still for a frame (a seek, a resume): this step moves nothing.
+    const dt = this.still ? 0 : dtFrame;
+    this.still = false;
     if (this.resyncDue && dt > 0) {
       // Playing on after a seek: what sounds there comes back from where this step starts, the
       // audio time `dt` before this frame's.

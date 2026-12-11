@@ -22,7 +22,10 @@ export interface Sway {
 }
 
 /** A sine ease in and out over 0..1, held outside it. */
-const sine = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : (1 - Math.cos(Math.PI * x)) / 2);
+const sine = (x: number) => {
+  if (x <= 0) return 0;
+  return x >= 1 ? 1 : (1 - Math.cos(Math.PI * x)) / 2;
+};
 
 /** A gentle, endless breath from stillness: a first half-breath out from rest at `start`, then to and fro. */
 function swayAt(s: Sway, t: number): number {

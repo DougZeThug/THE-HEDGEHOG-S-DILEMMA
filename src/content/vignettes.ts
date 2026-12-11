@@ -187,7 +187,10 @@ export interface VignetteDef {
   describe: string;
 }
 
-export const VIGNETTES: VignetteDef[] = (DATA as unknown as { vignettes: VignetteDef[] }).vignettes;
+// JSON's inferred types are wider than these (arrays, not tuples): the file is data, its shape is
+// checked by tests/vignettes.test.ts, and it is read through `unknown`, once.
+const RAW: unknown = DATA;
+export const VIGNETTES: VignetteDef[] = (RAW as { vignettes: VignetteDef[] }).vignettes;
 export const VIGNETTE_BY_ID = new Map(VIGNETTES.map((v) => [v.id, v]));
 
 /** The manifest key of a line's recordings. */
@@ -247,7 +250,10 @@ export function toCueSheet(
   // Captions tell two people apart by who speaks (the first speaker's lines lean left, the
   // second's right), wherever each is placed; one voice alone is centred.
   const order: string[] = Object.keys(def.speakers);
-  const side = (speaker: string): 'left' | 'right' | undefined => (order.length < 2 ? undefined : order.indexOf(speaker) === 0 ? 'left' : 'right');
+  const side = (speaker: string): 'left' | 'right' | undefined => {
+    if (order.length < 2) return undefined;
+    return order.indexOf(speaker) === 0 ? 'left' : 'right';
+  };
   for (const [i, e] of score.events.entries()) {
     const label = labelOf(e, i);
     if ('line' in e) {
