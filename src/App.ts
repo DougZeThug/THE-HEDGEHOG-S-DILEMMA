@@ -1047,7 +1047,7 @@ export class App {
       return null;
     }
     const f = l.memory.controller.scrub(position);
-    this.memoryWindow.update(f.final, this.rig.restingEye, 1);
+    this.memoryWindow.update(f.final);
     // (The streetlights too, so a capture or the editor shows where a pass is; and the light that
     // comes to the visitor at the end, on its own clock, as it would played.)
     this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
@@ -1116,7 +1116,7 @@ export class App {
     if (l.held) {
       const f = l.memory.controller.frame;
       if (f) {
-        this.memoryWindow.update(f.final, this.rig.restingEye, 1 / 60);
+        this.memoryWindow.update(f.final);
         this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
         this.leanToVisitor(l, f.final['room.lean'] ?? 0);
         this.drawLiving(l, f, 0);
@@ -1147,7 +1147,7 @@ export class App {
     this.judgeMemoryAttention(l, dt);
     const frame = l.memory.step(dt, now);
     if (frame) {
-      this.memoryWindow.update(frame.final, this.rig.restingEye, dt);
+      this.memoryWindow.update(frame.final);
       this.memoryWindow.setBand(this.street.update(frame.final['room.street'] ?? 0));
       this.leanToVisitor(l, frame.final['room.lean'] ?? 0);
       this.drawLiving(l, frame, dt);
@@ -1198,13 +1198,12 @@ export class App {
       enter: pl.immerse,
       away: l.away,
       leavingNaturally: f.state === 'withdrawing' || f.state === 'residue',
-      approach: 'scene.approach' in f.final ? f.final['scene.approach'] : undefined,
-      torn: pl.torn,
-      shade: pl.shade,
+      approach: f.final['scene.approach'] ?? 0,
+      edge: pl.edge,
       scale: upright ? pl.spec.cover.uprightScale ?? 1 : 1,
-    }, { reduced: this.prefs.reducedMotion, aspect, scene: pl.scene.target.texture, group: l.anchor.group });
+    }, { aspect, scene: pl.scene.target.texture, group: l.anchor.group });
     // The window was placed before the spread changed: place it again for this frame.
-    this.memoryWindow.update(f.final, this.rig.restingEye, 0);
+    this.memoryWindow.update(f.final);
     // Inside the painting the white room's hum goes further down (it is not in the clearing), and
     // comes back as the painting goes back to the wall (the sound designer's review, 2026-10-18).
     const deep = this.inside.entered && (f.final['scene.immerse'] ?? 0) >= 0.9;

@@ -7,6 +7,7 @@ import { memorySchema } from './sheets';
 import { timeline } from './timeline';
 import type { Lifecycle, MemoryFrame, ReleaseReason, TimelineSource } from './types';
 import type { WindowLayer, LayerKind } from '../world/MemoryWindow';
+import type { Edge } from '../world/living/Immersion';
 import { ALMOST } from './living/almost';
 import { THINGS } from './living/things';
 import { SHADOWS } from './living/shadows';
@@ -96,10 +97,8 @@ export interface PreparedLiving {
   spec: FilmSpec;
   /** It may be entered (or only seen on the wall). */
   immerse: boolean;
-  /** Carried out of the wall, its edge is torn (hard and ragged) rather than a soft brush. */
-  torn?: boolean;
-  /** ... or a shadow's: no raggedness, a wide fall. */
-  shade?: boolean;
+  /** Its edge, carried out of the wall. */
+  edge: Edge;
   /** What the wall shows first (painting uv: x0, y0, w, h). */
   crop: [number, number, number, number];
   /** The painting's aspect (w / h). */
@@ -290,7 +289,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       const size = targetSize(host);
       const spec = FILM_SPECS[def.id] ?? ALMOST;
       scene = new FilmScene({ video, fps: lm.fps, frames: lm.frames }, { ...size, reduced: !!host.reduced, close: spec.close?.frames });
-      living = { scene, spec, immerse: lm.immerse, torn: (lm.edge ?? 'torn') === 'torn', shade: lm.edge === 'shade', crop: manifest.crop ?? [0, 0, 1, 1], aspect: manifest.size[0] / manifest.size[1], order: orderR?.texture ?? null, colourAt: orderR ? colourTimes(orderR.bitmap) : null, feather: lm.feather };
+      living = { scene, spec, immerse: lm.immerse, edge: lm.edge ?? 'torn', crop: manifest.crop ?? [0, 0, 1, 1], aspect: manifest.size[0] / manifest.size[1], order: orderR?.texture ?? null, colourAt: orderR ? colourTimes(orderR.bitmap) : null, feather: lm.feather };
       loaded.unshift({ texture: scene.target.texture, bitmap: null as unknown as ImageBitmap, name: 'scene', kind: 'pigment' });
     } catch (e) {
       // The film couldn't be had: the wall's poster instead, still (as any memory).

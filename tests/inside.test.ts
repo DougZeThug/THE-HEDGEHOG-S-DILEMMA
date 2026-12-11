@@ -23,7 +23,7 @@ function setup() {
   rig.place(0.4, 0, 0.1, -0.05);
   const scene = new THREE.Texture();
   const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number; away?: boolean } = {}) =>
-    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach }, { reduced: !!o.reduced, aspect: 16 / 9, scene, group: wall });
+    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall });
   // The way in at its own pace (~9 s): the drawing forms, then they are taken in.
   const goIn = () => {
     for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
@@ -246,7 +246,7 @@ function app(o: { reduced?: boolean } = {}) {
     w.rig.enabled = !w.inside.locked;
     w.rig.update(dt || 1 / 60, room, chair);
     w.inside.step(dt, { immerse: clamp((t - 6.2) / 3.6), focus: [0.5, 0.5], held: f.held, enter: true, away: !!f.away, leavingNaturally: false, approach: clamp((t - 1.2) / 9.3) },
-      { reduced: !!o.reduced, aspect: 16 / 9, scene: sceneTex, group });
+      { aspect: 16 / 9, scene: sceneTex, group });
   };
   const until = (end: number, f: Parameters<typeof frame>[0] = {}) => {
     let most = 0;
