@@ -6,9 +6,6 @@ import { Immersion } from '../src/world/living/Immersion';
 import { Inside } from '../src/world/living/Inside';
 import type { Post } from '../src/world/Post';
 import type { Room } from '../src/world/Room';
-import { LivingScene, type LivingArt, type NearArt } from '../src/memory/living/LivingScene';
-import { WOODLAND as SPEC } from '../src/memory/living/woodland';
-import manifest from '../public/memories/woodland/manifest.json';
 
 // Going into a living memory and back (src/world/living/Inside.ts, docs/reviews/2026-10-woodland.md).
 
@@ -237,36 +234,19 @@ function app(o: { reduced?: boolean } = {}) {
   const w = setup();
   const room = { halfW: 6, halfD: 6 } as unknown as Room;
   const chair = new THREE.Vector3(5, 0, 5);
-  const tex = () => new THREE.Texture();
-  const lm = manifest.rig.afternoon;
-  const n = lm.near as unknown as { pixels: [number, number]; gutter: number; reach: number; lidBox: [number, number, number, number]; heads: { box: [number, number, number, number]; at: number[]; cells: number; grid: [number, number, number, number] }; ground: { box: [number, number, number, number] }; eyes: { a: number[][]; b: number[][] } };
-  const wh = (lm.figures as unknown as { heads: { box: [number, number, number, number]; at: number[]; cells: number; grid: [number, number, number, number] } }).heads;
-  const near: NearArt = {
-    texture: tex(), lids: tex(), ground: tex(), maps: tex(),
-    heads: { texture: tex(), box: n.heads.box, at: n.heads.at, cells: n.heads.cells, grid: n.heads.grid },
-    pixels: n.pixels, gutter: n.gutter, reach: n.reach, lidBox: n.lidBox, groundBox: n.ground.box,
-    eyes: [...n.eyes.a, ...n.eyes.b] as NearArt['eyes'],
-  };
-  const scene = new LivingScene(
-    { plate: tex(), maps: tex(), grade: null, after: null, sky: null, flowers: null, clouds: null, size: manifest.plate as [number, number], near, heads: { texture: tex(), box: wh.box, at: wh.at, cells: wh.cells, grid: wh.grid },
-      figures: { ...(lm.figures as unknown as NonNullable<LivingArt['figures']>), texture: tex(), lids: tex() } },
-    SPEC, { width: 64, height: 36, noise: tex(), reduced: false },
-  );
   const sceneTex = new THREE.Texture();
   const group = new THREE.Group();
   group.position.set(0, 1.8, -3.2);
   group.updateMatrixWorld(true);
   const clamp = (x: number) => Math.min(1, Math.max(0, x));
   let t = 0;
-  const frame = (f: { dt?: number; held?: boolean; away?: boolean; shot?: number } = {}) => {
+  const frame = (f: { dt?: number; held?: boolean; away?: boolean } = {}) => {
     const dt = f.dt ?? 1 / 60;
     t += dt;
     w.rig.enabled = !w.inside.locked;
     w.rig.update(dt || 1 / 60, room, chair);
-    const shot = scene.choose({ 'scene.shot': f.shot ?? 0 }, { inside: w.inside.taken, turn: w.inside.turned, t });
     w.inside.step(dt, { immerse: clamp((t - 6.2) / 3.6), focus: [0.5, 0.5], held: f.held, enter: true, away: !!f.away, leavingNaturally: false, approach: clamp((t - 1.2) / 9.3) },
       { reduced: !!o.reduced, aspect: 16 / 9, scene: sceneTex, group });
-    return shot;
   };
   const until = (end: number, f: Parameters<typeof frame>[0] = {}) => {
     let most = 0;
@@ -343,31 +323,6 @@ describe('the way in, in the App\'s order', () => {
     b.frame({ dt: 0 });
     expect(b.rig.pos.x).toBe(x);
     expect(b.rig.pos.z).toBe(z);
-  });
-
-  it('the two-shot stays through a small look round, gives way at 14°, and comes back once the turn has sprung back', () => {
-    const turnTo = (deg: number) => {
-      const a = app();
-      a.until(16.5);
-      expect(a.inside.taken).toBe(true);
-      const shots: number[] = [];
-      // A slow turn (about 15° a second), then still while it springs back.
-      while (a.inside.turned < (deg * Math.PI) / 180) {
-        a.inside.look(2, 0);
-        shots.push(a.frame({ shot: 1 }));
-      }
-      for (let k = 0; k < 240; k++) shots.push(a.frame({ shot: 1 }));
-      return shots;
-    };
-    expect(turnTo(12).every((s) => s === 1)).toBe(true);
-    const past = turnTo(20);
-    const first = past.indexOf(0);
-    expect(first).toBeGreaterThan(0);
-    // (Given way, it is the wide while they are turned, then the two of them again: turning away
-    // gives distance, turning back closeness.)
-    const back = past.indexOf(1, first);
-    expect(back).toBeGreaterThan(first + 60);
-    expect(past.slice(back).every((s) => s === 1)).toBe(true);
   });
 });
 

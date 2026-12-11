@@ -11,7 +11,7 @@ import { MemoryWindow } from './world/MemoryWindow';
 import { Immersion, UPRIGHT } from './world/living/Immersion';
 import { Inside } from './world/living/Inside';
 import { washInputs, washOf } from './world/living/wash';
-import { warmLiving } from './world/living/materials';
+import { warmFilm } from './memory/living/filmMaterial';
 import { MemoryClock } from './memory/clock';
 import { fetchBlob } from './memory/fetched';
 import type { Lifecycle } from './memory/types';
@@ -311,7 +311,7 @@ export class App {
     this.renderer.compile(this.scene, this.rig.camera);
     this.renderer.setRenderTarget(null);
     // A living memory's painting and the way into it: compiled now, kept (never compiled again).
-    warmLiving(this.renderer, this.memoryWindow.noise);
+    warmFilm(this.renderer);
     immersion.pass.enabled = true;
     this.post.render();
     immersion.off();
@@ -1263,11 +1263,9 @@ export class App {
     }
     const aspect = innerWidth / innerHeight;
     const upright = aspect < UPRIGHT;
-    // The shot on now, chosen first so the view frames it from its first frame. A painted scene
-    // (the rig) chooses its two-shot: only for someone taken all the way in, the wide while they are
-    // turned from it, never upright (the reviews of 2026-10-17 and 18). A film cuts itself: it says
-    // which shot is on the screen, by the frame being shown, and is framed for it.
-    const shot = pl.scene.choose(f.final, { inside: this.inside.taken, turn: this.inside.turned, t: f.t, now: this.time, aspect });
+    // The shot on now, chosen first so the view frames it from its first frame. A film cuts itself:
+    // it says which shot is on the screen, by the frame being shown, and is framed for it.
+    const shot = pl.scene.choose();
     this.post.close = shot > 0 ? 1 : 0;
     // (A film's close shot is framed by its own focus, from its first frame to its last: a reframe on
     // its cut, never a move; upright, the face whose shot it is: src/memory/living/woodlandFilm.ts.
@@ -1302,13 +1300,12 @@ export class App {
     // pale pill; on the wall, in the white room, the pill.)
     this.captions.dim = this.inside.entered && (f.final['scene.immerse'] ?? 0) >= 0.6 && (f.final['scene.after'] ?? 0) >= 0.5;
     pl.scene.reduced = this.prefs.reducedMotion;
-    // (The two-shot's frame is the screen's: a narrower one sees less of its width, a wider one less of its height.)
     // (A film let go early cuts to the frame its wall's pencil draws and holds it as it goes back:
     // src/memory/living/woodlandFilm.ts `leave`.)
     const leave = pl.spec.leave;
     if (leave && (f.state === 'withdrawing' || f.state === 'residue') && f.position < leave.before) l.leftEarly = true;
     const values = l.leftEarly && leave ? { ...f.final, 'scene.film': leave.to } : f.final;
-    pl.scene.update(this.renderer, f.t, values, { view: this.inside.view, parallax: new THREE.Vector2(), aspect });
+    pl.scene.update(this.renderer, values, { view: this.inside.view, aspect });
     // What changes later, told to a screen reader when it happens (not before: the cut is not given away).
     const later = l.memory.prepared.def.announce?.(l.memory.prepared.variant) ?? [];
     while (l.told < later.length && f.position >= later[l.told].at && f.state !== 'emerging') {

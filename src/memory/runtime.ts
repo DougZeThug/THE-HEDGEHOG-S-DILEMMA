@@ -7,8 +7,6 @@ import { memorySchema } from './sheets';
 import { sheetSource } from './theatre';
 import type { Lifecycle, MemoryFrame, ReleaseReason, TimelineSource } from './types';
 import type { WindowLayer, LayerKind } from '../world/MemoryWindow';
-import { LivingScene, type FigureArt, type HeadCels, type LivingArt, type NearArt, type Eye } from './living/LivingScene';
-import { WOODLAND as WOODLAND_SPEC, type LivingSpec } from './living/woodland';
 import { ALMOST } from './living/almost';
 import { THINGS } from './living/things';
 import { SHADOWS } from './living/shadows';
@@ -44,7 +42,7 @@ interface ArtManifest {
   /** A living memory: the part of the painting the wall shows first (painting uv), and its plate's pixels. */
   crop?: [number, number, number, number];
   plate?: [number, number];
-  living?: Record<string, LivingManifest | FilmManifest | null>;
+  living?: Record<string, FilmManifest | null>;
 }
 
 /**
@@ -70,49 +68,8 @@ interface FilmManifest {
 /** Where each film sits when it covers the screen (src/memory/living/), by memory. */
 const FILM_SPECS: Record<string, FilmSpec> = { almost: ALMOST, things: THINGS, shadows: SHADOWS, drive: DRIVE, woodland: WOODLAND_FILM_SPEC };
 
-const isFilm = (m: LivingManifest | FilmManifest | null | undefined): m is FilmManifest => !!m && (m as FilmManifest).kind === 'film';
 /** How long the film's bytes may take to come (ms; most are fetched ahead, when its line is armed). */
 const FILM_FETCH_MS = 8000;
-
-interface LivingManifest {
-  plate: string;
-  maps: string;
-  grade: string | null;
-  /** The same composition later, nobody there (the cut). */
-  after?: string | null;
-  sky: { file: string; box: [number, number, number, number] } | null;
-  /** The people (and her head turned to him at their size: scripts/two-shot.py, with the two-shot). */
-  figures: (Omit<FigureArt, 'texture' | 'lids'> & { file: string; lids: string; heads?: { file: string; box: [number, number, number, number]; at: number[]; cells: number; grid: [number, number, number, number] } }) | null;
-  /** The near flowers' heads and where they are (painting uv). */
-  flowers?: { file: string; heads: [number, number, number][] } | null;
-  /** The sky in the gap, drifting: where it shows, the afternoon's and the evening's layers (one size). */
-  clouds?: { mask: string; file: string; after: string; box: [number, number, number, number]; pad: number } | null;
-  /** When each pencil line is drawn and the colour comes (scripts/stroke-order.py), one size. */
-  order?: string | null;
-  /**
-   * The two-shot (scripts/two-shot.py): the two of them close, the character sheet's own panel (an
-   * atlas: the body, her forearm, as far across as `reach`), their lids (over `lidBox`), her turn
-   * (cells: scripts/her-turn.py), the ground round them, out of focus, and their eyes (opening,
-   * iris, white: `Eye`).
-   */
-  near?: {
-    file: string;
-    lids: string;
-    pixels: [number, number];
-    gutter: number;
-    reach: number;
-    lidBox: [number, number, number, number];
-    heads: { file: string; box: [number, number, number, number]; takes: string[]; at: number[]; cells: number; grid: [number, number, number, number] };
-    ground: { file: string; box: [number, number, number, number] };
-    /** Where their bed's grass moves in the air (a map, R; one size). */
-    maps: string;
-    eyes: { a: Eye[]; b: Eye[] };
-  } | null;
-  immerse: boolean;
-}
-
-/** The living scenes' involuntary lives, by memory. */
-const SPECS: Record<string, LivingSpec> = { woodland: WOODLAND_SPEC };
 
 export interface RuntimeHost {
   renderer: THREE.WebGLRenderer;
@@ -134,7 +91,7 @@ export interface RuntimeHost {
 
 /** A living memory's scene, prepared (src/memory/living/): a painting that lives, or a film. */
 export interface PreparedLiving {
-  scene: LivingScene | FilmScene;
+  scene: FilmScene;
   /** Where its picture sits when it covers the screen (and, for a film, how its close shots are framed). */
   spec: FilmSpec;
   /** It may be entered (or only seen on the wall). */
@@ -257,55 +214,18 @@ export async function prefetch(id: string, variant: string, host: Pick<RuntimeHo
     const lm = manifest.living?.[v];
     const wall = manifest.variants[v].filter((l) => !(lm && l.name === 'scene')).map((l) => ({ file: l.file, suffix }));
     const sounds = Object.values(def.cues(v).cues).map((c) => c.asset).filter((a) => a.startsWith('music/'));
-    if (isFilm(lm)) {
-      // (Where no video can be asked what it plays, the film waits to be fetched as it begins; its
-      // wall and its sounds are fetched all the same.)
-      let type: ReturnType<typeof filmType> = null;
-      try {
-        type = filmType();
-      } catch {
-        type = null;
-      }
-      const files = [...wall, ...(lm.order ? [{ file: lm.order, suffix: '' }] : [])];
-      await Promise.all([
-        ...files.map((f) => fetchBlob(`${base}${def.art}/${f.file}${f.suffix}.webp`)),
-        ...(type ? [fetchBlob(`${base}${def.art}/${lm.film}${suffix}.${type}`)] : []),
-        ...sounds.map((a) => fetchBlob(`./${a}`)),
-      ]);
-      return;
-    }
-    const files = lm ? [...wall, ...livingFiles(lm, suffix, !framesNear(host, SPECS[def.id] ?? WOODLAND_SPEC))] : wall;
-    await Promise.all([...files.map((f) => fetchBlob(`${base}${def.art}/${f.file}${f.suffix}.webp`)), ...sounds.map((a) => fetchBlob(`./${a}`))]);
+    // (Where no video can be asked what it plays, the film waits to be fetched as it begins; its
+    // wall and its sounds are fetched all the same.)
+    const type = lm && typeof document !== 'undefined' ? filmType() : null;
+    const files = [...wall, ...(lm?.order ? [{ file: lm.order, suffix: '' }] : [])];
+    await Promise.all([
+      ...files.map((f) => fetchBlob(`${base}${def.art}/${f.file}${f.suffix}.webp`)),
+      ...(lm && type ? [fetchBlob(`${base}${def.art}/${lm.film}${suffix}.${type}`)] : []),
+      ...sounds.map((a) => fetchBlob(`./${a}`)),
+    ]);
   } catch {
     /* it will be fetched again when it is needed */
   }
-}
-
-/**
- * Whether the screen can show the two-shot (the spec's aspects, framed by band: narrower than 1.3
- * no frame holds his face, wider than 2.45 none holds hers and the hands, and upright a 16:9 one
- * would hold one face): elsewhere its shot is the wide, and its art isn't loaded (about 24 MB on a
- * desktop).
- */
-function framesNear(host: Pick<RuntimeHost, 'screen'>, spec: LivingSpec): boolean {
-  if (!host.screen || !spec.near) return true;
-  const a = host.screen.width / host.screen.height;
-  return a >= spec.near.aspect[0] && a <= spec.near.aspect[1];
-}
-
-/** A living scene's files (maps, grade and sky have one size only); the two-shot's only for a screen that shows it. */
-function livingFiles(lm: LivingManifest, suffix: string, noNear = false): { file: string; suffix: string }[] {
-  const out = [{ file: lm.plate, suffix }, { file: lm.maps, suffix: '' }];
-  if (lm.grade) out.push({ file: lm.grade, suffix: '' });
-  if (lm.after) out.push({ file: lm.after, suffix });
-  if (lm.sky) out.push({ file: lm.sky.file, suffix: '' });
-  if (lm.figures) out.push({ file: lm.figures.file, suffix }, { file: lm.figures.lids, suffix });
-  if (lm.flowers) out.push({ file: lm.flowers.file, suffix });
-  if (lm.clouds) out.push({ file: lm.clouds.mask, suffix: '' }, { file: lm.clouds.file, suffix: '' }, { file: lm.clouds.after, suffix: '' });
-  if (lm.order) out.push({ file: lm.order, suffix: '' });
-  if (lm.figures?.heads) out.push({ file: lm.figures.heads.file, suffix });
-  if (lm.near && lm.figures?.heads && !noNear) out.push({ file: lm.near.file, suffix }, { file: lm.near.lids, suffix }, { file: lm.near.heads.file, suffix }, { file: lm.near.ground.file, suffix: '' }, { file: lm.near.maps, suffix: '' });
-  return out;
 }
 
 /** Fetch and decode a memory's art and sounds (in parallel), uploading one texture a frame. */
@@ -335,7 +255,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     if (r.status === 'fulfilled') loaded.push({ ...r.value, name: wallLayers[i].name, kind: wallLayers[i].kind });
   });
   const extra: { texture: THREE.Texture; bitmap: ImageBitmap }[] = [];
-  let scene: LivingScene | FilmScene | null = null;
+  let scene: FilmScene | null = null;
   const letGo = () => {
     for (const l of [...loaded, ...extra]) {
       l.texture.dispose();
@@ -351,7 +271,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     throw failed.reason;
   }
   let living: PreparedLiving | null = null;
-  if (isFilm(lm)) {
+  if (lm) {
     let video: HTMLVideoElement | null = null;
     try {
       // The film: the browser's best type, decoded from its blob (fetched ahead), its first frame
@@ -386,123 +306,6 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       // decoder stayed for every attempt: review of PR 14.)
       if (scene) scene.dispose();
       else if (video) releaseFilm(video);
-      scene = null;
-      const poster = manifest.variants[v].find((l) => l.name === 'scene');
-      if (poster) {
-        try {
-          loaded.unshift({ ...(await loadLayer(url(poster.file))), name: poster.name, kind: poster.kind });
-        } catch (err) {
-          letGo();
-          throw err;
-        }
-      }
-    }
-  } else if (lm) {
-    try {
-      const one = async (file: string, o: { data?: boolean; sfx?: string } = {}) => {
-        const r = await loadLayer(url(file, o.sfx ?? suffix), { living: true, data: o.data });
-        extra.push(r);
-        return r.texture;
-      };
-      const mainP = Promise.all([
-        one(lm.plate),
-        one(lm.maps, { data: true, sfx: '' }),
-        lm.grade ? one(lm.grade, { data: true, sfx: '' }) : Promise.resolve(null),
-        lm.sky ? one(lm.sky.file, { sfx: '' }) : Promise.resolve(null),
-        lm.figures ? one(lm.figures.file) : Promise.resolve(null),
-        lm.figures ? one(lm.figures.lids) : Promise.resolve(null),
-        lm.after ? one(lm.after) : Promise.resolve(null),
-        lm.flowers ? one(lm.flowers.file) : Promise.resolve(null),
-        lm.clouds ? one(lm.clouds.mask, { data: true, sfx: '' }) : Promise.resolve(null),
-        lm.clouds ? one(lm.clouds.file, { sfx: '' }) : Promise.resolve(null),
-        lm.clouds ? one(lm.clouds.after, { sfx: '' }) : Promise.resolve(null),
-      ]);
-      // (The pencil's order is mipmapped, unlike the scene's layers: seen from across the room.)
-      // (If it can be had: else the light finds the painting unordered, and the memory still plays.)
-      const orderP = lm.order ? loadLayer(url(lm.order, ''), { data: true }).then((r) => (extra.push(r), r), () => null) : Promise.resolve(null);
-      // Her turn in the wide (at its size), if it can be had (else her head stays as the panel has
-      // it; the memory still plays).
-      const headsP = (async (): Promise<HeadCels | null> => {
-        const h = lm.figures?.heads;
-        if (!h) return null;
-        try {
-          const r = await loadLayer(url(h.file), { living: true });
-          extra.push(r);
-          return { texture: r.texture, box: h.box, at: h.at, cells: h.cells, grid: h.grid };
-        } catch {
-          return null;
-        }
-      })();
-      // The two-shot: all of it, or none (its shot is then the wide), and only for a screen that
-      // shows it.
-      const nearP = (async (): Promise<NearArt | null> => {
-        const n = lm.near;
-        if (!n || !lm.figures?.heads || !framesNear(host, SPECS[def.id] ?? WOODLAND_SPEC)) return null;
-        const got = await Promise.allSettled([
-          loadLayer(url(n.file), { living: true }),
-          loadLayer(url(n.lids), { living: true }),
-          loadLayer(url(n.heads.file), { living: true }),
-          loadLayer(url(n.ground.file, ''), { living: true }),
-          loadLayer(url(n.maps, ''), { living: true, data: true }),
-        ]);
-        const ok = got.every((r) => r.status === 'fulfilled');
-        for (const r of got) {
-          if (r.status !== 'fulfilled') continue;
-          if (ok) extra.push(r.value);
-          else {
-            r.value.texture.dispose();
-            r.value.bitmap.close();
-          }
-        }
-        if (!ok) return null;
-        const [atlas, lids, heads, ground, maps] = got.map((r) => (r as PromiseFulfilledResult<{ texture: THREE.Texture }>).value.texture);
-        return {
-          texture: atlas,
-          lids,
-          heads: { texture: heads, box: n.heads.box, at: n.heads.at, cells: n.heads.cells, grid: n.heads.grid },
-          ground,
-          maps,
-          pixels: n.pixels,
-          gutter: n.gutter,
-          reach: n.reach,
-          lidBox: n.lidBox,
-          groundBox: n.ground.box,
-          eyes: [...n.eyes.a, ...n.eyes.b],
-        };
-      })();
-      // (All of it settled before any failure is thrown, so nothing loads after it is let go.)
-      const bad = (await Promise.allSettled([mainP, orderP, headsP, nearP])).find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
-      if (bad) throw bad.reason;
-      const [plate, maps, grade, sky, fig, lids, after, flowers, skyMask, clouds, cloudsAfter] = await mainP;
-      const [orderR, heads, near] = [await orderP, await headsP, await nearP];
-      const order = orderR?.texture ?? null;
-      const art: LivingArt = {
-        plate,
-        maps,
-        grade,
-        after,
-        sky: sky && lm.sky ? { texture: sky, box: lm.sky.box } : null,
-        flowers: flowers && lm.flowers ? { texture: flowers, heads: lm.flowers.heads } : null,
-        clouds: lm.clouds && skyMask && clouds && cloudsAfter ? { mask: skyMask, day: clouds, after: cloudsAfter, box: lm.clouds.box, pad: lm.clouds.pad } : null,
-        figures: lm.figures && fig && lids ? { ...lm.figures, texture: fig, lids } : null,
-        heads,
-        // (Without her look in the wide, no two-shot: a turn away would undo her look.)
-        near: heads ? near : null,
-        size: manifest.plate ?? [1672, 941],
-      };
-      const size = targetSize(host);
-      scene = new LivingScene(art, SPECS[def.id] ?? WOODLAND_SPEC, { ...size, noise: host.noise!, reduced: !!host.reduced, low: host.quality === 'low' });
-      living = { scene, spec: SPECS[def.id] ?? WOODLAND_SPEC, immerse: lm.immerse, crop: manifest.crop ?? [0, 0, 1, 1], aspect: manifest.size[0] / manifest.size[1], order, colourAt: orderR ? colourTimes(orderR.bitmap) : null };
-      loaded.unshift({ texture: scene.target.texture, bitmap: null as unknown as ImageBitmap, name: 'scene', kind: 'pigment' });
-    } catch (e) {
-      // The living scene couldn't be made: the wall's poster instead, as any memory.
-      console.warn('living scene unavailable; the painting stays still', e);
-      for (const l of extra) {
-        l.texture.dispose();
-        l.bitmap.close();
-      }
-      extra.length = 0;
-      scene?.dispose();
       scene = null;
       const poster = manifest.variants[v].find((l) => l.name === 'scene');
       if (poster) {

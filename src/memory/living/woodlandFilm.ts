@@ -1,5 +1,4 @@
 import { WOODLAND_FILM } from '../defs';
-import type { LivingSpec } from './woodland';
 
 /**
  * "Five More Minutes" as a film (2026-10-24; scripts/woodland-film/): how it sits on a screen. The
@@ -34,7 +33,13 @@ export function closeCover(aspect: number): [number, number] {
   return [across >= FACES.to - FACES.from ? (FACES.from + FACES.to) / 2 : HERS, v];
 }
 
-export interface FilmSpec extends Pick<LivingSpec, 'cover' | 'coverAt' | 'uprightAt'> {
+export interface FilmSpec {
+  /** The film uv kept at the screen's centre when it covers the view: wide, upright, ultra-wide. */
+  cover: { wide: [number, number]; upright: [number, number]; ultra: [number, number]; uprightScale?: number };
+  /** Where the film's centre is kept on a screen this wide (not upright), if it varies with the width. */
+  coverAt?: (aspect: number) => [number, number];
+  /** Upright, where the centre is kept at this film time (s), if it moves with the film. */
+  uprightAt?: (film: number, reduced?: boolean) => [number, number];
   /**
    * Let go before `before` (memory s), the film cuts to its frame at `to` (its own seconds) and
    * holds it as it goes back into the wall: the frame the wall's pencil draws.

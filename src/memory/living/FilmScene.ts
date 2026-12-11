@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { filmMaterial, livingCamera, livingTarget } from '../../world/living/materials';
+import { filmMaterial, livingCamera, livingTarget } from './filmMaterial';
 import type { Values } from '../types';
 
 /**
@@ -203,7 +203,7 @@ export class FilmScene {
    * One frame: keep the video on the timeline's frame, then draw the part of the film on the
    * screen (`view`, film uv) when it shows something new. Returns whether it drew.
    */
-  update(renderer: THREE.WebGLRenderer, _t: number, v: Values, o: { view: THREE.Vector4; parallax?: THREE.Vector2; aspect?: number }): boolean {
+  update(renderer: THREE.WebGLRenderer, v: Values, o: { view: THREE.Vector4; aspect?: number }): boolean {
     if (this.disposed) return false;
     const video = this.art.video;
     const fps = this.art.fps;
