@@ -45,8 +45,27 @@ import { interpret } from './interpret/interpret';
 import { clamp } from './core/math';
 import { hashString } from './core/rng';
 import { present } from './core/must';
+import type * as MemoryRuntime from './memory/runtime';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** An element of the page by its id (index.html has every one the room asks for). */
+const $ = (id: string) => present(document.getElementById(id), `#${id}`);
+/** An element of the page of a known kind (an input, a select, a form). */
+function $of<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const el = document.getElementById(id);
+  if (!(el instanceof kind)) throw new Error(`#${id} is not a ${kind.name}`);
+  return el;
+}
+/** The room on the page, for the playtests and the artist's console. */
+interface DebugWindow extends Window {
+  __hedgehog?: unknown;
+}
+/** iOS Safari's audio session (not in the DOM's types yet). */
+interface AudioSessionNavigator extends Navigator {
+  audioSession?: { type: string };
+}
+// JSON's inferred types are wider than these (arrays, not pairs): read through `unknown`, once.
+const VOICE_TIMING: unknown = VOICE_TIMINGS;
+const TIMINGS = VOICE_TIMING as Record<string, { chars: [number, number][] } | undefined>;
 /** When the page is idle (Safari has no requestIdleCallback: soon, then). */
 const whenIdle = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
 /** Keys held to walk and turn (they repeat; every other key acts once). */
@@ -202,7 +221,7 @@ export class App {
   /** A preview asked for in the address (`previewFromUrl`), and when it plays (wall clock), once the room is open. */
   private preview = previewFromUrl();
   private readonly prefetched = new Set<string>();
-  private memoryRuntime: Promise<typeof import('./memory/runtime')> | null = null;
+  private memoryRuntime: Promise<typeof MemoryRuntime> | null = null;
   private memoryKey: string | null = null;
   /** How far the memory's light washes its line this frame. */
   private lightWash = 0;
@@ -316,7 +335,7 @@ export class App {
     addEventListener('resize', () => this.onResize());
     this.bindInput();
     this.bindUI();
-    (window as unknown as { __hedgehog: unknown }).__hedgehog = this;
+    (window as DebugWindow).__hedgehog = this;
 
     // Warm up behind the black threshold: compile every shader now (with every light present,
     // so nothing recompiles when the light comes on), then render one black frame.
@@ -341,7 +360,7 @@ export class App {
     this.post.render();
     immersion.off();
     this.street.release();
-    const enter = $<HTMLButtonElement>('enter');
+    const enter = $of('enter', HTMLButtonElement);
     enter.disabled = false;
     enter.textContent = this.visits > 0 ? 'go in again' : 'go in';
     enter.focus();
@@ -371,7 +390,8 @@ export class App {
   private pixelRatio() {
     const dpr = devicePixelRatio || 1;
     // Phones have small, dense screens: writing at ratio 1 is soft, so 'low' still renders at up to 1.5 there.
-    return this.prefs.quality === 'low' ? Math.min(dpr, this.touch ? 1.5 : 1) : this.prefs.quality === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+    if (this.prefs.quality === 'low') return Math.min(dpr, this.touch ? 1.5 : 1);
+    return Math.min(dpr, this.prefs.quality === 'medium' ? 1.5 : 2);
   }
 
   private onResize() {
@@ -387,18 +407,18 @@ export class App {
 
   // ─────────────────────────────── entering ───────────────────────────────
 
-  async enter() {
+  enter() {
     if (this.mode !== 'threshold') return;
     this.mode = 'room';
     this.visits++;
     writeVisits(this.visits);
     try {
       // iOS: let the room be heard even with the ringer switched to silent.
-      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      const session = (navigator as AudioSessionNavigator).audioSession;
       if (session) session.type = 'playback';
       this.audio = new AudioEngine();
       // Never let a stuck audio session hold the visitor at the door.
-      void this.audio.resume().catch(() => {});
+      void this.audio.resume().catch(() => undefined);
       this.ambience = new Ambience(this.audio);
       this.music = new Music(this.audio);
       const voices = new Voices(this.audio);
@@ -519,7 +539,7 @@ export class App {
     // A memory that opens from a drawing can begin from the drawing alone.
     const opensFrom = SCENE_BY_PHRASE.get(phraseId)?.id === 'door' ? 'ghost-door' : null;
     const drawn = opensFrom ? this.text.anchorOfKey(opensFrom) : null;
-    if (drawn && (!a || a.group !== drawn.group)) a = drawn;
+    if (drawn && a?.group !== drawn.group) a = drawn;
     if (!a) return false;
     this.endLivingMemory('switch');
     // (The Drive Home's light, if it is still on its way back to the chair, goes back now.)
@@ -531,7 +551,7 @@ export class App {
       () => !!mine && this.living === mine && mine.preview && (mine.memory.state === 'emerging' || mine.memory.state === 'active'),
       () => !!this.living?.memory.prepared.voices,
     );
-    let rt: typeof import('./memory/runtime');
+    let rt: typeof MemoryRuntime;
     let prepared: Awaited<ReturnType<typeof rt.prepare>>;
     try {
       rt = await this.memoryChunk();
@@ -853,8 +873,10 @@ export class App {
       case 'dim':
         this.lighting.dimToChair(this.dimFloor(fx.to), fx.seconds, this.time);
         break;
-      default:
+      case 'loseWord':
+      case 'recede':
         this.absence(fx);
+        break;
     }
   }
 
@@ -906,7 +928,7 @@ export class App {
     // Placed by the line read; if it has gone, its own line only where they face it; else round them.
     const own = def.anchor.phrase && opens !== def.anchor.phrase ? this.text.anchorOf(def.anchor.phrase) : null;
     // (Where its own line is written now: an offer writes it on whichever wall they faced.)
-    const a = (opens ? this.text.anchorOf(opens, this.gazeId ?? this.lastTappedKey) : null) ?? (own && own.group === this.room.frames[this.director.facing]?.writing ? own : null);
+    const a = (opens ? this.text.anchorOf(opens, this.gazeId ?? this.lastTappedKey) : null) ?? (own?.group === this.room.frames[this.director.facing]?.writing ? own : null);
     const frame = this.spotFrame(a?.key ?? null);
     const player = new VignettePlayer(def, variant, host, hashString(def.id + variant));
     // Its places are fixed from now (the frame is read while preparing, too).
@@ -983,7 +1005,8 @@ export class App {
     // does (well away from where it began, for a moment, whether still moving or not): the
     // sentence being said is finished, nothing more is said. Coming back within 2.5 m forgives.
     const dist = this.rig.camera.position.distanceTo(v.frame.eye);
-    v.leaving = dist > 3 ? v.leaving + dt : dist < 2.5 ? 0 : v.leaving;
+    if (dist > 3) v.leaving += dt;
+    else if (dist < 2.5) v.leaving = 0;
     if (v.leaving > 1.5 && p.position > 4 && !p.releasedHow) {
       v.cutShort = true;
       p.release('natural');
@@ -1189,9 +1212,10 @@ export class App {
     // its cut, never a move; upright, the face whose shot it is: src/memory/living/woodlandFilm.ts.
     // Upright, a film that moves its focus by its own clock says where: src/memory/living/drive.ts.)
     const close = shot > 0 ? pl.spec.close : undefined;
-    const focus = close
-      ? (upright ? close.upright : close.coverAt(aspect))
-      : upright ? pl.spec.uprightAt?.(f.final['scene.film'] ?? 0, this.prefs.reducedMotion) ?? pl.spec.cover.upright : pl.spec.coverAt?.(aspect) ?? (aspect > 2.0 ? pl.spec.cover.ultra : pl.spec.cover.wide);
+    let focus: [number, number];
+    if (close) focus = upright ? close.upright : close.coverAt(aspect);
+    else if (upright) focus = pl.spec.uprightAt?.(f.final['scene.film'] ?? 0, this.prefs.reducedMotion) ?? pl.spec.cover.upright;
+    else focus = pl.spec.coverAt?.(aspect) ?? (aspect > 2.0 ? pl.spec.cover.ultra : pl.spec.cover.wide);
     const go = this.inside.step(dt, {
       immerse: f.final['scene.immerse'] ?? 0,
       focus,
@@ -1225,7 +1249,11 @@ export class App {
     pl.scene.update(this.renderer, values, { view: this.inside.view, aspect });
     // (A close-up's line only while it is shown; what happens inside only to someone taken in;
     // the wall's own line only to someone it stayed on the wall for.)
-    this.tellLater(l, f, (line) => (line.shot !== undefined ? shot === line.shot : line.inside ? this.inside.entered : line.wall ? !this.inside.entered : true));
+    this.tellLater(l, f, (line) => {
+      if (line.shot !== undefined) return shot === line.shot;
+      if (line.inside) return this.inside.entered;
+      return line.wall ? !this.inside.entered : true;
+    });
     const coda = l.memory.prepared.def.coda;
     if (coda && dt > 0 && f.position >= coda.at) this.writeCoda(l);
     if (go) this.endLivingMemory('interrupt');
@@ -1270,7 +1298,7 @@ export class App {
     if (!m) return;
     for (const it of this.text.items.values()) {
       const a = this.text.anchorOfKey(it.key);
-      if (!a || a.group !== l.anchor.group) continue;
+      if (a?.group !== l.anchor.group) continue;
       const w = washOf(a, this.memoryWindow.rect, m.colourAt, m.reveal, m.presence, m.hold);
       if (w <= 0 && !l.washed.has(it.key)) continue;
       // (Its own line may be in the memory's light as well: the more washed of the two.)
@@ -1317,7 +1345,7 @@ export class App {
     // The threshold becomes the title card: everything but the title goes; the score shows it.
     const th = $('threshold');
     th.classList.add('titling');
-    $<HTMLElement>('title').style.opacity = returning ? '0' : '1';
+    $of('title', HTMLElement).style.opacity = returning ? '0' : '1';
     if (returning) th.hidden = true;
   }
 
@@ -1358,14 +1386,15 @@ export class App {
         // The voiced line is made now too, in the dark: making writing costs a moment, and that
         // moment must not fall where the voice begins.
         const v = this.opening?.score.events.find((e) => e.kind === 'voice');
-        if (v && v.kind === 'voice') this.prepareVoiceLine(v);
+        if (v?.kind === 'voice') this.prepareVoiceLine(v);
         break;
       }
       case 'sound': {
         if (skipping || !this.voices || !this.audio) break;
         const c = this.chair.group.position;
-        const place: VoicePlacement =
-          ev.where === 'chair' ? { from: [c.x, 0.45, c.z] } : ev.where === 'door' ? { from: [0.9, 1.25, ROOM.halfD - 0.1] } : { from: [0, ROOM.height - 0.1, -0.95] };
+        let place: VoicePlacement = { from: [0, ROOM.height - 0.1, -0.95] };
+        if (ev.where === 'chair') place = { from: [c.x, 0.45, c.z] };
+        else if (ev.where === 'door') place = { from: [0.9, 1.25, ROOM.halfD - 0.1] };
         const kind = ev.key.replace('sfx:', '') as SfxKind;
         void this.voices.sound(kind, place, ev.gain).then((dur) => {
           if (dur > 0 && ev.caption) this.captions.show(ev.caption, Math.max(1.6, dur), SOUND);
@@ -1452,7 +1481,7 @@ export class App {
 
   /** The recording just played, its letters' times, and when it is heard (wall clock), if both are known. */
   private heard(played: Played): { chars: [number, number][]; start: number } | null {
-    const timing = played.file ? (VOICE_TIMINGS as unknown as Record<string, { chars: [number, number][] }>)[played.file] : undefined;
+    const timing = played.file ? TIMINGS[played.file] : undefined;
     if (!timing || played.startAt === undefined || !this.audio) return null;
     const ctx = this.audio.ctx;
     const latency = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
@@ -1518,7 +1547,8 @@ export class App {
   /** The room rewards standing still; the screen shouldn't go dark for it. */
   private async keepAwake() {
     try {
-      const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
+      // (Not every browser has a wake lock.)
+      const wl = 'wakeLock' in navigator ? navigator.wakeLock : undefined;
       if (wl && !this.wakeLock) this.wakeLock = await wl.request('screen');
     } catch {
       /* refused or unsupported: the screen may sleep */
@@ -1634,9 +1664,9 @@ export class App {
         break;
       case 'write': {
         const c = this.chair.group.position;
-        const near = cue.nearPoint && cue.surface === 'floor'
-          ? { u: c.x + cue.nearPoint.x + ROOM.halfW, v: c.z + cue.nearPoint.z + ROOM.halfD }
-          : cue.surface && !cue.beside ? this.viewPointOn(cue.surface, cue.purpose === 'recall') : undefined;
+        let near: { u: number; v: number } | undefined;
+        if (cue.nearPoint && cue.surface === 'floor') near = { u: c.x + cue.nearPoint.x + ROOM.halfW, v: c.z + cue.nearPoint.z + ROOM.halfD };
+        else if (cue.surface && !cue.beside) near = this.viewPointOn(cue.surface, cue.purpose === 'recall');
         const size = this.touch && cue.size === 'xs' && cue.purpose === 'recall' ? 's' : cue.size;
         // A memory's line by the drawing it opens from; looking at the drawing is reading it too.
         if (cue.under && cue.source) this.text.drawingMeans(cue.under, cue.source);
@@ -1755,7 +1785,7 @@ export class App {
     for (const it of this.text.items.values()) {
       if (it.purpose !== 'drawing' || it.vis < 0.2) continue;
       const a = this.text.anchorOfKey(it.key);
-      if (a && a.group === group) out.push({ x: a.x, y: a.y, w: a.w, h: a.h });
+      if (a?.group === group) out.push({ x: a.x, y: a.y, w: a.w, h: a.h });
     }
     return out;
   }
@@ -1942,7 +1972,7 @@ export class App {
       this.skipOpening();
       return true;
     }
-    if (o && o.score.name === 'first' && (code === 'Enter' || code === 'Space') && stageAt(o.score, wallClock() - o.start) === 'title') {
+    if (o?.score.name === 'first' && (code === 'Enter' || code === 'Space') && stageAt(o.score, wallClock() - o.start) === 'title') {
       this.advanceTitle();
       return true;
     }
@@ -1985,6 +2015,8 @@ export class App {
         this.interact();
         this.rig.keys.add(code);
         return true;
+      default:
+        break;
     }
     this.rig.keys.add(code);
     return code.startsWith('Arrow');
@@ -2014,7 +2046,7 @@ export class App {
     canvas.addEventListener('pointerdown', (e) => {
       const wasRoom = this.mode === 'room';
       // Touching the room while writing means: keep it to yourself after all.
-      if (this.mode === 'contribute' && !$<HTMLInputElement>('contribute-input').value.trim()) this.closeContribute();
+      if (this.mode === 'contribute' && !$of('contribute-input', HTMLInputElement).value.trim()) this.closeContribute();
       const start = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, inside: this.inside.locked };
       if (e.pointerType === 'mouse') {
         if (wasRoom && document.pointerLockElement === canvas) this.interact();
@@ -2147,7 +2179,8 @@ export class App {
     wantLock();
     // (Refused, the click still acts — once: not again if it already has.)
     try {
-      const lock = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      // (Older browsers return nothing.)
+      const lock: Promise<void> | undefined = canvas.requestPointerLock();
       lock?.catch?.(() => !centre && this.interact());
     } catch {
       if (!centre) this.interact();
@@ -2275,7 +2308,7 @@ export class App {
   }
 
   private bindUI() {
-    $('enter').addEventListener('click', () => void this.enter());
+    $('enter').addEventListener('click', () => this.enter());
     $('menu-btn').addEventListener('click', () => {
       if (this.mode === 'contribute') this.closeContribute();
       if (this.mode === 'settings') this.closeSettings();
@@ -2285,7 +2318,7 @@ export class App {
     // On a phone the keyboard closing is the way out: an empty field just closes.
     $('contribute-input').addEventListener('blur', () =>
       setTimeout(() => {
-        if (this.mode === 'contribute' && !$<HTMLInputElement>('contribute-input').value.trim()) this.closeContribute();
+        if (this.mode === 'contribute' && !$of('contribute-input', HTMLInputElement).value.trim()) this.closeContribute();
       }, 150),
     );
     $('resume').addEventListener('click', () => this.closeSettings());
@@ -2299,7 +2332,7 @@ export class App {
       this.visits = 0;
       // Nothing of this visit is kept from here on (its counts, how it left).
       this.forgotten = true;
-      const b = $<HTMLButtonElement>('forget');
+      const b = $of('forget', HTMLButtonElement);
       b.textContent = 'forgotten';
       b.disabled = true;
       setTimeout(() => {
@@ -2308,10 +2341,10 @@ export class App {
       }, 3000);
     });
 
-    const vol = $<HTMLInputElement>('opt-volume');
+    const vol = $of('opt-volume', HTMLInputElement);
     vol.addEventListener('input', () => this.setPref('volume', Number(vol.value)));
     for (const [id, k] of CHECKS) {
-      const box = $<HTMLInputElement>(id);
+      const box = $of(id, HTMLInputElement);
       box.addEventListener('change', () => {
         // (Chosen by the visitor: no longer a default that follows the system.)
         if (k === 'captions') this.prefs.captionsChosen = true;
@@ -2319,11 +2352,11 @@ export class App {
         this.setPref(k, box.checked);
       });
     }
-    const intensity = $<HTMLSelectElement>('opt-intensity'), quality = $<HTMLSelectElement>('opt-quality');
+    const intensity = $of('opt-intensity', HTMLSelectElement), quality = $of('opt-quality', HTMLSelectElement);
     intensity.addEventListener('change', () => this.setPref('intensity', intensity.value as Prefs['intensity']));
     quality.addEventListener('change', () => this.setPref('quality', quality.value as Prefs['quality']));
 
-    const form = $<HTMLFormElement>('contribute-form');
+    const form = $of('contribute-form', HTMLFormElement);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       this.submitContribution();
@@ -2400,10 +2433,10 @@ export class App {
 
   private syncSettingsUI() {
     const p = this.prefs;
-    $<HTMLInputElement>('opt-volume').value = String(p.volume);
-    for (const [id, k] of CHECKS) $<HTMLInputElement>(id).checked = p[k];
-    $<HTMLSelectElement>('opt-intensity').value = p.intensity;
-    $<HTMLSelectElement>('opt-quality').value = p.quality;
+    $of('opt-volume', HTMLInputElement).value = String(p.volume);
+    for (const [id, k] of CHECKS) $of(id, HTMLInputElement).checked = p[k];
+    $of('opt-intensity', HTMLSelectElement).value = p.intensity;
+    $of('opt-quality', HTMLSelectElement).value = p.quality;
   }
 
   /** In the room, with or without a panel over it (not at the door, not gone). */
@@ -2445,7 +2478,7 @@ export class App {
     this.mode = 'contribute';
     this.letGoOfInput();
     $('contribute').hidden = false;
-    const inp = $<HTMLInputElement>('contribute-input');
+    const inp = $of('contribute-input', HTMLInputElement);
     inp.value = '';
     setTimeout(() => inp.focus(), 30);
   }
@@ -2454,12 +2487,12 @@ export class App {
     if (this.mode !== 'contribute') return;
     this.mode = 'room';
     $('contribute').hidden = true;
-    $<HTMLInputElement>('contribute-input').value = '';
+    $of('contribute-input', HTMLInputElement).value = '';
     this.renderer.domElement.focus();
   }
 
   private submitContribution() {
-    const inp = $<HTMLInputElement>('contribute-input');
+    const inp = $of('contribute-input', HTMLInputElement);
     const text = inp.value.replace(/\s+/g, ' ').trim().slice(0, 140);
     inp.value = '';
     this.closeContribute();
@@ -2474,7 +2507,7 @@ export class App {
     this.endLivingMemory('depart');
     $('settings').hidden = true;
     this.mode = 'departed';
-    void this.wakeLock?.release().catch(() => {});
+    void this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
     const line = this.director.departureLine(how);
     this.keepTrace();
