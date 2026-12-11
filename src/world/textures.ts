@@ -109,7 +109,7 @@ export const FONTS_TO_LOAD = [...new Set(Object.values(HANDS).map((st) => `${st.
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 function mctx() {
-  if (!measureCtx) measureCtx = canvas(8, 8)[1];
+  measureCtx ??= canvas(8, 8)[1];
   return measureCtx;
 }
 

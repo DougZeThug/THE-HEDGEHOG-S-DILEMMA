@@ -43,6 +43,23 @@ export interface Bake {
 const LIFT = 0.05;
 const DOT = 0.07;
 
+/** Pen-down: top-left of the piece (a 'y' starts at its bowl, not its tail); also its leftmost
+ *  column and the sum of its rows. */
+function penDown(px: number[], W: number, yTop: number): { start: number; minX: number; sy: number } {
+  let start = px[0], best = Infinity, minX = Infinity, sy = 0;
+  for (const p of px) {
+    const py = (p / W) | 0, pxx = p - py * W;
+    const s = pxx + 0.5 * (py - yTop);
+    if (s < best) {
+      best = s;
+      start = p;
+    }
+    if (pxx < minX) minX = pxx;
+    sy += py;
+  }
+  return { start, minX, sy };
+}
+
 /**
  * Times for every pixel. `alpha` is the canvas's alpha channel (W×H), `boxes` the characters'
  * boxes, `timing` when each character is written (handwriting.ts).
@@ -107,18 +124,7 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
         return true;
       });
       const px = Array.from(queue.subarray(0, n));
-      // Pen-down: top-left of the piece (a 'y' starts at its bowl, not its tail).
-      let start = px[0], best = Infinity, minX = Infinity, sy = 0;
-      for (const p of px) {
-        const py = (p / W) | 0, pxx = p - py * W;
-        const s = pxx + 0.5 * (py - bx.yTop);
-        if (s < best) {
-          best = s;
-          start = p;
-        }
-        if (pxx < minX) minX = pxx;
-        sy += py;
-      }
+      const { start, minX, sy } = penDown(px, W, bx.yTop);
       // Distance along the ink from there (8-neighbour steps; each pixel visited once).
       let len = 0;
       dist[start] = 0;

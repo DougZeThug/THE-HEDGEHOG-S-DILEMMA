@@ -158,7 +158,12 @@ export class Room {
       const size = surfaceSize(s);
       const isFloor = s === 'floor';
       const isCeil = s === 'ceiling';
-      const tex = isFloor ? floorMaps(seeds[s], size.w, size.h) : isCeil ? ceilingMaps(seeds[s], size.w, size.h) : wallMaps(s, seeds[s], size.w, size.h);
+      const maps = () => {
+        if (isFloor) return floorMaps(seeds[s], size.w, size.h);
+        if (isCeil) return ceilingMaps(seeds[s], size.w, size.h);
+        return wallMaps(s, seeds[s], size.w, size.h);
+      };
+      const tex = maps();
       const mat = new THREE.MeshStandardMaterial({
         map: tex.map,
         bumpMap: tex.bump,

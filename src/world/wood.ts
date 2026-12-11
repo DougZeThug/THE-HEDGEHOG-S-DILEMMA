@@ -55,7 +55,8 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
     const inSeat = y < seatH;
     // The seat: two boards, the joint across the middle of its depth; the back board's grain
     // starts elsewhere in the log and is a shade lighter.
-    const board = inSeat ? (y < seatH * 0.55 ? 0 : 1) : -1;
+    let board = -1;
+    if (inSeat) board = y < seatH * 0.55 ? 0 : 1;
     for (let x = 0; x < W; x++) {
       // Long, calm grain: lines run along U and only drift slowly.
       const yy = y + (board === 1 ? 157 : 0);
@@ -91,7 +92,9 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
       const b = t < 0.6 ? 0 : (t - 0.6) / 0.4;
       const i = (y * W + x) * 4;
       const at = atlasMetres(x, y, W, H, seatH, seatW);
-      const sz = at.seat ? (seatScan ? 0.24 * sampleDetail(seatScan, at.a, at.b) : 0) : grainScan ? 0.08 * sampleDetail(grainScan, -at.b, -at.a) : 0;
+      let sz = 0;
+      if (at.seat) sz = seatScan ? 0.24 * sampleDetail(seatScan, at.a, at.b) : 0;
+      else if (grainScan) sz = 0.08 * sampleDetail(grainScan, -at.b, -at.a);
       shade *= 1 + sz;
       // The seat's top has gone amber (oil and years), the legs stay the darker, redder walnut.
       const amber = inSeat && x < seatW ? [1, 1.06, 1.06] : [1, 1, 1];

@@ -31,8 +31,10 @@ export function squareBar(a: THREE.Vector3, b: THREE.Vector3, w: number, taper: 
     // Face by face (+x, +z, -x, -z), each w * 2.2 of v, so the wrap lands on an arris: a flat face
     // has no vertex mid-face to carry the cut of an atan2.
     const onX = Math.abs(x) >= Math.abs(z);
-    const face = onX ? (x > 0 ? 0 : 2) : z > 0 ? 1 : 3;
-    const across = onX ? (x > 0 ? z : -z) : z > 0 ? -x : x;
+    // Faces 0..3 round the leg (+x, +z, -x, -z) and the distance across each.
+    let face: number, across: number;
+    if (onX) [face, across] = x > 0 ? [0, z] : [2, -z];
+    else [face, across] = z > 0 ? [1, -x] : [3, x];
     uv.setXY(i, t * len * 2.2, (face + 0.5 + across / w) * w * 2.2);
   }
   edgeWear(g);

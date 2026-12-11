@@ -111,7 +111,9 @@ export class CameraRig {
     const low = !this.reducedMotion;
     // Looking a little down, the horizon just above the middle (as the reference is framed): the
     // skylight at the top of the frame, the chair two-thirds of the way down.
-    this.pitch = aspect < 1 ? (low ? -0.08 : -0.2) : low ? -0.03 : -0.12;
+    const portrait = low ? -0.08 : -0.2;
+    const landscape = low ? -0.03 : -0.12;
+    this.pitch = aspect < 1 ? portrait : landscape;
     this.wideOpening = aspect >= 1;
   }
 
@@ -268,9 +270,9 @@ export class CameraRig {
     if (this.rise && !this.kneeling) {
       const r = this.rise;
       r.t += dt;
-      const k = Math.min(1, r.t / RISE_S);
-      this.eye = r.from + (EYE - r.from) * smoothstep(0, 1, k);
-      if (k >= 1) {
+      const risen = Math.min(1, r.t / RISE_S);
+      this.eye = r.from + (EYE - r.from) * smoothstep(0, 1, risen);
+      if (risen >= 1) {
         this.rise = null;
         this.restEye = EYE;
       }

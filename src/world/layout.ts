@@ -96,7 +96,9 @@ function chooseCluster(p: Phrase): string {
       return 'mid';
     case 'west':
       return p.size === 'xs' && p.tier !== 'arrival' ? 'low' : 'dense';
-    default:
+    case 'south':
+    case 'floor':
+    case 'ceiling':
       return CLUSTERS[p.surface][0].name;
   }
 }
@@ -303,7 +305,7 @@ export function drawingSpots(defs: readonly DrawingDef[]): Map<string, Placement
 }
 
 export function drawingBeside(layout: SurfaceLayout, def: DrawingDef, target: Placement | undefined): Placement | null {
-  if (!target || target.surface !== def.surface) return null;
+  if (target?.surface !== def.surface) return null;
   const r = layout.findBeside(target, def.size[0] + 0.03, def.size[1] + 0.03);
   if (!r) return null;
   const p: Placement = { surface: def.surface, u: r.u, v: r.v, w: def.size[0], h: def.size[1], rot: 0 };

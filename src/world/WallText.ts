@@ -188,6 +188,15 @@ export interface TextItem {
 }
 
 /** Where a piece of writing is on its wall, to lay light across it: its centre and size, and the wall's extent (writing-group metres). */
+/** Distance legibility (0..1) of an item `dist` metres from the eye. */
+function legibility(it: TextItem, dist: number): number {
+  if (it.purpose === 'drawing') return 0.5 + 0.5 * smoothstep(5.5, 1.6, dist);
+  if (it.phrase?.tier === 'near') return smoothstep(2.8, 1.1, dist);
+  if (it.size === 'xs') return 0.35 + 0.65 * smoothstep(5.5, 2.2, dist);
+  if (it.hand === 'faint') return 0.45 + 0.55 * smoothstep(6, 2.5, dist);
+  return 1;
+}
+
 export interface Anchor {
   key: string;
   group: THREE.Object3D;
@@ -235,7 +244,8 @@ export function recedeStep(r: RecedeState, dist: number, dt: number): RecedeStat
   const away = back ? false : r.away || near >= 0.6;
   const once = r.once || back;
   const target = away ? r.amount : 0;
-  const tau = target > r.k ? (once ? 0.8 : 3) : 2;
+  const rise = once ? 0.8 : 3;
+  const tau = target > r.k ? rise : 2;
   const k = target + (r.k - target) * Math.exp(-dt / tau);
   return { ...r, near, far, away, once, k };
 }
@@ -497,10 +507,9 @@ export class WallText {
     const start = wallClock();
     const cap = o.upto !== undefined && o.upto < it.words.length ? it.words[Math.max(0, o.upto - 1)][1] : it.duration;
     // Reduced motion: no stroke-by-stroke animation; the writing is simply there, word by word, quickly.
-    const segments =
-      o.speech && o.speech.length === it.text.length && o.audioStart !== undefined ? speechPlan(it.text, it.words, o.speech, o.audioStart)
-      : this.reducedMotion ? it.words.map(([a, b], k): Segment => [start + k * 0.15, start + k * 0.15 + 0.01, a, b])
-      : null;
+    let segments: Segment[] | null = null;
+    if (o.speech?.length === it.text.length && o.audioStart !== undefined) segments = speechPlan(it.text, it.words, o.speech, o.audioStart);
+    else if (this.reducedMotion) segments = it.words.map(([a, b], k): Segment => [start + k * 0.15, start + k * 0.15 + 0.01, a, b]);
     it.plan = { start, segments, floor: o.instant ? cap : 0, cap };
     it.vis = it.target = 1;
     it.mesh.visible = true;
@@ -873,7 +882,7 @@ export class WallText {
   link(a: string, b: string, ttl: number, now: number): boolean {
     const pa = this.items.get(a)?.placement, pb = this.items.get(b)?.placement;
     const key = `link:${a}:${b}`;
-    if (!pa || !pb || pa.surface !== pb.surface || this.lines.has(key)) return false;
+    if (!pa || pa.surface !== pb?.surface || this.lines.has(key)) return false;
     this.addLine(key, { kind: 'link', a: pa, b: pb }, 0.5, now + ttl);
     return true;
   }
@@ -1049,12 +1058,7 @@ export class WallText {
       const dist = to.copy(it.centre).sub(pos).length();
       // Distance legibility: small and faint writing needs you to come close; drawings are found
       // rather than displayed, barely there from across the room.
-      const legible =
-        it.purpose === 'drawing' ? 0.5 + 0.5 * smoothstep(5.5, 1.6, dist)
-        : it.phrase?.tier === 'near' ? smoothstep(2.8, 1.1, dist)
-        : it.size === 'xs' ? 0.35 + 0.65 * smoothstep(5.5, 2.2, dist)
-        : it.hand === 'faint' ? 0.45 + 0.55 * smoothstep(6, 2.5, dist)
-        : 1;
+      const legible = legibility(it, dist);
       // Shy writing withdraws from a direct look.
       if (it.phrase?.shy) {
         const target = fwd.angleTo(to) < 0.16 && dist < 6 ? 0.06 : 1;
@@ -1079,7 +1083,8 @@ export class WallText {
       // Pencil high on the tone curve loses contrast: the look gives it back. On a wall only the
       // faint (the strong lines held their own); on the floor by the chair, the brightest surface
       // in the room, all of it, and more.
-      const boosted = it.placement.surface === 'floor' ? Math.min(0.8, base * this.faintBoost ** 2) : base < 0.4 ? Math.min(0.4, base * this.faintBoost) : base;
+      const wallBoosted = base < 0.4 ? Math.min(0.4, base * this.faintBoost) : base;
+      const boosted = it.placement.surface === 'floor' ? Math.min(0.8, base * this.faintBoost ** 2) : wallBoosted;
       it.plan = writeStep(it.plan, it.duration, it.uniforms);
       it.uniforms.uReveal.value = it.vis * (1 - 0.55 * recede);
       it.uniforms.uOpacity.value = clamp(boosted * legible * Math.min(it.shy, 1 - 0.5 * recede) * env.textContrast * (1 + it.emphasis * 0.3));

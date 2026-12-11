@@ -292,7 +292,8 @@ export class Inside {
         else if (dt > 0) this.lean = aim > this.lean ? Math.min(aim, this.lean + CATCH_UP * dt) : aim;
         const pos = this.lean;
         const t = this.along(f.focus, o.aspect, a, pos);
-        const q = pos <= this.pLock ? 0 : this.pLock < 0.999 ? smooth(0, 1, (pos - this.pLock) / (1 - this.pLock)) : 1;
+        const past = this.pLock < 0.999 ? smooth(0, 1, (pos - this.pLock) / (1 - this.pLock)) : 1;
+        const q = pos <= this.pLock ? 0 : past;
         this.rig.place(t.x, t.z, s0.yaw + angleDiff(s0.yaw, t.yaw) * q, s0.pitch + (t.pitch - s0.pitch) * q);
         if (want <= 1e-3 && f.leavingNaturally) {
           // Back exactly where they stood.

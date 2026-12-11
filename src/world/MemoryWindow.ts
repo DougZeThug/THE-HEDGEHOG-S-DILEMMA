@@ -233,7 +233,8 @@ function kelvin(k: number): THREE.Vector3 {
   const t = k / 100;
   const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
   const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
-  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  let b = 255;
+  if (t < 66) b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
   const c = new THREE.Color(Math.min(255, Math.max(0, r)) / 255, Math.min(255, Math.max(0, g)) / 255, Math.min(255, Math.max(0, b)) / 255);
   c.convertSRGBToLinear();
   const mx = Math.max(c.r, c.g, c.b);
@@ -248,10 +249,53 @@ const SUNK = 0.72;
  *  against. */
 const LIFT = 0.35;
 
+/** The window's uniforms, each with its own type (the shader's names). */
+function windowUniforms(dummy: THREE.Texture) {
+  return {
+    uL0: { value: dummy },
+    uL1: { value: dummy },
+    uL2: { value: dummy },
+    uL3: { value: dummy },
+    uL4: { value: dummy },
+    uL5: { value: dummy },
+    uNoise: { value: noiseTexture() },
+    uOpacity: { value: new Array<number>(SLOTS).fill(0) },
+    uKind: { value: new Array<number>(SLOTS).fill(0) },
+    uShift: { value: Array.from({ length: SLOTS }, () => new THREE.Vector2()) },
+    uSkew: { value: new Array<number>(SLOTS).fill(0) },
+    uCount: { value: 0 },
+    uSize: { value: new THREE.Vector2(0.9, 0.6) },
+    uNominal: { value: new THREE.Vector2(0.9, 0.6) },
+    // Linear (236, 234, 228): the plaster the painting is relative to.
+    uPlaster: { value: 0.84 },
+    uReveal: { value: 0 },
+    uSketch: { value: 0 },
+    uPresence: { value: 0 },
+    uLight: { value: new THREE.Vector3() },
+    uPool: { value: new THREE.Vector4(0, 0, 0.5, 0.1) },
+    uReserve: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uSeed: { value: 0 },
+    uCrop: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uView0: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uOpen: { value: 0 },
+    uOrder: { value: dummy },
+    uOrdered: { value: 0 },
+    uSoftReserve: { value: 0 },
+    uSunk: { value: 1 },
+    uLift: { value: 0 },
+    uUnder: { value: 0 },
+    uFeather: { value: 0 },
+    uBand: { value: new THREE.Vector4(0, 0.5, 0, 0) },
+    uBandY: { value: 0 },
+    uFound: { value: 0 },
+    uDark: { value: 1 },
+  };
+}
+
 export class MemoryWindow {
   readonly mesh: THREE.Mesh;
   private readonly dummy: THREE.DataTexture;
-  private readonly u: Record<string, THREE.IUniform>;
+  private readonly u: ReturnType<typeof windowUniforms>;
   private layers: WindowLayer[] = [];
   /** The painting's proportions (width / height), and the band at its top kept for the words. */
   private aspect = 1.5;
@@ -276,45 +320,7 @@ export class MemoryWindow {
   constructor() {
     this.dummy = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
     this.dummy.needsUpdate = true;
-    this.u = {
-      uL0: { value: this.dummy },
-      uL1: { value: this.dummy },
-      uL2: { value: this.dummy },
-      uL3: { value: this.dummy },
-      uL4: { value: this.dummy },
-      uL5: { value: this.dummy },
-      uNoise: { value: noiseTexture() },
-      uOpacity: { value: new Array(SLOTS).fill(0) },
-      uKind: { value: new Array(SLOTS).fill(0) },
-      uShift: { value: Array.from({ length: SLOTS }, () => new THREE.Vector2()) },
-      uSkew: { value: new Array(SLOTS).fill(0) },
-      uCount: { value: 0 },
-      uSize: { value: new THREE.Vector2(0.9, 0.6) },
-      uNominal: { value: new THREE.Vector2(0.9, 0.6) },
-      // Linear (236, 234, 228): the plaster the painting is relative to.
-      uPlaster: { value: 0.84 },
-      uReveal: { value: 0 },
-      uSketch: { value: 0 },
-      uPresence: { value: 0 },
-      uLight: { value: new THREE.Vector3() },
-      uPool: { value: new THREE.Vector4(0, 0, 0.5, 0.1) },
-      uReserve: { value: new THREE.Vector4(0, 0, 0, 0) },
-      uSeed: { value: 0 },
-      uCrop: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uView0: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uOpen: { value: 0 },
-      uOrder: { value: this.dummy },
-      uOrdered: { value: 0 },
-      uSoftReserve: { value: 0 },
-      uSunk: { value: 1 },
-      uLift: { value: 0 },
-      uUnder: { value: 0 },
-      uFeather: { value: 0 },
-      uBand: { value: new THREE.Vector4(0, 0.5, 0, 0) },
-      uBandY: { value: 0 },
-      uFound: { value: 0 },
-      uDark: { value: 1 },
-    };
+    this.u = windowUniforms(this.dummy);
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: QUAD_VERT,
@@ -347,9 +353,9 @@ export class MemoryWindow {
     this.layers = layers.slice(0, SLOTS);
     this.band = band;
     this.aspect = size[0] / size[1];
-    (this.u.uNominal.value as THREE.Vector2).set(size[0], size[1]);
-    const keys = ['uL0', 'uL1', 'uL2', 'uL3', 'uL4', 'uL5'];
-    const kinds = this.u.uKind.value as number[];
+    this.u.uNominal.value.set(size[0], size[1]);
+    const keys = ['uL0', 'uL1', 'uL2', 'uL3', 'uL4', 'uL5'] as const;
+    const kinds = this.u.uKind.value;
     for (let i = 0; i < SLOTS; i++) {
       const l = this.layers[i];
       this.u[keys[i]].value = l ? l.texture : this.dummy;
@@ -377,14 +383,14 @@ export class MemoryWindow {
     this.u.uOrder.value = o?.order ?? this.dummy;
     this.u.uOrdered.value = o?.order ? 1 : 0;
     if (!o) {
-      (this.u.uCrop.value as THREE.Vector4).set(0, 0, 1, 1);
+      this.u.uCrop.value.set(0, 0, 1, 1);
       this.u.uOpen.value = 0;
     }
   }
 
   /** The part of the painting the first layer holds (a living scene draws only what is seen). */
   setView(v: THREE.Vector4): void {
-    (this.u.uView0.value as THREE.Vector4).copy(v);
+    this.u.uView0.value.copy(v);
   }
 
   /** Where the painting is on its wall now (centre and size, in its writing group's metres). */
@@ -394,7 +400,7 @@ export class MemoryWindow {
 
   /** The tiling noise its mask uses (shared: the living scene and the immersion use it too). */
   get noise(): THREE.Texture {
-    return this.u.uNoise.value as THREE.Texture;
+    return this.u.uNoise.value;
   }
 
   /** Let the memory's textures go (the caller disposes them); back to the neutral dummy. */
@@ -402,7 +408,7 @@ export class MemoryWindow {
     this.setLiving(null);
     this.setBand(null);
     this.u.uDark.value = 1;
-    (this.u.uView0.value as THREE.Vector4).set(0, 0, 1, 1);
+    this.u.uView0.value.set(0, 0, 1, 1);
     this.setLayers([]);
     this.u.uPresence.value = 0;
     this.u.uLight.value.set(0, 0, 0);
@@ -434,12 +440,12 @@ export class MemoryWindow {
     // About as wide as the words (never a panorama, never a postage stamp), its top just above
     // them: the line is written across the painting's pale upper band, the scene lies below it.
     // (A living memory's first part is as wide as its crop of the painting.)
-    const w = L ? L.size[0] * L.crop[2] : this.fixed ? this.fixed.w : THREE.MathUtils.clamp(a.w * 0.95, 0.8, 1.3) * v('window.scale', 1);
+    const w = L ? L.size[0] * L.crop[2] : (this.fixed?.w ?? THREE.MathUtils.clamp(a.w * 0.95, 0.8, 1.3) * v('window.scale', 1));
     const h = L ? L.size[1] * L.crop[3] : w / this.aspect;
     let cx = a.x + v('window.offsetX', 0);
     // The words sit in the band at the painting's top (never down in the scene): its top is just
     // above them, or higher if they wrap onto more lines than the band holds.
-    const scale = w / (this.u.uNominal.value as THREE.Vector2).x;
+    const scale = w / this.u.uNominal.value.x;
     const top = Math.max(a.y + a.h / 2 + 0.03, a.y - a.h / 2 + this.band * scale);
     // A line written low on the wall has no room below it: the painting goes above the words
     // instead, its foot just over them, like a picture over its caption.
@@ -487,9 +493,9 @@ export class MemoryWindow {
     this.u.uLight.value.copy(this.kelvinRgb).multiplyScalar(v('light.intensity', 0));
     // Each layer's strength; on the wall (not a living memory, whose scene draws its own depth) its
     // small offset, and a hanging layer's sway (authored in the painting's own metres at its foot).
-    const opac = this.u.uOpacity.value as number[];
-    const shift = this.u.uShift.value as THREE.Vector2[];
-    const skew = this.u.uSkew.value as number[];
+    const opac = this.u.uOpacity.value;
+    const shift = this.u.uShift.value;
+    const skew = this.u.uSkew.value;
     for (let i = 0; i < SLOTS; i++) {
       const l = this.layers[i];
       const key = `layer:${l?.name}.`;
@@ -526,8 +532,8 @@ export class MemoryWindow {
     this.mesh.position.set(mx, my, 0.004);
     this.mesh.scale.set(rw * W, rh * H, 1);
     this.u.uSize.value.set(rw * W, rh * H);
-    (this.u.uCrop.value as THREE.Vector4).set(rx, ry, rw, rh);
-    (this.u.uNominal.value as THREE.Vector2).set(W, H);
+    this.u.uCrop.value.set(rx, ry, rw, rh);
+    this.u.uNominal.value.set(W, H);
     this.u.uOpen.value = k;
     this.u.uReserve.value.set(a.x - mx, a.y - my, a.w / 2 + 0.02, a.h / 2 + 0.015);
     this.at.cx = px;
@@ -540,7 +546,7 @@ export class MemoryWindow {
    * half width and shear, and its strength; the wall's middle height there. null: none.
    */
   setBand(b: { x: number; half: number; shear: number; amount: number; midY: number } | null): void {
-    const u = this.u.uBand.value as THREE.Vector4;
+    const u = this.u.uBand.value;
     if (!b) {
       u.w = 0;
       return;

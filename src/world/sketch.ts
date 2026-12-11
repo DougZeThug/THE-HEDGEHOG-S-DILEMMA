@@ -300,11 +300,11 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
       }
       if (sw) {
         const vx = sw.bx - sw.ax, vy = sw.by - sw.ay;
-        const t = Math.max(0, Math.min(1, ((x - sw.ax) * vx + (y - sw.ay) * vy) / (vx * vx + vy * vy)));
-        const d = Math.hypot(x - (sw.ax + vx * t), y - (sw.ay + vy * t));
+        const along = Math.max(0, Math.min(1, ((x - sw.ax) * vx + (y - sw.ay) * vy) / (vx * vx + vy * vy)));
+        const d = Math.hypot(x - (sw.ax + vx * along), y - (sw.ay + vy * along));
         // Ragged at its edges, and lighter where the eraser lifted at the end.
         const edgeN = (valueNoise(x, y, 5, rubSeed + 2) - 0.5) * sw.half * 0.6;
-        const gone = smooth(sw.half + edgeN, sw.half * 0.55 + edgeN, d) * (0.6 + 0.4 * smooth(1, 0.7, t));
+        const gone = smooth(sw.half + edgeN, sw.half * 0.55 + edgeN, d) * (0.6 + 0.4 * smooth(1, 0.7, along));
         a *= 1 - 0.85 * gone;
       }
       alpha[p] = a;
