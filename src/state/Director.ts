@@ -24,6 +24,7 @@ import { SituationRunner, type PhraseGeometry, type ContributionTrace } from './
 import { SITUATIONS, SITUATION_BY_ID, keptWord } from './situations/library';
 import { ROOM } from '../world/layout';
 import { hashString } from '../core/rng';
+import { must, present } from '../core/must';
 
 /** Continuous environment targets, recomputed every tick from the field. */
 export interface Environment {
@@ -345,7 +346,7 @@ export class Director {
       const j = r.int(0, i);
       [main[i], main[j]] = [main[j], main[i]];
     }
-    return [...main.slice(0, 3), SITUATION_BY_ID.get('erosion')!];
+    return [...main.slice(0, 3), must(SITUATION_BY_ID, 'erosion')];
   }
 
   /** Distance from the visitor to a wall (metres). */
@@ -496,10 +497,10 @@ export class Director {
     // voices leave a mark, most leave nothing at all.
     // (Never onto the north wall while the heart holds it: the voice is heard, nothing is written.)
     const writes = !extra.finish && !!extra.phraseId && ranked.length > 0 && !this.visible.has(extra.phraseId) && !(this.northKept() && PHRASE_BY_ID.get(extra.phraseId)?.surface === 'north') && this.rng.chance(0.35);
-    if (writes) {
-      this.accumulating.add(extra.phraseId!);
-      this.visible.set(extra.phraseId!, { mode: 'shown', since: this.now + delay, base: true });
-      this.memory.surfaced.set(extra.phraseId!, this.now + delay);
+    if (writes && extra.phraseId) {
+      this.accumulating.add(extra.phraseId);
+      this.visible.set(extra.phraseId, { mode: 'shown', since: this.now + delay, base: true });
+      this.memory.surfaced.set(extra.phraseId, this.now + delay);
     }
     this.queue(
       delay,
@@ -760,7 +761,8 @@ export class Director {
       this.memory.surfaced.set(cue.phraseId, this.now);
       this.cull();
     } else if (t === 'hide') {
-      if (!this.visible.get(cue.phraseId) || this.visible.get(cue.phraseId)!.base) return false;
+      const shown = this.visible.get(cue.phraseId);
+    if (!shown || shown.base) return false;
       this.visible.delete(cue.phraseId);
     }
     return true;
@@ -1044,7 +1046,7 @@ export class Director {
     if (!a) return false;
     const c = v.comings;
     // Coming in now (in reach of the chair, not yet answered): the coming before it is what they left.
-    const coming = a.leftAt === null && (a.confirmed ? a.arrivedAt! > this.returnSeenAt : this.now - a.enteredAt < 6);
+    const coming = a.leftAt === null && (a.confirmed ? (a.arrivedAt ?? 0) > this.returnSeenAt : this.now - a.enteredAt < 6);
     const left = coming ? c.filter((x) => x !== a).pop() : c[c.length - 1];
     if (!left || left.leftAt === null || left.dwell < 6) return false;
     return coming ? a.enteredAt - left.leftAt >= 4 : this.now - left.leftAt < 12;
@@ -1235,7 +1237,8 @@ export class Director {
     const v = this.visitor;
     const last = this.engagement.last();
     const options: [string, () => boolean][] = [];
-    if (v.gazeId) options.push(['line', () => this.respondToLine(v.gazeId!)]);
+    const gaze = v.gazeId;
+    if (gaze) options.push(['line', () => this.respondToLine(gaze)]);
     if (v.near) options.push(['chair', () => this.respondAtChair()]);
     if (last && (last.kind === 'sweep' || last.kind === 'cross') && now - last.t < 20) options.push(['behind', () => this.respondBehind()]);
     if (v.stillFor > 3) options.push(['still', () => this.respondStill()]);
@@ -1486,7 +1489,7 @@ export class Director {
       if (this.memoryOffered || !free || this.northHeld() || this.now < this.memoryQuietUntil || this.pacing.repeats('text', this.now, 8) || this.withheld().includes(m.phraseId)) return;
       // (A wall it found no room on is not tried again for a minute: it was written there eight times.)
       if (this.roomless('kitchen')) return;
-      const p = PHRASE_BY_ID.get(m.phraseId)!;
+      const p = must(PHRASE_BY_ID, m.phraseId);
       this.memoryOffered = true;
       this.memoryOfferedAt = this.now;
       this.memoryQuietUntil = this.now + 15;
@@ -1695,7 +1698,7 @@ export class Director {
     const shape = this.heartShape();
     if (!shape) return;
     // (Until its line is pointed at, the heart may change: a recoil makes it Almost.)
-    this.scenes.setHeart(heartOf(shape, this.memoryCounts, this.heartCoin), shape === 'recoiled' ? this.recoiledAt! + HEART_AFTER_RECOIL : 0);
+    this.scenes.setHeart(heartOf(shape, this.memoryCounts, this.heartCoin), shape === 'recoiled' ? present(this.recoiledAt, 'recoil time') + HEART_AFTER_RECOIL : 0);
   }
 
   /**
@@ -1707,12 +1710,12 @@ export class Director {
     if (this.keptWaits && !this.visible.has('stay')) this.keptWaits = false;
     // (Not while a memory plays: nothing is written then, and it would be lost. After it, it is found.)
     if (!this.pastAnswer || this.pastForgotten || !this.hearts() || this.keptFound || this.now < this.keptAgainAt || this.departing || this.scenes.active || !this.visible.has('stay')) return;
-    if (this.inView('stay') || PHRASE_BY_ID.get('stay')!.surface === this.facing) return;
+    if (this.inView('stay') || must(PHRASE_BY_ID, 'stay').surface === this.facing) return;
     this.keptFound = true;
     this.keptWaits = false;
     // (This visit's own heart has already written the same line there.)
     if (this.heartAnswer === this.pastAnswer) return;
-    this.writeAnswer(PHRASE_BY_ID.get(this.pastAnswer)!, 'heart-kept', { found: true });
+    this.writeAnswer(must(PHRASE_BY_ID, this.pastAnswer), 'heart-kept', { found: true });
   }
   private keptFound = false;
   private keptAgainAt = 0;
@@ -1768,7 +1771,7 @@ export class Director {
     if (VIGNETTE_BY_ID.has(id)) {
       this.memoryQuietUntil = Math.max(this.memoryQuietUntil, this.now + 20);
       this.vignetteQuietUntil = this.now + 20;
-      this.vignetteEnded = { id, at: this.now, dimmed: VIGNETTE_BY_ID.get(id)!.variants.first.events.some((e) => 'fx' in e && e.fx.kind === 'dim') };
+      this.vignetteEnded = { id, at: this.now, dimmed: must(VIGNETTE_BY_ID, id).variants.first.events.some((e) => 'fx' in e && e.fx.kind === 'dim') };
     }
     // (Seen, not only spent: a painting let go unseen twice counts as played, but its answer is
     // about what happens in it, and they didn't see it happen. CodeRabbit, PR #57.)
@@ -1996,7 +1999,7 @@ export class Director {
     if (!this.cool('resurface', 70) || this.busy('holding', 'attending', 'crowded')) return;
     this.used('resurface');
     const id = this.rng.pick(mem.warmMemories);
-    const p = PHRASE_BY_ID.get(id)!;
+    const p = must(PHRASE_BY_ID, id);
     this.queue(0, {
       type: 'write', key: `recall:${id}:${Math.round(this.now)}`, text: p.text, hand: 'cyan', size: 'xs', surface: this.facing, purpose: 'recall', ttl: 60, source: id,
     }, 'resurface');
@@ -2036,7 +2039,7 @@ export class Director {
     this.recontextsUsed.add(r.id);
     if (!this.visible.has(r.beside)) this.reveal(r.beside, 0, 'recontext', 'emerge', 8);
     this.queue(6, {
-      type: 'write', key: `rc:${r.id}`, text: PHRASE_BY_ID.get(r.phrase)!.text, hand: r.hand, size: 'xs', beside: r.beside, purpose: 'recontext', ttl: 120, source: r.phrase,
+      type: 'write', key: `rc:${r.id}`, text: must(PHRASE_BY_ID, r.phrase).text, hand: r.hand, size: 'xs', beside: r.beside, purpose: 'recontext', ttl: 120, source: r.phrase,
     }, 'recontext');
   }
 
@@ -2144,7 +2147,7 @@ export class Director {
     // The chair's vignette (a child, asking someone to stay) may still come: its moment is kept.
     if (this.scenes.claimsChair(this.now, (id) => !this.unfinished.has(id))) return;
     this.kneelVoiced = true;
-    if (this.rng.chance(0.4)) this.speakPhrase('kneel', PHRASE_BY_ID.get('small-minute')!, { kind: 'chair' }, 2, 'child', 0.45);
+    if (this.rng.chance(0.4)) this.speakPhrase('kneel', must(PHRASE_BY_ID, 'small-minute'), { kind: 'chair' }, 2, 'child', 0.45);
   }
 
   /** Late, while nobody is looking, the chair is not quite where it was. */
@@ -2543,8 +2546,8 @@ export class Director {
     // The visit's sentence: the room's first line as the visit left it, and what its heart answered.
     const answer = this.answerRead();
     if (answer && this.hearts()) {
-      const stay = this.unfinished.has('stay') ? 'I wanted you to' : PHRASE_BY_ID.get('stay')!.text;
-      return `${stay}\n${PHRASE_BY_ID.get(answer)!.text}`;
+      const stay = this.unfinished.has('stay') ? 'I wanted you to' : must(PHRASE_BY_ID, 'stay').text;
+      return `${stay}\n${must(PHRASE_BY_ID, answer).text}`;
     }
     const shape = this.visitShape(this.left ? 'door' : how);
     // (Someone who stood still and never came to it: the stillness is what happened.)

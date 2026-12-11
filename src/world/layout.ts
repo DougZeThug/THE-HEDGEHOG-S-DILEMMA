@@ -1,6 +1,7 @@
 import type { DrawingDef } from '../content/drawings';
 import type { Phrase, Surface } from '../content/types';
 import { Rng, hashString } from '../core/rng';
+import { must } from '../core/must';
 
 /** The room as built (metres). The chair stands at the origin. */
 // 3.6 m high: a taller box than a house's room (the artist's reference is this proportion).
@@ -124,7 +125,7 @@ export class SurfaceLayout {
     const size = surfaceSize(surface);
     if (r.u - r.w / 2 < 0.05 || r.u + r.w / 2 > size.w - 0.05) return false;
     if (r.v - r.h / 2 < 0.12 || r.v + r.h / 2 > size.h - 0.08) return false;
-    for (const q of this.placed.get(surface)!) if (overlaps(r, q, pad)) return false;
+    for (const q of must(this.placed, surface)) if (overlaps(r, q, pad)) return false;
     if (!ignoreReserved) for (const q of RESERVED[surface] ?? []) if (overlaps(r, q, 0)) return false;
     // Keep floor writing clear of the chair's footprint.
     if (surface === 'floor' && overlaps(r, { u: ROOM.halfW, v: ROOM.halfD, w: 0.5, h: 0.5 }, 0.02)) return false;
@@ -132,12 +133,12 @@ export class SurfaceLayout {
   }
 
   add(p: Placement): Placement {
-    this.placed.get(p.surface)!.push(p);
+    must(this.placed, p.surface).push(p);
     return p;
   }
 
   remove(p: Placement): void {
-    const arr = this.placed.get(p.surface)!;
+    const arr = must(this.placed, p.surface);
     const i = arr.indexOf(p);
     if (i >= 0) arr.splice(i, 1);
   }
@@ -233,7 +234,7 @@ export class SurfaceLayout {
         if (onWall && inPlace) cands.push(r);
       }
     cands.sort((a, b) => Math.hypot(a.u - iu, a.v - iv) - Math.hypot(b.u - iu, b.v - iv));
-    const placed = this.placed.get(anchor.surface)!;
+    const placed = must(this.placed, anchor.surface);
     for (const r of cands) {
       if (clear.some((q) => overlaps(r, q, clearance))) continue;
       const near = placed.filter((q) => q !== anchor && overlaps(r, q, clearance));

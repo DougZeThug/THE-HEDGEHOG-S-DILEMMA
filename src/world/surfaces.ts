@@ -6,6 +6,7 @@ import type { Surface } from '../content/types';
 import { scanDetail, sampleDetail, type Detail } from './scans';
 import { EAST_SHEET } from '../content/drawings';
 import { canvas } from './textures';
+import { present } from '../core/must';
 
 /**
  * The room's surfaces, painted once at load. Everything here is meant to be nearly
@@ -277,7 +278,7 @@ export function handMarks(map: THREE.CanvasTexture, wallW: number, lines: { u: n
   const c = map.image as HTMLCanvasElement;
   // (The density it was painted at, from the map itself: the wall's width is known.)
   const ppm = c.width / wallW, s = ppm / 200;
-  const g = c.getContext('2d')!;
+  const g = present(c.getContext('2d'), '2d context');
   const H = c.height;
   const r = new Rng(seed);
   const soft = (x: number, y: number, rx: number, ry: number, rot: number, a: number) => {

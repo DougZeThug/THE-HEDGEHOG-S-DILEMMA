@@ -10,6 +10,7 @@ import { wordRanges } from './handwriting';
 import { approach, clamp, smoothstep } from '../core/math';
 import { hashString } from '../core/rng';
 import type { Environment } from '../state/Director';
+import { must, present } from '../core/must';
 
 /**
  * Writing on the walls. Every piece of writing is a textured plane lying on its surface, lit
@@ -610,7 +611,7 @@ export class WallText {
     const shadow = { mesh, uniforms, light, local };
     this.projectShadow(text, shadow);
     // Wound to face up, whichever way the words face.
-    const idx = geo.index!, pos = geo.attributes.position;
+    const idx = present(geo.index, 'index'), pos = geo.attributes.position;
     const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, idx.getX(i)));
     if (b.sub(a).cross(c.sub(a)).y < 0) {
       for (let i = 0; i < idx.count; i += 3) {
@@ -834,10 +835,10 @@ export class WallText {
     this.layout.add({ surface: anchor.surface, u: pl.u, v: pl.v, w: pl.w + 0.4, h: pl.h + 0.4, rot: 0 });
     // (A line moved has no place of its own: it goes elsewhere on its wall, or, with no room left
     // there, waits with the others rather than go to another wall: QA, 2026-10-20.)
-    const waiting = found.waiting.map((p) => own.get(p)!);
+    const waiting = found.waiting.map((p) => must(own, p));
     for (const p of found.displaced) {
-      const id = slots.get(p)!;
-      const moved = this.layout.placeOn(PHRASE_BY_ID.get(id)!, (q) => measureText(q.text, q.hand, q.size));
+      const id = must(slots, p);
+      const moved = this.layout.placeOn(must(PHRASE_BY_ID, id), (q) => measureText(q.text, q.hand, q.size));
       if (moved) this.placements.set(id, moved);
       else {
         this.placements.delete(id);

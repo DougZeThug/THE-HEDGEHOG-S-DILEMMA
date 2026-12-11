@@ -4,6 +4,7 @@ import type { CameraRig } from '../CameraRig';
 import type { MemoryWindow } from '../MemoryWindow';
 import type { Post } from '../Post';
 import { type Immersion, projectQuad, visiblePart, type Edge } from './Immersion';
+import { present } from '../../core/must';
 
 /**
  * Going into a living memory, and coming back (docs/reviews/2026-10-woodland.md). The memory's
@@ -358,8 +359,9 @@ export class Inside {
   private target(focus: [number, number], aspect: number): { x: number; z: number; yaw: number; pitch: number; wall: THREE.Vector3; normal: THREE.Vector3; d: number } {
     const p = this.window.painting;
     const pt = new THREE.Vector3(p.cx + (focus[0] - 0.5) * p.w, p.cy + (focus[1] - 0.5) * p.h, 0);
-    this.proxy.parent!.localToWorld(pt);
-    const n = new THREE.Vector3(0, 0, 1).transformDirection(this.proxy.parent!.matrixWorld);
+    const parent = present(this.proxy.parent, 'proxy parent');
+    parent.localToWorld(pt);
+    const n = new THREE.Vector3(0, 0, 1).transformDirection(parent.matrixWorld);
     n.y = 0;
     n.normalize();
     // (The view they actually have: kneeling it is wider, and the painting fills it from nearer.)

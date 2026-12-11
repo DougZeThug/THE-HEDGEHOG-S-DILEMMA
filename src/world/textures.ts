@@ -3,6 +3,7 @@ import { Rng, hashString } from '../core/rng';
 import type { Hand, Size } from '../content/types';
 import { handTiming, wordRanges } from './handwriting';
 import { bakeStrokes, packInk, type CharBox } from './strokes';
+import { present } from '../core/must';
 
 /** Procedural canvases: plaster, paper, painted floor, wood grain, handwriting. */
 
@@ -11,7 +12,7 @@ export function canvas(w: number, h: number, readBack = false): [HTMLCanvasEleme
   c.width = w;
   c.height = h;
   // Canvases read back on the CPU stay on the CPU: no GPU readback stall.
-  return [c, c.getContext('2d', readBack ? { willReadFrequently: true } : undefined)!];
+  return [c, present(c.getContext('2d', readBack ? { willReadFrequently: true } : undefined), '2d context')];
 }
 
 let grainCache: HTMLCanvasElement | null = null;
@@ -271,7 +272,7 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, m
   const pre = g.getImageData(0, 0, W, H).data;
   if (drawn.length) {
     // The off passes leave flecks, not a second outline: they are filled through the tooth.
-    g.fillStyle = g.createPattern(grainCanvas(), 'repeat')!;
+    g.fillStyle = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
     g.save();
     for (const d of drawn) {
       g.setTransform(d.m);
@@ -285,14 +286,14 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, m
   if (st.grain > 0) {
     g.globalCompositeOperation = 'destination-out';
     g.globalAlpha = st.grain;
-    const pat = g.createPattern(grainCanvas(), 'repeat')!;
+    const pat = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
     g.fillStyle = pat;
     g.save();
     g.translate(r.range(0, 256), r.range(0, 256));
     g.fillRect(-256, -256, W + 512, H + 512);
     g.restore();
     if (st.waxy) {
-      const wax = g.createPattern(waxCanvas(), 'repeat')!;
+      const wax = present(g.createPattern(waxCanvas(), 'repeat'), 'pattern');
       // Ragged edges: the wax breaks up along the outline, not only inside the letters.
       g.globalAlpha = 0.9;
       g.strokeStyle = wax;
@@ -369,7 +370,7 @@ export function pencilLineTexture(seed: number): THREE.CanvasTexture {
   }
   g.globalCompositeOperation = 'destination-out';
   g.globalAlpha = 0.4;
-  g.fillStyle = g.createPattern(grainCanvas(), 'repeat')!;
+  g.fillStyle = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
   g.fillRect(0, 0, W, H);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

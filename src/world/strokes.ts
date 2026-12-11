@@ -1,4 +1,5 @@
 import type { Timing } from './handwriting';
+import { listAt } from '../core/must';
 
 /**
  * Stroke order for handwriting that was drawn with a font.
@@ -141,11 +142,11 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
   // lift between; small marks above the letters come once the word is finished, and the words
   // after wait for them.
   const byBox = new Map<number, Piece[]>();
-  for (const pc of pieces) (byBox.get(pc.box) ?? byBox.set(pc.box, []).get(pc.box)!).push(pc);
+  for (const pc of pieces) listAt(byBox, pc.box).push(pc);
   const boxesOfWord = new Map<number, number[]>();
   for (let b = 0; b < boxes.length; b++) {
     const w = wordOf(boxes[b].i);
-    (boxesOfWord.get(w) ?? boxesOfWord.set(w, []).get(w)!).push(b);
+    listAt(boxesOfWord, w).push(b);
   }
   const words: [number, number][] = [];
   let shift = 0;

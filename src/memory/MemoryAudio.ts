@@ -154,7 +154,8 @@ export class MemoryAudio implements AudioSink {
     if (this.leadRead) return;
     this.leadRead = true;
     const c = this.host.ctx as BaseAudioContext & { baseLatency?: number; outputLatency?: number };
-    const way = (Number.isFinite(c.baseLatency) ? c.baseLatency! : 0) + (Number.isFinite(c.outputLatency) ? c.outputLatency! : 0);
+    const finite = (x: number | undefined) => (x !== undefined && Number.isFinite(x) ? x : 0);
+    const way = finite(c.baseLatency) + finite(c.outputLatency);
     this.lead = Math.max(0, Math.min(0.3, way - 0.025));
   }
 

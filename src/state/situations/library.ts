@@ -2,6 +2,7 @@ import { PHRASES, PHRASE_BY_ID } from '../../content/phrases';
 import type { Phrase, Surface } from '../../content/types';
 import { warmthOf } from '../Memory';
 import type { SituationContext, SituationDef, SituationHost } from './Situation';
+import { must, present } from '../../core/must';
 
 const WALLS: Surface[] = ['north', 'east', 'south', 'west'];
 
@@ -97,7 +98,7 @@ export const nextRoom: SituationDef = {
         d.keeping = true;
       }
       if (!v.near || v.nearFor < 6 || v.speed > 0.15) return;
-      const m = PHRASE_BY_ID.get(d.memory!)!;
+      const m = must(PHRASE_BY_ID, present(d.memory, 'memory'));
       // The same memory, small, on the floor by the chair. Where the laughter was: nothing.
       const len = Math.hypot(v.x, v.z) || 1;
       c.emit(0, {
@@ -123,9 +124,12 @@ function laugh(c: SituationContext, wall: Surface, gain: number, delay = 0) {
 function memoryOn(h: SituationHost, wall: Surface): Phrase | undefined {
   const v = h.visitor;
   const cands = PHRASES.filter((p) => p.tier !== 'annotation' && p.tier !== 'still' && (p.tier !== 'transform' || h.phase === 'transform'))
-    .map((p) => ({ p, g: h.geometry(p.id) }))
-    .filter((x) => x.g && x.g.surface === wall && warmthOf(x.p.dims) >= 0.9 && ((x.p.dims.nostalgia ?? 0) >= 0.4 || (x.p.dims.happiness ?? 0) >= 0.7));
-  const score = (x: (typeof cands)[number]) => Math.hypot(x.g!.x - v.x, x.g!.z - v.z) + (h.visible.has(x.p.id) ? 1.5 : 0);
+    .flatMap((p) => {
+      const g = h.geometry(p.id);
+      return g ? [{ p, g }] : [];
+    })
+    .filter((x) => x.g.surface === wall && warmthOf(x.p.dims) >= 0.9 && ((x.p.dims.nostalgia ?? 0) >= 0.4 || (x.p.dims.happiness ?? 0) >= 0.7));
+  const score = (x: (typeof cands)[number]) => Math.hypot(x.g.x - v.x, x.g.z - v.z) + (h.visible.has(x.p.id) ? 1.5 : 0);
   cands.sort((a, b) => score(a) - score(b) || (a.p.id < b.p.id ? -1 : 1));
   return cands[0]?.p;
 }
@@ -240,7 +244,7 @@ export const listening: SituationDef = {
     }
     if (st.stage === 'after') {
       if (c.since < 120 || h.facing === 'west' || h.distToSurface('west') < 4 || h.visitor.speed > 0.3) return;
-      const q = PHRASE_BY_ID.get('who-talking')!;
+      const q = must(PHRASE_BY_ID, 'who-talking');
       c.emit(0, { type: 'write', key: 'listen:q', text: q.text, hand: 'faint', size: 'xs', surface: h.facing, purpose: 'recall', ttl: 120, source: q.id });
       c.end();
     }
@@ -304,7 +308,7 @@ export const erosion: SituationDef = {
     return !!c && h.now - c.at > 75;
   },
   begin(c) {
-    const t = c.h.lastContrib!;
+    const t = present(c.h.lastContrib, 'contribution');
     Object.assign(c.st.data, { ...t });
     c.go('waiting');
   },

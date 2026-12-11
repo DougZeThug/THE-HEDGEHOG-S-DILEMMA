@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
+import { present } from '../core/must';
 
 /** Fixed mix level into the limiter: the old volume curve at 0.8, plus the ~6.5 dB the old compressor added as makeup. */
 const MIX = 0.64 * 1.1 * 2.1;
@@ -173,7 +174,7 @@ export class AudioEngine {
     for (const e of ends) {
       const after = this.silences.filter((s) => s.until > e);
       if (after.length) p.setTargetAtTime(Math.max(0.03, 1 - Math.max(...after.map((s) => s.depth))), e, Math.min(rise, 1.5));
-      else p.setTargetAtTime(1, e, this.silences.find((s) => s.until === e)!.rise);
+      else p.setTargetAtTime(1, e, present(this.silences.find((s) => s.until === e), 'silence').rise);
     }
   }
 

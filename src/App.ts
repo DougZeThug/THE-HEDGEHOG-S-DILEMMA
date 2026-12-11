@@ -44,6 +44,7 @@ import { SCENE_BY_PHRASE, SCENE_MEMORIES } from './content/memories';
 import { interpret } from './interpret/interpret';
 import { clamp } from './core/math';
 import { hashString } from './core/rng';
+import { present } from './core/must';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** When the page is idle (Safari has no requestIdleCallback: soon, then). */
@@ -400,10 +401,11 @@ export class App {
       void this.audio.resume().catch(() => {});
       this.ambience = new Ambience(this.audio);
       this.music = new Music(this.audio);
-      this.voices = new Voices(this.audio);
+      const voices = new Voices(this.audio);
+      this.voices = voices;
       // What the opening needs comes first.
-      void this.voices.loadManifest().then(() => {
-        this.voices!.preload(['sfx:switch', 'sfx:chair-creak', 'sfx:graphite', 'dialogue/crumbs--laughing.mp3']);
+      void voices.loadManifest().then(() => {
+        voices.preload(['sfx:switch', 'sfx:chair-creak', 'sfx:graphite', 'dialogue/crumbs--laughing.mp3']);
         // Vignettes speak only once their voices are recorded and kept (the rest wait, or play voiceless).
         this.director.scenes.setAvailable(this.vignettesAvailable());
       });
@@ -1321,7 +1323,7 @@ export class App {
 
   /** Apply the opening's levels for this moment, perform what is due, and hand over at the end. */
   private playOpening() {
-    const o = this.opening!;
+    const o = present(this.opening, 'opening');
     const t = wallClock() - o.start;
     let lv = levelsAt(o.score, t);
     if (o.skip) {
@@ -1823,10 +1825,11 @@ export class App {
 
   private async playVoice(cue: Extract<Cue, { type: 'voice' }>) {
     let dur = 3;
-    if (cue.lead && this.audio) {
+    const lead = cue.lead;
+    if (lead && this.audio) {
       // Falls fast enough to be felt before the first word (and never lifts a deeper silence).
-      this.audio.silence(0.4 * this.gentle(0.8), cue.lead + 3.5, 0.4);
-      await new Promise((r) => setTimeout(r, cue.lead! * 1000));
+      this.audio.silence(0.4 * this.gentle(0.8), lead + 3.5, 0.4);
+      await new Promise((r) => setTimeout(r, lead * 1000));
       if (this.mode === 'departed') return;
     }
     let played: Played = { duration: 0 };
@@ -2228,7 +2231,7 @@ export class App {
       const frames = Object.entries(this.room.frames).filter(([s]) => s !== 'ceiling').map(([s, f]) => ({ s, mesh: f.mesh }));
       const hit = this.raycaster.intersectObjects(frames.map((f) => f.mesh), false)[0];
       if (hit) {
-        const s = frames.find((f) => f.mesh === hit.object)!.s;
+        const s = present(frames.find((f) => f.mesh === hit.object), 'frame hit').s;
         this.rig.attend(hit.point.clone(), s === 'floor' ? 0.3 : 1.25);
       }
       return;
