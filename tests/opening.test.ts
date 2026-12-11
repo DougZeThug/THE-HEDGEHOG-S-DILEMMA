@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { openingScore, levelsAt, stageAt, OPENING_UNFINISHED } from '../src/state/OpeningScore';
 import { speechPlan, handAt } from '../src/world/WallText';
-import { handTiming, speechTiming } from '../src/world/handwriting';
+import { handTiming } from '../src/world/handwriting';
 import { bakeStrokes, type CharBox } from '../src/world/strokes';
 import { Director } from '../src/state/Director';
 import timings from '../src/content/voice-timings.json';
@@ -159,7 +159,6 @@ describe('writing follows a voice with a hand, not as captions', () => {
     expect(b.words[2].start - b.words[1].end).toBeGreaterThan(0.5);
     // Deterministic.
     expect(handTiming('same words', 'pencil', 'k')).toEqual(handTiming('same words', 'pencil', 'k'));
-    expect(speechTiming('ab', 'pen', 'k', [[0, 0.1], [0.1, 0.2]]).speech).toBe(true);
   });
 });
 

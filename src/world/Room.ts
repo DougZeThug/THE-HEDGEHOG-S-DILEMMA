@@ -4,6 +4,7 @@ import { ROOM, PANEL, surfaceSize } from './layout';
 import { wallMaps, floorMaps, ceilingMaps, surfaceDetail, handMarks, weatheringMap } from './surfaces';
 import { ceilingFor, panelFor, type Look } from './Style';
 import { makeNoise } from './noise';
+import { canvas } from './textures';
 
 const SKIRT = 0.1;
 /** The skylight: frosted glass set back in a square well, its sides splaying out to the ceiling. */
@@ -114,10 +115,7 @@ function lipGeometry(): THREE.BufferGeometry {
  */
 function ceilingGlow(wM: number, dM: number): THREE.CanvasTexture {
   const ppm = 40;
-  const c = document.createElement('canvas');
-  c.width = Math.round(wM * ppm);
-  c.height = Math.round(dM * ppm);
-  const g = c.getContext('2d')!;
+  const [c, g] = canvas(Math.round(wM * ppm), Math.round(dM * ppm));
   // Canvas rows run toward -z in the room (the ceiling is laid face down), as in surfaces.ts.
   const px = c.width / 2 + PANEL.x * ppm, pz = c.height / 2 - (PANEL.z - 0.9) * ppm;
   const grd = g.createRadialGradient(px, pz, 0.2 * ppm, px, pz, 3.6 * ppm);
@@ -207,9 +205,7 @@ export class Room {
 
     // Frosted glass — the only visible source of light — at the top of its well. Light through
     // it is even but not flat: a faint frosted mottle, a little brighter at the centre.
-    const pc = document.createElement('canvas');
-    pc.width = pc.height = 128;
-    const pg = pc.getContext('2d')!;
+    const [pc, pg] = canvas(128, 128);
     const grd = pg.createRadialGradient(64, 64, 6, 64, 64, 92);
     grd.addColorStop(0, '#ffffff');
     grd.addColorStop(1, '#ecebe6');
@@ -339,10 +335,7 @@ export class Room {
     // Where the board stands on the floor: the same line, deeper.
     const edge = which === 'contact' ? 'bottom' : which;
     const across = edge === 'left' || edge === 'right';
-    const c = document.createElement('canvas');
-    c.width = across ? 64 : 1;
-    c.height = across ? 1 : 64;
-    const g = c.getContext('2d')!;
+    const [c, g] = canvas(across ? 64 : 1, across ? 1 : 64);
     // From the junction outward: a core a third of the strip wide (about a centimetre), then gone.
     const grd = across
       ? g.createLinearGradient(edge === 'left' ? 0 : 64, 0, edge === 'left' ? 64 : 0, 0)

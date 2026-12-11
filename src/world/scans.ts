@@ -1,3 +1,5 @@
+import { canvas } from './textures';
+
 /**
  * Detail from real material scans (CC0, Poly Haven; `public/textures/scan`, made by
  * `scripts/scan-detail.py`). The room's colour, warmth and marks stay its own: a scan gives only
@@ -37,10 +39,7 @@ async function pixels(url: string): Promise<ImageData | null> {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    const g = c.getContext('2d', { willReadFrequently: true })!;
+    const [c, g] = canvas(img.naturalWidth, img.naturalHeight, true);
     g.drawImage(img, 0, 0);
     return g.getImageData(0, 0, c.width, c.height);
   } catch {

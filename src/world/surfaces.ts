@@ -3,6 +3,8 @@ import { Rng } from '../core/rng';
 import { makeNoise } from './noise';
 import type { Surface } from '../content/types';
 import { scanDetail, sampleDetail, type Detail } from './scans';
+import { EAST_SHEET } from '../content/drawings';
+import { canvas } from './textures';
 
 /**
  * The room's surfaces, painted once at load. Everything here is meant to be nearly
@@ -41,13 +43,6 @@ export function surfaceDetail(quality: keyof typeof DENSITY): void {
   K = PX_PER_M / 200;
 }
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext('2d', { willReadFrequently: true })!];
-}
-
 export interface SurfaceMaps {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
@@ -67,8 +62,8 @@ function toTex(c: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture {
  * 1 + colour·z, the relief raised by bump·z (z the scan's high-passed luminance, in sd).
  */
 function plaster(W: number, H: number, seed: number, tone: [number, number, number], scale: { mottle: number; trowel: number; grain: number; blotch?: number; tooth?: number }, scan?: { detail: Detail | null; colour: number; bump: number }) {
-  const [c, g] = canvas(W, H);
-  const [bc, bg] = canvas(W, H);
+  const [c, g] = canvas(W, H, true);
+  const [bc, bg] = canvas(W, H, true);
   const img = g.createImageData(W, H);
   const bimg = bg.createImageData(W, H);
   const n1 = makeNoise(seed), n2 = makeNoise(seed + 1), n3 = makeNoise(seed + 2), n4 = makeNoise(seed + 4);
@@ -129,7 +124,7 @@ function corners(g: CanvasRenderingContext2D, W: number, H: number, edges: { top
 /** Graphite that was written and rubbed out: a grey ghost, smeared, with eraser passes through it. */
 function erasedWriting(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, r: Rng, strength = 1, font = 'Reenie Beanie') {
   const px = size * K;
-  const [tc, tg] = canvas(Math.ceil(px * text.length * 0.6 + px), Math.ceil(px * 1.6));
+  const [tc, tg] = canvas(Math.ceil(px * text.length * 0.6 + px), Math.ceil(px * 1.6), true);
   tg.font = `400 ${px}px "${font}", cursive`;
   tg.fillStyle = 'rgb(62,62,68)';
   tg.textBaseline = 'middle';
@@ -314,7 +309,7 @@ export function handMarks(map: THREE.CanvasTexture, lines: { u: number; v: numbe
 export function weatheringMap(surface: Surface, wM: number, hM: number, seed: number): THREE.CanvasTexture {
   const ppm = 64;
   const W = Math.round(wM * ppm), H = Math.round(hM * ppm);
-  const [c, g] = canvas(W, H);
+  const [c, g] = canvas(W, H, true);
   const img = g.createImageData(W, H);
   const r = new Rng(seed);
   const n = makeNoise(seed + 3), m = makeNoise(seed + 7);
@@ -442,7 +437,7 @@ export function wallMaps(surface: Surface, seed: number, wM: number, hM: number)
     graphiteDust(g, mx(1.0), mx(3.2), my(0.115), r);
   } else if (surface === 'east') {
     heightMarks(g, mx(0.35), floorY, r);
-    removedSheet(g, mx(3.6), my(2.4), 0.3 * PX_PER_M, 0.22 * PX_PER_M, r);
+    removedSheet(g, mx(EAST_SHEET.u), my(EAST_SHEET.v), EAST_SHEET.w * PX_PER_M, EAST_SHEET.h * PX_PER_M, r);
     erasedWriting(g, 'always', mx(4.9), my(0.7), 30, r, 0.8);
   } else if (surface === 'west') {
     // Not every rubbed-out thing was a confession: a list, once.
@@ -494,7 +489,7 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const cx = W / 2, cy = H / 2;
 
   // Roughness: matte, with a smoother path worn from the south side to the chair.
-  const [rc, rg] = canvas(W, H);
+  const [rc, rg] = canvas(W, H, true);
   const rimg = rg.createImageData(W, H);
   const roughScan = scanDetail('concrete-rough');
   for (let y = 0; y < H; y++)
