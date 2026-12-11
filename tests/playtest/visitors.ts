@@ -1018,7 +1018,7 @@ export function liveVisit(g: Genome, seed: number, o: VisitOptions = {}): VisitS
       heart: d.scenes.heart,
       heartShape: d.heartShape(),
       heartAt: d.scenes.heart ? devs.find((x) => x.label === `memory-scene ${d.scenes.heart}`)?.t ?? null : null,
-      answer: d.answerKept(),
+      answer: d.heartAnswer,
       answerAt: devs.find((x) => x.rule === 'heart-answer')?.t ?? null,
       answerRead: d.answerRead(),
       left: d.heartLeft(),

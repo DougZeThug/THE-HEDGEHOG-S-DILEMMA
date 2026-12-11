@@ -1469,7 +1469,6 @@ export class Director {
     return this.memoryTouched || this.visitor.gazeId === Director.MEMORY.phraseId;
   }
 
-  private memoryNoRoom: { surface: Surface; at: number } | null = null;
   private ruleMemory() {
     // Cereal is the same kitchen: if it has opened this visit, the late light isn't offered.
     if (this.memoryPlayed || this.departing || this.scenes.paintedPlayed || this.scenes.kitchenTaken) return;
@@ -1485,7 +1484,7 @@ export class Director {
       // Not in the quiet a vignette leaves behind (the light offered there would answer it).
       if (this.memoryOffered || !free || this.northHeld() || this.now < this.memoryQuietUntil || this.pacing.repeats('text', this.now, 8) || this.withheld().includes(m.phraseId)) return;
       // (A wall it found no room on is not tried again for a minute: it was written there eight times.)
-      if (this.memoryNoRoom && this.memoryNoRoom.surface === this.facing && this.now - this.memoryNoRoom.at < 60) return;
+      if (this.roomless('kitchen')) return;
       const p = PHRASE_BY_ID.get(m.phraseId)!;
       this.memoryOffered = true;
       this.memoryOfferedAt = this.now;
@@ -1574,7 +1573,7 @@ export class Director {
       // (And only while they look at a wall, level: at the chair, looking down at it, a line written
       // "where they look" lands out of view. Interaction designer, 2026-11-06.)
       // (Nor looking steeply up: the band it is written in, at eye height, is then below the frame.)
-      heartFree: this.scheduler.majorFree(this.now) && !held && !northHeld && !this.aftermath() && this.pacing.sinceDev(this.now) >= 4 && !this.pacing.repeats('voice', this.now, 4) && isWall(this.facing) && v.pitch > -0.3 && v.pitch < 0.25 && !(this.sceneNoRoom?.surface === this.facing && this.now - this.sceneNoRoom.at < 60),
+      heartFree: this.scheduler.majorFree(this.now) && !held && !northHeld && !this.aftermath() && this.pacing.sinceDev(this.now) >= 4 && !this.pacing.repeats('voice', this.now, 4) && isWall(this.facing) && v.pitch > -0.3 && v.pitch < 0.25 && !this.roomless('scene'),
     });
     if (offer?.reink) {
       // Already on the wall they face: written again there, in front of them (no new line).
@@ -1605,8 +1604,13 @@ export class Director {
   // ─────────────────────────── the visit's heart ───────────────────────────
   // (docs/reviews/2026-11-emotional-arc.md)
 
-  /** A wall a memory's line found no room on just now (not tried again there for a minute). */
-  private sceneNoRoom: { surface: Surface; at: number } | null = null;
+  /** The wall a memory's line (the kitchen light's, or another's) last found no room on, and when. */
+  private noRoom = new Map<'kitchen' | 'scene', { surface: Surface; at: number }>();
+  /** Facing the wall it found no room on, within the minute (it isn't tried again there yet). */
+  private roomless(k: 'kitchen' | 'scene'): boolean {
+    const n = this.noRoom.get(k);
+    return !!n && n.surface === this.facing && this.now - n.at < 60;
+  }
   /** The last visit's heart answer, if this visit should find it. */
   private readonly pastAnswer: string | null;
   /** This visit's heart has been seen (its id), and its answer when written. */
@@ -1615,13 +1619,7 @@ export class Director {
   /** The answer written beside "I wanted you to stay." (a phrase id), once. */
   heartAnswer: string | null = null;
 
-  /**
-   * What this visit's heart has written on the wall (a phrase id), once it has found room there.
-   * The card ends on it once it has been read (`answerRead`); the next visit finds `heartLeft`.
-   */
-  answerKept(): string | null {
-    return this.heartAnswer;
-  }
+
 
   /**
    * The answer, once the visitor has had it in view (1.5 s): only then does the card end on it. A
@@ -2321,46 +2319,43 @@ export class Director {
   private drawAgainAt = 0;
 
   writeFailed(key: string): void {
-    // The memory's line found no room where the visitor was looking: offer it again later.
-    if (key === `memory:${Director.MEMORY.phraseId}`) {
-      const id = Director.MEMORY.phraseId;
-      this.memoryNoRoom = { surface: this.facing, at: this.now };
-      this.visible.delete(id);
-      this.memory.surfaced.delete(id);
-      this.memoryOffered = false;
-      this.memoryQuietUntil = -Infinity;
+    const [kind, id, n] = key.split(':');
+    switch (kind) {
+      // A memory's line written alone found no room on the wall faced: offered again later, on another wall.
+      case 'memory':
+        this.visible.delete(id);
+        this.memory.surfaced.delete(id);
+        if (id === Director.MEMORY.phraseId) {
+          this.memoryOffered = false;
+          this.memoryQuietUntil = -Infinity;
+        } else this.scenes.offerFailed(id);
+        this.noRoom.set(id === Director.MEMORY.phraseId ? 'kitchen' : 'scene', { surface: this.facing, at: this.now });
+        break;
+      // The heart's line found no room beside the first line (the wall full): it is not spent. The
+      // wall is held for it and it is tried again in a while, as lines there fade (Codex, PR #57).
+      case 'heart':
+        if (id === this.heartAnswer) {
+          this.heartAnswer = null;
+          this.answerWaits = true;
+          this.heartAnswerAt = this.now + Director.HEART_RETRY;
+        }
+        if (id === this.pastAnswer && this.keptFound && !this.pastForgotten) {
+          this.keptFound = false;
+          this.keptWaits = true;
+          this.keptAgainAt = this.now + Director.HEART_RETRY;
+        }
+        break;
+      case 'stray':
+        if (this.strays.get(id) === 'south') this.heldMoved = false;
+        this.strays.delete(id);
+        break;
+      // A beat whose writing found no room is played again at the next meeting.
+      case 'enc':
+        this.played.set(id, Math.max(0, Number(n) - 1));
+        break;
     }
-    // A memory's line written alone found no room on the wall faced: offered again, on another wall.
-    const scene = /^memory:(.+)$/.exec(key);
-    if (scene && scene[1] !== Director.MEMORY.phraseId) {
-      this.scenes.offerFailed(scene[1]);
-      this.visible.delete(scene[1]);
-      this.memory.surfaced.delete(scene[1]);
-      this.sceneNoRoom = { surface: this.facing, at: this.now };
-    }
-    // The heart's line found no room beside the first line (the wall full): it is not spent. The
-    // wall is held for it and it is tried again in a while, as lines there fade (Codex, PR #57).
-    const heart = /^heart:(.+)$/.exec(key);
-    if (heart) {
-      if (heart[1] === this.heartAnswer) {
-        this.heartAnswer = null;
-        this.answerWaits = true;
-        this.heartAnswerAt = this.now + Director.HEART_RETRY;
-      }
-      if (heart[1] === this.pastAnswer && this.keptFound && !this.pastForgotten) {
-        this.keptFound = false;
-        this.keptWaits = true;
-        this.keptAgainAt = this.now + Director.HEART_RETRY;
-      }
-    }
-    if (key.startsWith('stray:')) {
-      if (this.strays.get(key.slice(6)) === 'south') this.heldMoved = false;
-      this.strays.delete(key.slice(6));
-    }
-    // A beat whose writing found no room is played again at the next meeting.
-    const m = /^enc:([^:]+):(\d+)$/.exec(key);
-    if (m) this.played.set(m[1], Math.max(0, Number(m[2]) - 1));
   }
+
 
   /** Clears contributions from memory (privacy: "forget what I wrote"). */
   /**
