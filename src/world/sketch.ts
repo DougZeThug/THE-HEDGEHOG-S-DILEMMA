@@ -50,7 +50,7 @@ const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: num
   });
 
 /** The strokes of a drawing, in the order drawn (metres, y down). */
-export function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
+function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
   const j = (s: number) => r.range(-s, s);
   switch (shape) {
     case 'sun': {

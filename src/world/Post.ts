@@ -90,7 +90,7 @@ export class Post {
   depart = 0;
   reducedMotion = false;
   intensityScale = 1;
-  /** Film grain and vignette strengths (the ?tune panel changes them live). */
+  /** Film grain and vignette strengths (the look's). */
   grain = 0.032;
   vignette = 0.32;
   /** The vignette's shape (Look.vigLow). */

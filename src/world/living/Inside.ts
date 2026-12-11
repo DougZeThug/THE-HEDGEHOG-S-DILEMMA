@@ -51,7 +51,7 @@ export interface InsideFrame {
 }
 
 /** How far along the way in (0..1) for `scene.approach` (0..1): slow to start, slow to arrive. */
-export function approachCurve(a: number): number {
+function approachCurve(a: number): number {
   return Math.pow(smooth(0, 1, a), 1.3);
 }
 
@@ -80,8 +80,6 @@ export class Inside {
   private leanStopped = false;
   /** Before it takes them: a step back held (seconds). */
   private leanStep = 0;
-  /** How far in it is, as the timeline has it (before any yielding). */
-  private immersed = 0;
   /** They were taken in (the painting was all there is, at least half way). */
   entered = false;
   private decided = false;
@@ -120,11 +118,6 @@ export class Inside {
   }
   private drifted = false;
 
-  /** Taken all the way in (whatever they are doing with their look): what the two-shot is for. */
-  get taken(): boolean {
-    return this.locked && this.immersed > 0.98;
-  }
-
   private reduced = false;
 
   /** A new memory: nothing carried, nothing decided. Reduced motion is as it was when it began. */
@@ -133,7 +126,7 @@ export class Inside {
     this.reduced = reduced;
     this.decided = this.wallOnly = this.handedBack = this.leaving = false;
     this.anchor = this.start = null;
-    this.lean = this.l0 = this.pLock = this.leanStep = this.immersed = 0;
+    this.lean = this.l0 = this.pLock = this.leanStep = 0;
     this.leanStopped = this.entered = false;
     this.vx = this.vy = this.quiet = this.stepHeld = 0;
     this.freshKeys.clear();
@@ -170,7 +163,6 @@ export class Inside {
       this.wallOnly = !f.enter || f.away || this.leanStopped;
     }
     const immerse = this.wallOnly ? 0 : f.immerse;
-    this.immersed = immerse;
     // Turning: held keys turn at the room's rate; quiet, the turn springs back.
     if (this.locked) {
       const k = this.rig.keys;

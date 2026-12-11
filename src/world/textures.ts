@@ -16,7 +16,7 @@ export function canvas(w: number, h: number, readBack = false): [HTMLCanvasEleme
 
 let grainCache: HTMLCanvasElement | null = null;
 /** Fine, irregular grain used for paper fibres and pencil tooth. */
-export function grainCanvas(): HTMLCanvasElement {
+function grainCanvas(): HTMLCanvasElement {
   if (grainCache) return grainCache;
   // (On the CPU, as the writing it is drawn into is: a GPU canvas as its pattern made each line's
   // read-back wait seconds on software GL, QA 2026-10-20.)
@@ -39,7 +39,7 @@ let waxCache: HTMLCanvasElement | null = null;
  * Where a crayon's wax skips: short streaks along the stroke direction, where the stick rode
  * over the high points of the plaster, and a few larger bare patches. Coarser than pencil tooth.
  */
-export function waxCanvas(): HTMLCanvasElement {
+function waxCanvas(): HTMLCanvasElement {
   if (waxCache) return waxCache;
   const [c, g] = canvas(256, 256, true);
   const r = new Rng(311);
@@ -66,7 +66,7 @@ export function waxCanvas(): HTMLCanvasElement {
 
 // ─────────────────────────────── handwriting ───────────────────────────────
 
-export interface HandStyle {
+interface HandStyle {
   font: string;
   weight: number;
   /** Visual scale of the font relative to the nominal letter height (fonts differ). */
@@ -98,7 +98,7 @@ export const HANDS: Record<Hand, HandStyle> = {
 };
 
 /** Nominal letter height (metres) per size. */
-export const SIZE_EM: Record<Size, number> = { xs: 0.06, s: 0.095, m: 0.14, l: 0.21, xl: 0.3 };
+const SIZE_EM: Record<Size, number> = { xs: 0.06, s: 0.095, m: 0.14, l: 0.21, xl: 0.3 };
 
 /** Maximum line width before wrapping (metres). */
 const WRAP: Record<Size, number> = { xs: 1.1, s: 1.6, m: 2.1, l: 2.6, xl: 3.0 };

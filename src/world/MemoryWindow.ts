@@ -31,7 +31,7 @@ export interface WindowLayer {
   texture: THREE.Texture;
 }
 
-export const SLOTS = 6;
+const SLOTS = 6;
 const KIND: Record<LayerKind, number> = { pigment: 0, light: 1, sketch: 2, shade: 3 };
 
 const FRAG = /* glsl */ `
@@ -229,7 +229,7 @@ function noiseTexture(): THREE.DataTexture {
 }
 
 /** A colour temperature (K) as linear RGB, normalised to its brightest channel. */
-export function kelvin(k: number): THREE.Vector3 {
+function kelvin(k: number): THREE.Vector3 {
   const t = k / 100;
   const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
   const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
@@ -406,10 +406,6 @@ export class MemoryWindow {
     this.setLayers([]);
     this.u.uPresence.value = 0;
     this.u.uLight.value.set(0, 0, 0);
-  }
-
-  get layerNames(): string[] {
-    return this.layers.map((l) => l.name);
   }
 
   /**
