@@ -29,7 +29,7 @@ export interface Signal {
   kind: SignalKind;
   t: number;
   /** Phrase involved, if any. */
-  id?: string;
+  id?: string | undefined;
 }
 
 /** Attention to the material (reading, coming back, touching, kneeling, writing) counts for more than moving about. */

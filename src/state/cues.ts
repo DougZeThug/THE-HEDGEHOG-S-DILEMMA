@@ -40,7 +40,7 @@ export type Cue =
       source?: string;
       purpose: 'annotation' | 'recall' | 'recontext' | 'contribution';
       /** Phrase that gets a faint line struck through it. */
-      strike?: string;
+      strike?: string | undefined;
       ttl: number;
       /** Found, not written: it appears as if it had always been there (a vignette's echo). */
       found?: boolean;
@@ -53,8 +53,8 @@ export type Cue =
       caption: string;
       position: VoicePosition;
       gain: number;
-      assetId?: string;
-      phraseId?: string;
+      assetId?: string | undefined;
+      phraseId?: string | undefined;
       /** Handle so a later cue can cut this sound off. */
       tag?: string;
       /** For humming: the exact tune (semitones above the base), so it can recur elsewhere. */
@@ -80,7 +80,7 @@ export type Cue =
       /** Play exactly these MIDI notes instead of composing. */
       melody?: number[];
       /** Stop after this many notes of the melody. */
-      stopAt?: number;
+      stopAt?: number | undefined;
     }
   /**
    * The room goes quiet. With `dim`, its light also goes back to the chair alone for the first
@@ -103,7 +103,7 @@ export type Cue =
    * moment (the dim's grammar, small and fast), the chair's glow with it. With `chair`, only the
    * chair's glow goes: the room stays as it is. `amount` 0–1.
    */
-  | { type: 'flinch'; amount: number; chair?: boolean }
+  | { type: 'flinch'; amount: number; chair?: boolean | undefined }
   /** A held silence ends early (the visitor moved away): the room's sound and light come back. */
   | { type: 'lift'; seconds: number }
   | { type: 'chairNudge'; dx: number; dz: number; dyaw: number }
@@ -128,7 +128,7 @@ export type Cue =
    */
   | { type: 'memory'; phraseId: string; attack: number; hold: number; release: number }
   /** A living memory opens round its line (src/memory; the App plays it and reports its end). */
-  | { type: 'memory-scene'; id: string; phraseId: string; variant: string; minHold: number; maxHold: number; voices?: string }
+  | { type: 'memory-scene'; id: string; phraseId: string; variant: string; minHold: number; maxHold: number; voices?: string | undefined }
   /** A vignette (src/content/vignettes.ts): its score plays in the App, on the memory clock. */
   | { type: 'vignette'; id: string; phraseId: string; variant: string }
   /** A drawing drawn on the wall, stroke by stroke (src/content/drawings.ts). */

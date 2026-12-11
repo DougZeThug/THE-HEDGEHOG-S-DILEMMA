@@ -157,7 +157,7 @@ export class FilmScene {
   private readonly close: [number, number][];
 
   readonly art: FilmArt;
-  constructor(art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] }) {
+  constructor(art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] | undefined }) {
     this.art = art;
     this.target = livingTarget(o.width, o.height);
     this.reduced = o.reduced;

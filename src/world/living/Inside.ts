@@ -31,7 +31,7 @@ export interface InsideFrame {
   /** Where the visitor is carried to (the painting's point square in front of them: the wide's cover focus), and what the view keeps central. */
   focus: [number, number];
   /** Held at a position (the editor, a capture): the way in is exactly where its curve is. */
-  held?: boolean;
+  held?: boolean | undefined;
   /** Whether this variant may be entered at all. */
   enter: boolean;
   /** The visitor is looking away from the painting (from the attention check). */

@@ -90,7 +90,7 @@ interface Living extends Held {
   awayFor: number;
   watched: number;
   minHold: number;
-  seenAt?: number;
+  seenAt?: number | undefined;
   reached: number;
   deep: boolean;
   why: string | null;
@@ -1904,7 +1904,7 @@ export class App {
   private cyclePhrase(dir: 1 | -1) {
     const cam = this.rig.camera.position;
     // (What is written there, wherever it came from: a phrase, a recalled line, the visitor's own words.)
-    const vis: { centre: THREE.Vector3; words?: string; where: string }[] = [...this.text.items.values()]
+    const vis: { centre: THREE.Vector3; words?: string | undefined; where: string }[] = [...this.text.items.values()]
       .filter((i) => i.vis > 0.5 && i.purpose !== 'drawing' && i.uniforms.uOpacity.value > 0.2 && i.placement.surface !== 'ceiling')
       .map((i) => ({
         centre: i.centre,

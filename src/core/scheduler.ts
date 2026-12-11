@@ -21,11 +21,11 @@ export interface ScheduledEvent<T> {
   major: boolean;
   spacing: Spacing;
   /** Its source (a rule): cues of the one that last went are part of that one event, not spaced from it. */
-  group?: string;
+  group?: string | undefined;
   priority: number;
   /** Drop the event if it cannot fire before this time. */
-  expires?: number;
-  key?: string;
+  expires?: number | undefined;
+  key?: string | undefined;
 }
 
 export interface ScheduleOptions {

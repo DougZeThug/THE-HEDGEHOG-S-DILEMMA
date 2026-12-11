@@ -61,20 +61,20 @@ export interface VisibleState {
 
 export interface DirectorOptions {
   seed: number;
-  visits?: number;
+  visits?: number | undefined;
   /** How many times each living memory has been seen on earlier visits. */
-  memoryCounts?: Record<string, number>;
+  memoryCounts?: Record<string, number> | undefined;
   /** Where each phrase is (world metres, chair at origin). Situations need it to relate place and writing. */
   geometry?: (phraseId: string) => PhraseGeometry | undefined;
   /** How the last visit left the chair (`hh.trace.v1`): the chair is turned before the room opens (App). */
   trace?: 'close' | null;
   /** Force a repertoire of situations (for inspection and tests). */
-  situations?: string[];
+  situations?: string[] | undefined;
   /**
    * Design experiments, off unless named (docs/reviews/2026-11-core-loop.md): each changes one
    * part of how the room answers, so a visit with and without it can be compared on the same seed.
    */
-  experiments?: readonly string[];
+  experiments?: readonly string[] | undefined;
   /**
    * What the last visit's heart left beside "I wanted you to stay." (a phrase id, `hh.heart.v1`):
    * found there again on the next visit (docs/reviews/2026-11-emotional-arc.md).
@@ -1191,7 +1191,7 @@ export class Director {
    * The room leans in a little — the hum dips while the words are read. Returns whether the
    * touch was recognised.
    */
-  tapped(t: { phraseId?: string; chair?: boolean }): boolean {
+  tapped(t: { phraseId?: string | undefined; chair?: boolean }): boolean {
     if (this.departing) return false;
     if (t.chair) {
       if (this.now - this.lastTapAt >= 2) this.engagement.raise('tap-chair', this.now);

@@ -23,22 +23,22 @@ export type VoicePlacement = { from: Vec3; to?: Vec3; muffled?: boolean } | { no
 
 export interface PlayOptions {
   /** Recorded performance files for this phrase, best first for this moment. */
-  performances?: string[];
+  performances?: string[] | undefined;
   /** Semitones above the base for a hummed tune; -100 is a rest. */
-  melody?: number[];
+  melody?: number[] | undefined;
   /** Never substitute a recording. */
-  synth?: boolean;
+  synth?: boolean | undefined;
   /** Ignore the limit of four voices at once. */
   priority?: boolean;
   /** Handle for cutting the sound off later (`stop`). */
-  tag?: string;
+  tag?: string | undefined;
 }
 
 /** What was played: how long, when it starts on the audio clock, and which recording. */
 export interface Played {
   duration: number;
   startAt?: number;
-  file?: string;
+  file?: string | undefined;
 }
 
 /** Seconds per note of a given hummed melody (kept in step with the composer). */
@@ -165,7 +165,7 @@ const fetchJson = async (url: string): Promise<Record<string, string[]>> => {
 interface Out {
   place: VoicePlacement;
   gain: number;
-  tag?: string;
+  tag?: string | undefined;
 }
 
 export class Voices {

@@ -15,15 +15,15 @@ export type Source =
 export interface SourceQuery {
   manifest: Record<string, string[]>;
   /** e.g. `phrase:stay` or a fragment id. */
-  assetKey?: string;
+  assetKey?: string | undefined;
   /** Recorded files for this phrase, best first for the current context. */
-  performances?: string[];
+  performances?: string[] | undefined;
   text: string | null;
   kind: string;
   speechFallback: boolean;
   speechAvailable: boolean;
   /** Never substitute a recording (e.g. a hummed tune that must be known exactly). */
-  synthOnly?: boolean;
+  synthOnly?: boolean | undefined;
   /** An index below n (a take chosen at random). */
   pick: (n: number) => number;
 }

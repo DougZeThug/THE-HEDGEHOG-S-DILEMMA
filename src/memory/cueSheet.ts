@@ -43,17 +43,17 @@ interface CueBase {
   /** A manifest key (`mem:spoon-bowl`, `vf-laugh-next-room`) or a music file (`music/memory-kitchen.mp3`). */
   asset: string;
   /** Which take of the key (default: chosen by the memory's seed). */
-  take?: number;
+  take?: number | undefined;
   /** Authored level, dB, applied to the file as recorded. */
   gainDb: number;
   place: AnyPlace;
   /** Moving while it plays (footsteps): place at its end, reached over the clip. */
   to?: AnyPlace;
   /** Lowpass, Hz (a muffle through a wall, distance); `lowpassTo` sweeps it over the clip. */
-  lowpass?: number;
+  lowpass?: number | undefined;
   lowpassTo?: number;
   /** Highpass, Hz: a small speaker (the kitchen radio) has no bass. */
-  highpass?: number;
+  highpass?: number | undefined;
   fadeIn?: number;
   /**
    * Cut at this point of the memory's own timeline (seconds), over 40 ms ending exactly there,
@@ -63,13 +63,13 @@ interface CueBase {
    */
   until?: number;
   /** Dry: no room around it (a voice on a phone, held to the ear). */
-  dry?: boolean;
+  dry?: boolean | undefined;
 }
 
 /** A sound named for visitors who can't hear it. */
 interface Captioned {
   /** What a caption says while it sounds. */
-  caption?: string;
+  caption?: string | undefined;
   /**
    * Seconds into it that its caption is shown (default: as it begins): a sound named once it is
    * part of the place rather than as it begins, or a moment after a cut rather than on it.
@@ -84,7 +84,7 @@ export interface SfxCue extends CueBase, Captioned {
   /** Cut (0.3 s) when the memory is interrupted, rather than ringing on: footsteps, not a clink. */
   cutOnInterrupt?: boolean;
   /** Stop this many seconds into the file. */
-  stopAfter?: number;
+  stopAfter?: number | undefined;
 }
 
 /** The place's air (`bed:`): loops until the memory lets go. */
@@ -105,16 +105,16 @@ export interface MusicCue extends CueBase, Captioned {
   offset?: number;
   /** The place's air, wide (a stereo bed that keeps its stereo), not a point in it. */
   wide?: boolean;
-  stopAfter?: number;
+  stopAfter?: number | undefined;
 }
 
 /** Words (`voice:`), captioned as speech for as long as they sound. */
 export interface VoiceCue extends CueBase {
   /** The words spoken, and which side the speaker is on, so two people can be told apart in the captions. */
   text?: string;
-  side?: 'left' | 'right';
+  side?: 'left' | 'right' | undefined;
   /** Stop this many seconds into the file (a sentence cut off). */
-  stopAfter?: number;
+  stopAfter?: number | undefined;
 }
 
 /** A memory's sounds by marker label: the label's prefix says what kind of sound it is. */

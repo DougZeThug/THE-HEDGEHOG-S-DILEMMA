@@ -49,7 +49,7 @@ export const TIER_OPEN: Record<Phase, Tier[]> = {
 
 export interface SelectQuery {
   /** Allowed tiers (defaults to those open in the phase, excluding still/annotation). */
-  tiers?: Tier[];
+  tiers?: Tier[] | undefined;
   surfaces?: Surface[];
   exclude?: Set<string>;
   /** Only phrases that can be voiced. */

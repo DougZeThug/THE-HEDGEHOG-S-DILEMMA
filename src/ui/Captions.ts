@@ -3,7 +3,7 @@
  * be told apart without names), or a sound. `vignette`: it belongs to a vignette or a memory's
  * overheard voices.
  */
-export type CaptionOf = { kind: 'words'; side?: 'left' | 'right'; vignette?: boolean } | { kind: 'sound'; vignette?: boolean };
+export type CaptionOf = { kind: 'words'; side?: 'left' | 'right' | undefined; vignette?: boolean } | { kind: 'sound'; vignette?: boolean };
 
 export const SOUND: CaptionOf = { kind: 'sound' };
 

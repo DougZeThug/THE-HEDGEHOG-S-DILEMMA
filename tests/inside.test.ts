@@ -22,7 +22,7 @@ function setup() {
   Object.assign(win.painting, { cx: 0, cy: 0, w: 3.2, h: 1.8 });
   rig.place(0.4, 0, 0.1, -0.05);
   const scene = new THREE.Texture();
-  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number; away?: boolean } = {}) =>
+  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean } = {}) =>
     inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall });
   // The way in at its own pace (~9 s): the drawing forms, then they are taken in.
   const goIn = () => {

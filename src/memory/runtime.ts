@@ -63,7 +63,7 @@ interface FilmManifest {
    */
   edge?: 'torn' | 'soft' | 'shade';
   /** Its soft edge on the wall (m), if wider than the usual brush (Memory VII's shade: 0.5). */
-  feather?: number;
+  feather?: number | undefined;
 }
 
 /** Where each film sits when it covers the screen (src/memory/living/), by memory. */
@@ -108,7 +108,7 @@ export interface PreparedLiving {
   /** When the colour reaches a point of the painting (uv, y up; the order map's g), or null. */
   colourAt: ((u: number, v: number) => number) | null;
   /** Its soft edge on the wall (m), if wider than the usual brush. */
-  feather?: number;
+  feather?: number | undefined;
 }
 
 export interface Prepared {
@@ -126,7 +126,7 @@ export interface Prepared {
   timeline: TimelineSource;
   audio: MemoryAudio | null;
   /** The voices laid in (memory-voices.ts), or null. */
-  voices: { version: string; filesOf?: (key: string) => readonly string[] } | null;
+  voices: { version: string; filesOf?: ((key: string) => readonly string[]) | undefined } | null;
   /** Drawn by a living scene (its render target is the first layer), or null. */
   living: PreparedLiving | null;
   dispose(): void;

@@ -43,7 +43,7 @@ export interface AudioSink {
 
 export interface PlaybackOptions {
   timeline: TimelineSource;
-  audio?: AudioSink;
+  audio?: AudioSink | undefined;
   weights: Weights;
   reduced: boolean;
   /** Seconds of the entrance's soft fade. */
@@ -58,7 +58,7 @@ export interface PlaybackOptions {
   tail: number;
   /** A living memory: it authors its own withdrawal (compose.ts). */
   living?: boolean;
-  onState?: (s: Lifecycle, why?: ReleaseReason) => void;
+  onState?: ((s: Lifecycle, why?: ReleaseReason) => void) | undefined;
 }
 
 const HARD: ReleaseReason[] = ['switch', 'depart', 'hidden'];

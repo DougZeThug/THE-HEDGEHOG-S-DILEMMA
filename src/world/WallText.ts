@@ -333,7 +333,7 @@ interface WriteOptions {
   size: Size;
   purpose: Exclude<Purpose, 'phrase'>;
   now: number;
-  source?: string;
+  source?: string | undefined;
   /** False: made, but written later (by a voice). */
   start?: boolean;
 }
@@ -490,7 +490,7 @@ export class WallText {
    * words: a sentence nobody finished; `instant`: as far as it goes, at once (a skipped opening).
    * Returns the wall-clock time the hand will be done.
    */
-  writeOn(id: string, o: { speech?: [number, number][]; audioStart?: number; upto?: number; instant?: boolean } = {}): number {
+  writeOn(id: string, o: { speech?: [number, number][]; audioStart?: number; upto?: number | undefined; instant?: boolean } = {}): number {
     const it = this.ensure(id);
     if (!it) return 0;
     const start = wallClock();
@@ -687,7 +687,7 @@ export class WallText {
    * Write new text: beside a phrase (`beside`), by a drawing (`by`), near a point (`near`) or
    * somewhere on a surface. Returns false if there was no room.
    */
-  write(o: WriteOptions & { beside?: string; surface?: Surface; near?: { u: number; v: number }; by?: string; ttl: number }): boolean {
+  write(o: WriteOptions & { beside?: string | undefined; surface?: Surface | undefined; near?: { u: number; v: number } | undefined; by?: string | undefined; ttl: number }): boolean {
     if (this.items.has(o.key)) return false;
     const spot = this.spotFor(o);
     if (spot) this.put(o, spot, o.ttl > 0 ? o.now + o.ttl : Infinity);
@@ -703,7 +703,7 @@ export class WallText {
     return pl;
   }
 
-  private spotFor(o: WriteOptions & { beside?: string; surface?: Surface; near?: { u: number; v: number }; by?: string }): Spot | null {
+  private spotFor(o: WriteOptions & { beside?: string | undefined; surface?: Surface | undefined; near?: { u: number; v: number } | undefined; by?: string | undefined }): Spot | null {
     // Written by a drawing (a memory's line, by the drawing it opens from): as close to it as the
     // wall allows, under it, else beside it, in a smaller hand if that is what fits.
     const by = o.by ? this.items.get(o.by)?.placement : undefined;

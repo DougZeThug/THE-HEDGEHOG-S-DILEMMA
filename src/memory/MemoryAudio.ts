@@ -34,7 +34,7 @@ export interface MemoryAudioHost {
   /** A window-local place (or a place in the room, for a vignette) → world position. */
   where(p: AnyPlace): [number, number, number];
   /** A caption: a sound's description, or (`words`) the words being said, and by whom. */
-  caption?(text: string, seconds: number, words?: { side?: 'left' | 'right' }): void;
+  caption?(text: string, seconds: number, words?: { side?: 'left' | 'right' | undefined }): void;
   /** A voice with no recording (previews only): said some other way, `delay` seconds from now. */
   fallback?(cue: VoiceCue, delay: number): void;
   /** A gain that brings a recording to a common level (spoken lines; 1 if absent). */

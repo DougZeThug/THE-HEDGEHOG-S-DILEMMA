@@ -182,7 +182,7 @@ interface Frame {
   gaze: string | null;
   gazeChair: boolean;
   kneeling: boolean;
-  tap?: { phraseId?: string; chair?: boolean };
+  tap?: { phraseId?: string; chair?: boolean } | undefined;
   write?: boolean;
 }
 
@@ -584,10 +584,10 @@ export interface Dev {
   kind: Kind;
   label: string;
   room: boolean;
-  phrase?: string;
-  beside?: string;
-  surface?: Surface;
-  at?: string;
+  phrase?: string | undefined;
+  beside?: string | undefined;
+  surface?: Surface | undefined;
+  at?: string | undefined;
   /** Perceived as it happened (in view, or heard). */
   seen: boolean;
   /** Writing found later: its wall faced for 1.5 s within 60 s. */
@@ -600,7 +600,7 @@ export interface Action {
   t: number;
   kind: ActionKind;
   phrase?: string;
-  surface?: Surface;
+  surface?: Surface | undefined;
   /** For an arrival at the chair: the visit's first, a return after going away, or again (a step back and in). */
   manner?: 'first' | 'return' | 'again';
 }

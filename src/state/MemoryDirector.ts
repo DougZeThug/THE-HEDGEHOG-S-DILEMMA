@@ -344,7 +344,7 @@ export class MemoryDirector {
     /** The kitchen-light memory's line has been offered this visit. */
     kitchenOffered?: boolean;
     /** When (a pointing, for the two minutes between them). */
-    kitchenOfferedAt?: number;
+    kitchenOfferedAt?: number | undefined;
     /**
      * Painted memories this visit has earned, best first (docs/reviews/2026-11-core-loop.md): the
      * one whose story rhymes with how the visitor has been with the chair. Ahead of the rest.

@@ -40,7 +40,7 @@ export interface SceneMemory {
    * Offered later in a visit: its line is written alone on the wall the visitor faces (as the
    * kitchen-light memory's is), in these phases, at least `apart` seconds after another memory.
    */
-  offer?: { phases: Phase[]; apart: number; wall?: Surface; afterDark?: boolean };
+  offer?: { phases: Phase[]; apart: number; wall?: Surface; afterDark?: boolean } | undefined;
   /**
    * Its place in the visit's arc (company → solitude → absence): `first` only before any other
    * memory and before `latest`; `afterAnother` only once another memory has been.
@@ -53,12 +53,12 @@ export interface SceneMemory {
    * with another memory (`group`).
    */
   kind?: 'vignette';
-  tone?: Tone;
-  chair?: { within: number; still: number };
-  group?: 'kitchen';
-  afterFinished?: string;
+  tone?: Tone | undefined;
+  chair?: { within: number; still: number } | undefined;
+  group?: 'kitchen' | undefined;
+  afterFinished?: string | undefined;
   /** Heard this many times (over all visits), it no longer comes. */
-  maxSeen?: number;
+  maxSeen?: number | undefined;
   /** Its line is kept off the walls until the memory offers it (it belongs to that moment). */
   reserved?: boolean;
   /** Once it has played, no other painted memory is offered in that visit (it ends the arc). */

@@ -364,7 +364,7 @@ export class MemoryWindow {
    * the plaster as its scene was, and lying under its words, which are washed (src/App.ts): without,
    * its words' bare plaster took the top half of it, and at full strength the dusk was a black stain.
    */
-  setLiving(o: { crop: [number, number, number, number]; size: [number, number]; order?: THREE.Texture | null; feather?: number } | null, under = false): void {
+  setLiving(o: { crop: [number, number, number, number]; size: [number, number]; order?: THREE.Texture | null; feather?: number | undefined } | null, under = false): void {
     this.living = o;
     this.u.uFeather.value = o?.feather ?? 0;
     this.spread = 0;

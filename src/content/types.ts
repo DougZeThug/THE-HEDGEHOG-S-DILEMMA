@@ -48,11 +48,11 @@ export interface Phrase {
   hand: Hand;
   size: Size;
   /** Authored anchor: u (0..1 across the surface, left→right as seen from inside), v (height in metres, or depth fraction on floor/ceiling). */
-  at?: [number, number];
+  at?: [number, number] | undefined;
   /** Can be voiced, and in which manner by default. */
-  voice?: VoiceStyle;
+  voice?: VoiceStyle | undefined;
   /** Fades when looked at directly; legible only in peripheral vision. */
-  shy?: boolean;
+  shy?: boolean | undefined;
   echoes: string[];
   contradicts: string[];
   keywords: string[];

@@ -27,7 +27,7 @@ export interface VisitorInput {
    * Moved by a memory (its way in, its carry), not by themselves: not counted as walking or
    * looking (the room must not take the memory's own move for the visitor's restlessness).
    */
-  carried?: boolean;
+  carried?: boolean | undefined;
 }
 
 /**

@@ -81,7 +81,7 @@ export class Lighting {
    * only the chair is lit, as it was at the start, then comes back. The key light is untouched,
    * except by a recoil's `key` (the chair's own light dipping, docs/reviews/2026-11-core-loop.md).
    */
-  private dimming: { from: number; to: number; start: number; seconds: number; rise?: number; fall?: number; glow?: number; key?: number } | null = null;
+  private dimming: { from: number; to: number; start: number; seconds: number; rise?: number | undefined; fall?: number | undefined; glow?: number | undefined; key?: number | undefined } | null = null;
   /** How much of the chair's own glow, and of its key light, a recoil leaves (1 = all of it). */
   private glowKept = 1;
   private keyKept = 1;

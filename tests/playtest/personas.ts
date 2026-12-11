@@ -17,7 +17,7 @@ export interface Frame {
   gazeChair: boolean;
   kneeling: boolean;
   /** A tap on this phrase / on the chair, this tick. */
-  tap?: { phrase?: string; chair?: boolean };
+  tap?: { phrase?: string | undefined; chair?: boolean } | undefined;
 }
 
 export interface Persona {
