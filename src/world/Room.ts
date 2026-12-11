@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 import type { Surface } from '../content/types';
-import { ROOM, surfaceSize } from './layout';
-
-/** Where the frosted panel hangs: north of the chair, so the chair's shadow falls toward whoever arrives. */
-export const PANEL = { x: 0.1, z: -0.95 };
+import { ROOM, PANEL, surfaceSize } from './layout';
 import { wallMaps, floorMaps, ceilingMaps, surfaceDetail, handMarks, weatheringMap } from './surfaces';
 import { ceilingFor, panelFor, type Look } from './Style';
 import { makeNoise } from './noise';
+import { canvas } from './textures';
 
 const SKIRT = 0.1;
 /** The skylight: frosted glass set back in a square well, its sides splaying out to the ceiling. */
@@ -117,10 +115,7 @@ function lipGeometry(): THREE.BufferGeometry {
  */
 function ceilingGlow(wM: number, dM: number): THREE.CanvasTexture {
   const ppm = 40;
-  const c = document.createElement('canvas');
-  c.width = Math.round(wM * ppm);
-  c.height = Math.round(dM * ppm);
-  const g = c.getContext('2d')!;
+  const [c, g] = canvas(Math.round(wM * ppm), Math.round(dM * ppm));
   // Canvas rows run toward -z in the room (the ceiling is laid face down), as in surfaces.ts.
   const px = c.width / 2 + PANEL.x * ppm, pz = c.height / 2 - (PANEL.z - 0.9) * ppm;
   const grd = g.createRadialGradient(px, pz, 0.2 * ppm, px, pz, 3.6 * ppm);
@@ -193,8 +188,8 @@ export class Room {
         const weather = new THREE.Mesh(new THREE.PlaneGeometry(size.w, size.h), wm);
         weather.position.z = 0.002;
         weather.receiveShadow = true;
-        weather.name = 'weathering';
         group.add(weather);
+        this.stretched.push(weather);
         this.weathering.push(wm);
       }
       this.group.add(group);
@@ -210,9 +205,7 @@ export class Room {
 
     // Frosted glass — the only visible source of light — at the top of its well. Light through
     // it is even but not flat: a faint frosted mottle, a little brighter at the centre.
-    const pc = document.createElement('canvas');
-    pc.width = pc.height = 128;
-    const pg = pc.getContext('2d')!;
+    const [pc, pg] = canvas(128, 128);
     const grd = pg.createRadialGradient(64, 64, 6, 64, 64, 92);
     grd.addColorStop(0, '#ffffff');
     grd.addColorStop(1, '#ecebe6');
@@ -269,6 +262,9 @@ export class Room {
   private ceilingBounce = 1;
   private panelGlow = 1;
   private weathering: THREE.MeshStandardMaterial[] = [];
+  /** What stretches along a wall as the room's scale changes (the trim and the weathering), and the corner seams kept at the walls' ends. */
+  private stretched: THREE.Object3D[] = [];
+  private corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
   private warmth = 0;
 
   /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass, its well, the ceiling's bounce. */
@@ -305,31 +301,24 @@ export class Room {
     const sk = new THREE.Mesh(new THREE.BoxGeometry(w, SKIRT, 0.015), trim);
     sk.position.set(0, -h / 2 + SKIRT / 2, 0.0075);
     sk.receiveShadow = true;
-    sk.name = 'skirting';
     const above = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('bottom'));
     above.position.set(0, -h / 2 + SKIRT + SEAM / 2, 0.0015);
-    above.name = 'skirting';
     // On the board's face, where it meets the floor.
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM * 0.6), Room.seam('contact'));
     contact.position.set(0, -h / 2 + SEAM * 0.3, 0.0155);
-    contact.name = 'skirting';
     // The board's rounded top edge catches the light: a lit lip a few millimetres deep.
     const lit = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.005), Room.lipMaterial);
     lit.position.set(0, -h / 2 + SKIRT - 0.0025, 0.0152);
-    lit.name = 'skirting';
-    group.add(lit);
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('top'));
     top.position.set(0, h / 2 - SEAM / 2, 0.0015);
-    top.name = 'skirting';
-    group.add(sk, above, contact, top);
+    group.add(lit, sk, above, contact, top);
+    this.stretched.push(lit, sk, above, contact, top);
     // Down each corner (kept at the wall's ends as the room scales: `setScale`).
     for (const side of [-1, 1]) {
       const corner = new THREE.Mesh(new THREE.PlaneGeometry(SEAM, h), Room.seam(side < 0 ? 'left' : 'right'));
       corner.position.set((side * (w - SEAM)) / 2, 0, 0.0016);
-      corner.name = 'corner';
-      corner.userData.side = side;
-      corner.userData.halfW = w / 2;
       group.add(corner);
+      this.corners.push({ mesh: corner, side, halfW: w / 2 });
     }
   }
 
@@ -342,10 +331,7 @@ export class Room {
     // Where the board stands on the floor: the same line, deeper.
     const edge = which === 'contact' ? 'bottom' : which;
     const across = edge === 'left' || edge === 'right';
-    const c = document.createElement('canvas');
-    c.width = across ? 64 : 1;
-    c.height = across ? 1 : 64;
-    const g = c.getContext('2d')!;
+    const [c, g] = canvas(across ? 64 : 1, across ? 1 : 64);
     // From the junction outward: a core a third of the strip wide (about a centimetre), then gone.
     const grd = across
       ? g.createLinearGradient(edge === 'left' ? 0 : 64, 0, edge === 'left' ? 64 : 0, 0)
@@ -380,13 +366,9 @@ export class Room {
     f.south.group.position.set(0, H / 2, ROOM.halfD * s);
     f.east.group.position.set(ROOM.halfW * s, H / 2, 0);
     f.west.group.position.set(-ROOM.halfW * s, H / 2, 0);
-    for (const k of ['north', 'south', 'east', 'west'] as Surface[]) {
-      f[k].mesh.scale.x = s;
-      for (const o of f[k].group.children) {
-        if (o.name === 'skirting' || o.name === 'weathering') o.scale.x = s;
-        else if (o.name === 'corner') o.position.x = o.userData.side * (o.userData.halfW * s - SEAM / 2);
-      }
-    }
+    for (const k of ['north', 'south', 'east', 'west'] as const) f[k].mesh.scale.x = s;
+    for (const o of this.stretched) o.scale.x = s;
+    for (const c of this.corners) c.mesh.position.x = c.side * (c.halfW * s - SEAM / 2);
     f.floor.mesh.scale.set(s, s, 1);
     if (s !== this.ceilingAt) {
       this.ceilingAt = s;
@@ -400,7 +382,7 @@ export class Room {
     for (const s of ['north', 'east', 'south', 'west'] as Surface[]) {
       const own = lines.filter((l) => l.surface === s);
       const map = (this.frames[s].mesh.material as THREE.MeshStandardMaterial).map as THREE.CanvasTexture | null;
-      if (own.length && map) handMarks(map, own, seeds[s]);
+      if (own.length && map) handMarks(map, this.frames[s].size.w, own, seeds[s]);
     }
   }
 

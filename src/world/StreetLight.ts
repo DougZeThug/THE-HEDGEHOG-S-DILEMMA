@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightQuad } from './MemoryLight';
 
 /**
  * Streetlights passing across a wall (The Drive Home, docs/drive-home.md): the light a car's
@@ -17,10 +18,6 @@ import * as THREE from 'three';
  * Its clock is the memory's (`room.street`: each whole number one pass gone by); under reduced
  * motion nothing crosses (the faces are found all the same, the room's night only darkens).
  */
-const VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-`;
 const FRAG = /* glsl */ `
   uniform float uGain, uX, uHalf, uShear;
   uniform vec2 uSize;
@@ -45,13 +42,12 @@ const SHEAR = 0.22;
 /** The angle swept each way from square (rad): the light's speed along the wall goes as tan. */
 const SWEEP = 1.15;
 /** How much brighter the lit plaster gets, in linear light (sodium: about 2000 K). */
-export const STREET_GAIN = 2.4;
+const STREET_GAIN = 2.4;
 const SODIUM = new THREE.Vector3(1.0, 0.56, 0.2);
 /** Its strength under the gentle intensity (QA, 2026-11-09: ×1.6 at its peak, not ×2.5). */
 export const STREET_GENTLE = 0.4;
 
 export class StreetLight {
-  readonly mesh: THREE.Mesh;
   private u = {
     uGain: { value: 0 },
     uX: { value: 0 },
@@ -60,33 +56,12 @@ export class StreetLight {
     uSize: { value: new THREE.Vector2(1, 1) },
     uColour: { value: SODIUM.clone() },
   };
+  readonly mesh = lightQuad('street-light', this.u, FRAG);
   /** The wall it is on: its group, its middle and half width (the group's metres). */
   private wall: { group: THREE.Object3D; cx: number; cy: number; halfW: number } | null = null;
   reducedMotion = false;
   /** Gentle intensity keeps it fainter. */
   strength = 1;
-
-  constructor() {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: this.u,
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      // dst * (1 + src), as the kitchen's light (MemoryLight).
-      blending: THREE.CustomBlending,
-      blendEquation: THREE.AddEquation,
-      blendSrc: THREE.DstColorFactor,
-      blendDst: THREE.OneFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
-      blendDstAlpha: THREE.OneFactor,
-      toneMapped: false,
-    });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    this.mesh.renderOrder = 4;
-    this.mesh.visible = false;
-    this.mesh.name = 'street-light';
-  }
 
   /** Lay it over a whole wall: `a` a WallText anchor (its group, and the wall's extent inside it). */
   place(a: { group: THREE.Object3D; minX: number; maxX: number; minY: number; maxY: number }): void {

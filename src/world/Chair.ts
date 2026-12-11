@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep as sm } from '../core/math';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { woodMaps, SEAT_V0 } from './wood';
@@ -210,10 +211,6 @@ function contactTextures(): { feet: THREE.DataTexture; seat: THREE.DataTexture }
   const N = 128, m = CONTACT_M / N;
   const feet = new Uint8Array(N * N * 4), seat = new Uint8Array(N * N * 4);
   const legs = [[-0.162, 0.152], [0.162, 0.152], [-0.152, -0.165], [0.152, -0.165]];
-  const sm = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       // Plane-local metres: x across, z toward the chair's front (the plane is laid face up).

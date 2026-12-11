@@ -4,7 +4,7 @@ import { Room } from './world/Room';
 import { loadScans, releaseScans } from './world/scans';
 import { Chair } from './world/Chair';
 import { Lighting, shadowMapSize } from './world/Lighting';
-import { lookFor, parseLook, LOOK_NAMES, LOOKS, type Look, type LookName } from './world/Style';
+import { LOOK, BASE_EXPOSURE } from './world/Style';
 import { MemoryLight } from './world/MemoryLight';
 import { StreetLight, STREET_GENTLE } from './world/StreetLight';
 import { MemoryWindow } from './world/MemoryWindow';
@@ -172,8 +172,7 @@ export class App {
   /** How dark the chair's contact with the floor is, at full light (the look sets it). */
   chairContact = 1;
   /** The room's look (Style.ts): ?style=original|subtle|reference; reference unless asked. */
-  lookName: LookName = 'reference';
-  look: Look = lookFor('reference');
+  readonly look = LOOK;
   /** The opening while it plays: its score, when it started (wall clock), what has been done. */
   /** The visitor asked to be forgotten: nothing of this visit is written from then on. */
   private forgotten = false;
@@ -278,15 +277,13 @@ export class App {
     const immersion = new Immersion(this.memoryWindow.noise);
     this.post.addOverlay(immersion.pass);
     this.inside = new Inside(this.rig, this.memoryWindow, immersion, this.post);
-    this.setStyle(parseLook(params.get('style')));
+    this.applyLook();
     this.applyPrefs();
     this.onResize();
     addEventListener('resize', () => this.onResize());
     this.bindInput();
     this.bindUI();
     if (this.debug) this.debugEl.hidden = false;
-    // The artist's panel: only with ?tune, loaded only then.
-    if (params.has('tune')) void import('./ui/Tune').then(({ mountTune }) => this.mountTune(mountTune));
     (window as unknown as { __hedgehog: unknown }).__hedgehog = this;
 
     // Warm up behind the black threshold: compile every shader now (with every light present,
@@ -317,13 +314,6 @@ export class App {
     enter.textContent = this.visits > 0 ? 'go in again' : 'go in';
     enter.focus();
     this.renderer.setAnimationLoop(() => this.frame());
-  }
-
-  /** Change the room's look (uniforms and light levels only: nothing compiles). */
-  setStyle(name: LookName) {
-    this.lookName = name;
-    this.look = lookFor(name);
-    this.applyLook();
   }
 
   /** Push the current look's values to the lights, the room, the grade and the chair. */
@@ -415,62 +405,6 @@ export class App {
   }
 
   // ─────────────────────────────── the opening ───────────────────────────────
-
-  /**
-   * The drawings that were always there: part of the room's history, there when its light
-   * comes up. Baked one at a time while the screen is still black after the tap, not while
-   * the page loads.
-   */
-  private mountTune(mount: typeof import('./ui/Tune').mountTune) {
-    const sc = this.lighting.score;
-    const n = (group: string, label: string, min: number, max: number, get: () => number, set: (v: number) => void) => ({ group, label, min, max, step: (max - min) / 100, get, set });
-    mount(
-      [
-        n('light', 'key', 0, 1.5, () => sc.key, (v) => (sc.key = v)),
-        n('light', 'room', 0, 1.5, () => sc.area, (v) => (sc.area = v)),
-        n('light', 'sky', 0, 1.5, () => sc.hemi, (v) => (sc.hemi = v)),
-        n('light', 'glow', 0, 2, () => sc.glow, (v) => (sc.glow = v)),
-        n('light', 'cone', 0.5, 1.2, () => sc.cone, (v) => (sc.cone = v)),
-        // The look (Style.ts): the presets below set all of these; a slider then changes one.
-        ...(
-          [
-            ['fill', 0, 1.5], ['area', 0, 4], ['key', 0, 2], ['cone', 0.5, 1.3], ['glow', 0, 1.5], ['warmth', 0, 1.5], ['ceiling', 0, 12],
-            ['exposure', 0.8, 1.4], ['vignette', 0, 0.6], ['grain', 0, 0.06], ['texture', 0, 2], ['contact', 0, 1.5], ['shadowSoft', 0.3, 3],
-            ['faint', 0.8, 1.6], ['skyGlow', 0, 20], ['contrast', 0, 0.8], ['stains', 0, 1], ['aim', 0, 1], ['panel', 0.5, 3], ['vigLow', 0, 1],
-          ] as [keyof Look, number, number][]
-        ).map(([k, lo, hi]) =>
-          n('look', k, lo, hi, () => this.look[k], (v) => {
-            this.look = { ...this.look, [k]: v };
-            this.lookName = 'custom' as LookName;
-            this.applyLook();
-          }),
-        ),
-        n('memory', 'light', 0, 0.8, () => this.memoryLight.gain, (v) => (this.memoryLight.gain = v)),
-      ],
-      [
-        ...LOOK_NAMES.map((name) => ({ label: name, run: () => this.setStyle(name), pressed: () => this.lookName === name })),
-        {
-          label: 'the memory, now',
-          run: () => {
-            const m = Director.MEMORY;
-            if (!this.text.anchorOf(m.phraseId)) this.text.setShown(m.phraseId);
-            this.apply({ type: 'memory', phraseId: m.phraseId, attack: m.attack, hold: m.hold, release: m.release });
-          },
-        },
-        {
-          label: 'cereal, now',
-          run: () => {
-            if (!this.text.anchorOf('cereal')) this.text.setShown('cereal');
-            // Walk to where it is seen whole, face it, and begin once the line is there.
-            setTimeout(() => {
-              this.frameMemory('cereal');
-              void this.playMemory('cereal', 'cereal');
-            }, 600);
-          },
-        },
-      ],
-    );
-  }
 
   // ─────────────────────────────── living memories ───────────────────────────────
 
@@ -1113,7 +1047,7 @@ export class App {
       return null;
     }
     const f = l.memory.controller.scrub(position);
-    this.memoryWindow.update(f.final, this.rig.restingEye, 1);
+    this.memoryWindow.update(f.final);
     // (The streetlights too, so a capture or the editor shows where a pass is; and the light that
     // comes to the visitor at the end, on its own clock, as it would played.)
     this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
@@ -1182,7 +1116,7 @@ export class App {
     if (l.held) {
       const f = l.memory.controller.frame;
       if (f) {
-        this.memoryWindow.update(f.final, this.rig.restingEye, 1 / 60);
+        this.memoryWindow.update(f.final);
         this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
         this.leanToVisitor(l, f.final['room.lean'] ?? 0);
         this.drawLiving(l, f, 0);
@@ -1213,7 +1147,7 @@ export class App {
     this.judgeMemoryAttention(l, dt);
     const frame = l.memory.step(dt, now);
     if (frame) {
-      this.memoryWindow.update(frame.final, this.rig.restingEye, dt);
+      this.memoryWindow.update(frame.final);
       this.memoryWindow.setBand(this.street.update(frame.final['room.street'] ?? 0));
       this.leanToVisitor(l, frame.final['room.lean'] ?? 0);
       this.drawLiving(l, frame, dt);
@@ -1264,13 +1198,12 @@ export class App {
       enter: pl.immerse,
       away: l.away,
       leavingNaturally: f.state === 'withdrawing' || f.state === 'residue',
-      approach: 'scene.approach' in f.final ? f.final['scene.approach'] : undefined,
-      torn: pl.torn,
-      shade: pl.shade,
+      approach: f.final['scene.approach'] ?? 0,
+      edge: pl.edge,
       scale: upright ? pl.spec.cover.uprightScale ?? 1 : 1,
-    }, { reduced: this.prefs.reducedMotion, aspect, scene: pl.scene.target.texture, group: l.anchor.group });
+    }, { aspect, scene: pl.scene.target.texture, group: l.anchor.group });
     // The window was placed before the spread changed: place it again for this frame.
-    this.memoryWindow.update(f.final, this.rig.restingEye, 0);
+    this.memoryWindow.update(f.final);
     // Inside the painting the white room's hum goes further down (it is not in the clearing), and
     // comes back as the painting goes back to the wall (the sound designer's review, 2026-10-18).
     const deep = this.inside.entered && (f.final['scene.immerse'] ?? 0) >= 0.9;
@@ -1682,8 +1615,8 @@ export class App {
     this.lighting.update(dt, env, this.time, this.chair.group.position, this.chair.group.rotation.y);
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
-    const room = THREE.MathUtils.clamp(this.lighting.score.area, 0, 1) * this.lighting.roomLight;
-    this.renderer.toneMappingExposure = LOOKS.original.exposure + (this.look.exposure - LOOKS.original.exposure) * room;
+    const room = this.lighting.lit;
+    this.renderer.toneMappingExposure = BASE_EXPOSURE + (this.look.exposure - BASE_EXPOSURE) * room;
     this.text.faintBoost = 1 + (this.look.faint - 1) * room;
     this.post.contrast = this.look.contrast * room;
     this.room.setWarmth(this.lighting.warmthNow);
@@ -1725,7 +1658,7 @@ export class App {
         this.text.hide(cue.phraseId, cue.seconds);
         break;
       case 'redraw':
-        this.text.redraw(cue.key ?? cue.phraseId, cue.seconds * (this.prefs.reducedMotion ? 0.7 : 1));
+        this.text.writeOn(cue.key ?? cue.phraseId);
         break;
       case 'write': {
         const c = this.chair.group.position;
@@ -2004,7 +1937,7 @@ export class App {
       .filter((i) => i.vis > 0.5 && i.purpose !== 'drawing' && i.uniforms.uOpacity.value > 0.2 && i.placement.surface !== 'ceiling')
       .map((i) => ({
         centre: i.centre,
-        words: i.phrase?.text ?? (i.source ? PHRASE_BY_ID.get(i.source)?.text : undefined) ?? ((i.mesh.userData.text as string) || undefined),
+        words: (i.source ? PHRASE_BY_ID.get(i.source)?.text : undefined) ?? (i.text || undefined),
         where: i.placement.surface === 'floor' ? 'On the floor' : 'On the wall',
       }));
     const air = this.text.airCentre;

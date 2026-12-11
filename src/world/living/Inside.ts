@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { angleDiff } from '../../core/math';
+import { angleDiff, smoothstep as smooth } from '../../core/math';
 import type { CameraRig } from '../CameraRig';
 import type { MemoryWindow } from '../MemoryWindow';
 import type { Post } from '../Post';
-import { Immersion, projectQuad, visiblePart } from './Immersion';
+import { Immersion, projectQuad, visiblePart, type Edge } from './Immersion';
 
 /**
  * Going into a living memory, and coming back (docs/reviews/2026-10-woodland.md). The memory's
@@ -41,22 +41,18 @@ export interface InsideFrame {
   /**
    * The way in as one move (the timeline's `scene.approach`, 0..1, straight; shaped here): until
    * they are taken in, only their body drifts toward the wall (their look their own); after, the
-   * same move carries them on and turns them square to it. Without it nobody is carried (the view
-   * still becomes the painting's).
+   * same move carries them on and turns them square to it.
    */
-  approach?: number;
-  /** Its edge torn (hard and ragged), not a soft brush (`PreparedLiving.torn`). */
-  torn?: boolean;
-  /** Its edge a shadow's (`PreparedLiving.shade`). */
-  shade?: boolean;
+  approach: number;
+  /** Its edge, carried out of the wall (`PreparedLiving.edge`). */
+  edge?: Edge;
   /** How much closer than just filling the screen the painting covers it (1: just filling it). */
   scale?: number;
 }
 
 /** How far along the way in (0..1) for `scene.approach` (0..1): slow to start, slow to arrive. */
-export function approachCurve(a: number): number {
-  const x = Math.min(1, Math.max(0, a));
-  return Math.pow(x * x * (3 - 2 * x), 1.3);
+function approachCurve(a: number): number {
+  return Math.pow(smooth(0, 1, a), 1.3);
 }
 
 const LEAVE = 0.52; // radians of a new turn that let it go (30°)
@@ -65,10 +61,6 @@ const YIELD = 0.14; // a glance (under 8°) changes nothing
 // twice its own fastest), and how long a step back is held before it is leaving.
 const CATCH_UP = 0.35;
 const HELD = 0.35;
-const smooth = (e0: number, e1: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-};
 
 export class Inside {
   /** How far in it is now (after any yielding), 0..1. */
@@ -88,8 +80,6 @@ export class Inside {
   private leanStopped = false;
   /** Before it takes them: a step back held (seconds). */
   private leanStep = 0;
-  /** How far in it is, as the timeline has it (before any yielding). */
-  private immersed = 0;
   /** They were taken in (the painting was all there is, at least half way). */
   entered = false;
   private decided = false;
@@ -128,11 +118,6 @@ export class Inside {
   }
   private drifted = false;
 
-  /** Taken all the way in (whatever they are doing with their look): what the two-shot is for. */
-  get taken(): boolean {
-    return this.locked && this.immersed > 0.98;
-  }
-
   private reduced = false;
 
   /** A new memory: nothing carried, nothing decided. Reduced motion is as it was when it began. */
@@ -141,7 +126,7 @@ export class Inside {
     this.reduced = reduced;
     this.decided = this.wallOnly = this.handedBack = this.leaving = false;
     this.anchor = this.start = null;
-    this.lean = this.l0 = this.pLock = this.leanStep = this.immersed = 0;
+    this.lean = this.l0 = this.pLock = this.leanStep = 0;
     this.leanStopped = this.entered = false;
     this.vx = this.vy = this.quiet = this.stepHeld = 0;
     this.freshKeys.clear();
@@ -167,7 +152,7 @@ export class Inside {
    * One frame. Returns 'leave' when the visitor has let it go (the caller releases the memory as
    * an interruption).
    */
-  step(dt: number, f: InsideFrame, o: { reduced: boolean; aspect: number; scene: THREE.Texture; group: THREE.Object3D }): 'leave' | null {
+  step(dt: number, f: InsideFrame, o: { aspect: number; scene: THREE.Texture; group: THREE.Object3D }): 'leave' | null {
     this.scale = f.scale ?? 1;
     let out: 'leave' | null = null;
     if (!this.decided && f.immerse > 0) {
@@ -178,7 +163,6 @@ export class Inside {
       this.wallOnly = !f.enter || f.away || this.leanStopped;
     }
     const immerse = this.wallOnly ? 0 : f.immerse;
-    this.immersed = immerse;
     // Turning: held keys turn at the room's rate; quiet, the turn springs back.
     if (this.locked) {
       const k = this.rig.keys;
@@ -209,14 +193,14 @@ export class Inside {
     // The memory yields as they turn away.
     // (Past a glance, the full view goes over about 12–22°; at 30° it lets go.)
     this.eff = immerse * (1 - 0.45 * smooth(YIELD, LEAVE, this.turned));
-    o = { ...o, reduced: this.reduced };
+    const reduced = this.reduced;
     const e = this.eff;
     // (The painting's own light comes up at its place over the wall's, then it opens out to all
     // there is: the light grows, then the frame. Cinematic review, 2026-10-17.)
     const spread = smooth(0, 0.5, e);
-    const show = o.reduced ? smooth(0.4, 1, e) : smooth(0.3, 0.7, e);
+    const show = reduced ? smooth(0.4, 1, e) : smooth(0.3, 0.7, e);
     // (The opening out: the timeline gives it its own straight 1.6 s, 8.2–9.8; eased here once.)
-    const settle = o.reduced ? 1 : smooth(0.68, 1, e);
+    const settle = reduced ? 1 : smooth(0.68, 1, e);
     this.window.spread = spread;
 
     // The whole painting, where it is on its wall.
@@ -232,9 +216,9 @@ export class Inside {
     // up gently, never a lurch). Their own steps are theirs: walking up to it, or aside, the drift
     // waits and goes on from where they stop; a step back held lets it go for good (it stays on
     // the wall, and they are free). Taken in, the same move carries on: one unbroken approach.
-    const want = f.approach === undefined || o.reduced ? 0 : approachCurve(f.approach);
+    const want = reduced ? 0 : approachCurve(f.approach);
     this.drifted = false;
-    if (!this.decided && (f.approach ?? 0) > 0 && !this.from && !this.handedBack && !this.leanStopped) {
+    if (!this.decided && f.approach > 0 && !this.from && !this.handedBack && !this.leanStopped) {
       const k = this.rig.keys, thumb = this.rig.touchMove;
       // (The left thumb's sideways push turns; only its up and down walk. A walk easing to a stop,
       // or the walk toward a tapped line, is still theirs until it has.)
@@ -259,7 +243,7 @@ export class Inside {
 
     // Taken in (from where the lean left them); the way back ends where they last stood by
     // themselves, as they looked when taken in.
-    if (e > 0 && !this.from && !this.handedBack && !o.reduced) {
+    if (e > 0 && !this.from && !this.handedBack && !reduced) {
       const here = { x: this.rig.pos.x, z: this.rig.pos.z, yaw: this.rig.yaw, pitch: this.rig.pitch };
       this.start = here;
       if (!this.anchor) {
@@ -270,7 +254,7 @@ export class Inside {
       this.pLock = this.lean;
       this.rig.cancelAttend();
     }
-    if (o.reduced && e > 0 && !this.from && !this.handedBack) {
+    if (reduced && e > 0 && !this.from && !this.handedBack) {
       // Not carried, but held still while the view is the painting's; a tap's turn still under way
       // stops here too (held over the lock, it swung the view back toward the old tap once control
       // was handed back, turned the way they turned).
@@ -284,7 +268,7 @@ export class Inside {
         this.rig.yaw -= this.vx;
         this.rig.pitch = Math.max(-1.2, Math.min(1.2, this.rig.pitch - this.vy * 0.5));
         this.from = null;
-      } else if (!o.reduced && f.approach !== undefined) {
+      } else if (!reduced) {
         // One move: on along the way in (backing off a little as they turn), square to it by its
         // end; on the way back, turning back to how they looked when taken, then on to where they
         // stood.
@@ -312,7 +296,7 @@ export class Inside {
     }
 
     // The settle: the painting over the room, then all there is.
-    const wall = o.reduced ? null : projectQuad(this.proxy, this.rig.camera, this.corners);
+    const wall = reduced ? null : projectQuad(this.proxy, this.rig.camera, this.corners);
     this.immersion.set({
       scene: o.scene,
       wall,
@@ -325,8 +309,7 @@ export class Inside {
       zoom: this.zoom,
       view: this.view,
       seed: this.seed,
-      torn: !!f.torn,
-      shade: !!f.shade,
+      edge: f.edge ?? 'torn',
     });
     // What the scene must draw: the painting's part on the screen (all of it on the wall).
     if (this.immersion.pass.enabled && show > 0.5) visiblePart(this.immersion.screenToPainting, this.zoom, this.view);

@@ -1,6 +1,7 @@
 import type { DrawingDef, DrawingStyle, Shape } from '../content/drawings';
+import { smoothstep as smooth } from '../core/math';
 import { Rng, hashString } from '../core/rng';
-import { nearestFill } from './strokes';
+import { nearestFill, packInk } from './strokes';
 
 /**
  * Small drawings, made the way a hand makes them: strokes in order, each a wobbling line
@@ -48,11 +49,8 @@ const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: num
     return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];
   });
 
-/** Where the removed sheet was, in the sheet doodle's box (fractions): the lines stop dead at its edges. */
-const SHEET_CUT = { x0: 0.6, y1: 0.55 };
-
 /** The strokes of a drawing, in the order drawn (metres, y down). */
-export function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
+function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
   const j = (s: number) => r.range(-s, s);
   switch (shape) {
     case 'sun': {
@@ -115,7 +113,7 @@ export function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] 
       }
       const zig: P[] = [];
       for (let i = 0; i <= 9; i++) zig.push([w * (0.04 + i * 0.055), h * (i % 2 ? 0.66 : 0.82) + j(0.003)]);
-      // (Cut in pixels after baking, so each line stops dead at the edge: SHEET_CUT.)
+      // (Cut in pixels after baking, so each line stops dead at the edge: DrawingDef.sheet.)
       return [loops, coil, zig];
     }
     case 'chair': {
@@ -186,10 +184,6 @@ const hash2 = (x: number, y: number, s: number) => {
   let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 };
 /** Value noise at a cell size of `cell` px, for where an eraser has been. */
 function valueNoise(x: number, y: number, cell: number, s: number) {
@@ -277,8 +271,9 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
   }
   const duration = Math.max(1e-3, words.length ? words[words.length - 1][1] : 0);
 
-  if (def.shape === 'sheet-doodle') {
-    const cx = pad + SHEET_CUT.x0 * wM * k, cy = pad + SHEET_CUT.y1 * hM * k;
+  if (def.sheet && def.at) {
+    // The sheet's lower left corner, in the bake's pixels (y down from the box's top).
+    const cx = pad + (def.sheet.u - def.sheet.w / 2 - (def.at[0] - wM / 2)) * k, cy = pad + (def.at[1] + hM / 2 - (def.sheet.v - def.sheet.h / 2)) * k;
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
         // Inside the sheet's corner (right of cx, above cy): nothing; a 0.7 px edge.
@@ -318,15 +313,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
 
   // Everything unwritten takes the time of the nearest mark, so filtering never mixes a stroke with "never".
   nearestFill(time, W, H, new Int32Array(W * H));
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) {
-    const src = y * W, dst = (H - 1 - y) * W;
-    for (let x = 0; x < W; x++) {
-      const o = (dst + x) * 4;
-      data[o] = Math.round(Math.min(1, Math.max(0, time[src + x] / duration)) * 255);
-      data[o + 3] = Math.round(Math.min(1, alpha[src + x]) * 255);
-    }
-  }
+  const data = packInk(W, H, time, duration, (p) => Math.round(Math.min(1, alpha[p]) * 255));
   return { data, W, H, words, duration };
 }
 

@@ -6,6 +6,9 @@ import { Rng, hashString } from '../core/rng';
 // 3.6 m high: a taller box than a house's room (the artist's reference is this proportion).
 export const ROOM = { halfW: 3.2, halfD: 3.2, height: 3.6 };
 
+/** Where the frosted panel hangs: north of the chair, so the chair's shadow falls toward whoever arrives. */
+export const PANEL = { x: 0.1, z: -0.95 };
+
 export interface SurfaceSize {
   /** Extent along u (metres). */
   w: number;
@@ -14,32 +17,14 @@ export interface SurfaceSize {
 }
 
 export function surfaceSize(s: Surface): SurfaceSize {
-  if (s === 'north' || s === 'south') return { w: ROOM.halfW * 2, h: ROOM.height };
-  if (s === 'east' || s === 'west') return { w: ROOM.halfD * 2, h: ROOM.height };
-  return { w: ROOM.halfW * 2, h: ROOM.halfD * 2 };
+  if (!isWall(s)) return { w: ROOM.halfW * 2, h: ROOM.halfD * 2 };
+  return { w: (s === 'north' || s === 'south' ? ROOM.halfW : ROOM.halfD) * 2, h: ROOM.height };
 }
 
-/**
- * World position (metres, chair at the origin, room at scale 1) of a layout point.
- * Mirrors Room.world() so the engine can reason about where writing is without a renderer.
- */
-export function layoutToWorld(surface: Surface, u: number, v: number): { x: number; y: number; z: number } {
-  const { halfW, halfD, height } = ROOM;
-  switch (surface) {
-    case 'north':
-      return { x: -halfW + u, y: v, z: -halfD };
-    case 'south':
-      return { x: halfW - u, y: v, z: halfD };
-    case 'east':
-      return { x: halfW, y: v, z: -halfD + u };
-    case 'west':
-      return { x: -halfW, y: v, z: halfD - u };
-    case 'floor':
-      return { x: -halfW + u, y: 0, z: -halfD + v };
-    case 'ceiling':
-      return { x: -halfW + u, y: height, z: -halfD + v };
-  }
-}
+export const isWall = (s: Surface): s is Exclude<Surface, 'floor' | 'ceiling'> => s !== 'floor' && s !== 'ceiling';
+
+/** A hand never writes quite level: a small tilt (radians, ±k/2) that is the same for the same key. */
+export const tilt = (key: string, k: number, steps = 100) => ((hashString(key) % steps) / steps - 0.5) * k;
 
 export interface Rect {
   /** Centre along u, metres from the surface's left edge (as seen from inside). */
@@ -93,8 +78,8 @@ const CLUSTERS: Record<Surface, Cluster[]> = {
 export const RESERVED: Partial<Record<Surface, Rect[]>> = {
   north: [{ u: ROOM.halfW, v: 1.55, w: 1.1, h: 1.2 }],
   south: [{ u: ROOM.halfW, v: 1.45, w: 2.2, h: 0.9 }],
-  // The skylight's opening (Room.PANEL), with a margin: nothing is written into the light.
-  ceiling: [{ u: ROOM.halfW + 0.1, v: ROOM.halfD - 0.95, w: 1.6, h: 1.6 }],
+  // The skylight's opening, with a margin: nothing is written into the light.
+  ceiling: [{ u: ROOM.halfW + PANEL.x, v: ROOM.halfD + PANEL.z, w: 1.6, h: 1.6 }],
 };
 
 function chooseCluster(p: Phrase): string {
@@ -117,6 +102,12 @@ function chooseCluster(p: Phrase): string {
 
 export function overlaps(a: Rect, b: Rect, pad = 0.05): boolean {
   return Math.abs(a.u - b.u) * 2 < a.w + b.w + pad * 2 && Math.abs(a.v - b.v) * 2 < a.h + b.h + pad * 2;
+}
+
+/** Where the centre of a w × h box can go in a region (u as fractions of the surface, v in metres): [u0, u1, v0, v1]. */
+function centres(surface: Surface, w: number, h: number, uRange: [number, number], vRange: [number, number]): [number, number, number, number] {
+  const W = surfaceSize(surface).w;
+  return [uRange[0] * W + w / 2, uRange[1] * W - w / 2, vRange[0] + h / 2, vRange[1] - h / 2];
 }
 
 export type Measure = (p: Phrase) => { w: number; h: number };
@@ -151,11 +142,7 @@ export class SurfaceLayout {
 
   /** Find a free spot in a region; returns null if the region is full. */
   findIn(surface: Surface, w: number, h: number, uRange: [number, number], vRange: [number, number], pad: number, tries = 90, ignoreReserved = false): Rect | null {
-    const size = surfaceSize(surface);
-    const u0 = uRange[0] * size.w + w / 2;
-    const u1 = uRange[1] * size.w - w / 2;
-    const v0 = vRange[0] + h / 2;
-    const v1 = vRange[1] - h / 2;
+    const [u0, u1, v0, v1] = centres(surface, w, h, uRange, vRange);
     for (let i = 0; i < tries; i++) {
       const r = { u: u1 > u0 ? this.rng.range(u0, u1) : (u0 + u1) / 2, v: v1 > v0 ? this.rng.range(v0, v1) : (v0 + v1) / 2, w, h };
       if (this.free(surface, r, pad, ignoreReserved)) return r;
@@ -168,11 +155,7 @@ export class SurfaceLayout {
    * made sure of (a narrow slot its tries missed is still found).
    */
   scanIn(surface: Surface, w: number, h: number, uRange: [number, number], vRange: [number, number], pad: number, near: { u: number; v: number }, ignoreReserved = false): Rect | null {
-    const size = surfaceSize(surface);
-    const u0 = uRange[0] * size.w + w / 2;
-    const u1 = uRange[1] * size.w - w / 2;
-    const v0 = vRange[0] + h / 2;
-    const v1 = vRange[1] - h / 2;
+    const [u0, u1, v0, v1] = centres(surface, w, h, uRange, vRange);
     const cands: Rect[] = [];
     for (let v = v0; v <= v1 + 1e-9; v += 0.05) for (let u = u0; u <= u1 + 1e-9; u += 0.05) cands.push({ u, v, w, h });
     const d = (r: Rect) => Math.hypot(r.u - near.u, r.v - near.v);
@@ -188,7 +171,7 @@ export class SurfaceLayout {
     const cands: Rect[] = [];
     for (let v = h / 2 + 0.13; v <= size.h - h / 2 - 0.08; v += step)
       for (let u = w / 2 + 0.06; u <= size.w - w / 2 - 0.06; u += step) cands.push({ u, v, w, h });
-    const mid = surface === 'floor' || surface === 'ceiling' ? size.h / 2 : 1.5;
+    const mid = isWall(surface) ? 1.5 : size.h / 2;
     cands.sort((a, b) => Math.abs(a.v - mid) - Math.abs(b.v - mid) + (this.rng.next() - 0.5) * 0.4);
     for (const r of cands) if (this.free(surface, r, pad, ignoreReserved)) return r;
     return null;
@@ -262,28 +245,23 @@ export class SurfaceLayout {
     const mine = this.placeOn(p, measure);
     if (mine) return mine;
     const { w, h } = measure(p);
-    const size = surfaceSize(p.surface);
-    const rot = p.hand === 'typed' ? 0 : ((hashString(p.id) % 1000) / 1000 - 0.5) * 0.05;
+    const rot = phraseTilt(p);
     // The wall is full: the writing goes onto another wall rather than over other writing.
-    for (const other of ['south', 'west', 'north', 'east'] as Surface[]) {
-      if (other === p.surface) continue;
-      const o = this.scan(other, w, h, 0.02);
+    for (const other of ['south', 'west', 'north', 'east'] as const) {
+      const o = other === p.surface ? null : this.scan(other, w, h, 0.02);
       if (o) return this.add({ surface: other, ...o, rot });
     }
-    return this.add({ surface: p.surface, u: size.w / 2, v: 1.6, w, h, rot });
+    return this.add({ surface: p.surface, u: surfaceSize(p.surface).w / 2, v: 1.6, w, h, rot });
   }
 
   /** A place for `p` on its own wall (its own place, if it has one), or null if there's no room. */
   placeOn(p: Phrase, measure: Measure): Placement | null {
     const { w, h } = measure(p);
     const size = surfaceSize(p.surface);
-    const rot = p.hand === 'typed' ? 0 : ((hashString(p.id) % 1000) / 1000 - 0.5) * 0.05;
-    if (p.at) {
-      return this.add({ surface: p.surface, u: p.at[0] * size.w, v: p.surface === 'floor' || p.surface === 'ceiling' ? p.at[1] * size.h : p.at[1], w, h, rot });
-    }
-    const cname = chooseCluster(p);
-    const clusters = CLUSTERS[p.surface];
-    const c = clusters.find((x) => x.name === cname) ?? clusters[0];
+    const rot = phraseTilt(p);
+    if (p.at) return this.add({ surface: p.surface, u: p.at[0] * size.w, v: isWall(p.surface) ? p.at[1] : p.at[1] * size.h, w, h, rot });
+    const name = chooseCluster(p);
+    const c = CLUSTERS[p.surface].find((x) => x.name === name) ?? CLUSTERS[p.surface][0];
     const r =
       this.findIn(p.surface, w, h, c.u, c.v, 0.07) ??
       this.findIn(p.surface, w, h, c.u, c.v, 0.02) ??
@@ -294,24 +272,21 @@ export class SurfaceLayout {
   }
 }
 
+const phraseTilt = (p: Phrase) => (p.hand === 'typed' ? 0 : tilt(p.id, 0.05, 1000));
+
 /**
  * Lay out every placeable phrase deterministically. Large writing first so it gets the best
  * room. `reserve`d places (the drawings already on the walls) are kept clear of writing.
  */
-export function layoutPhrases(phrases: readonly Phrase[], measure: Measure, seed: number, reserve: readonly Placement[] = []): Map<string, Placement> {
+export function layoutPhrases(phrases: readonly Phrase[], measure: Measure, seed: number, reserve: Iterable<Placement> = []): { placements: Map<string, Placement>; layout: SurfaceLayout } {
   const layout = new SurfaceLayout(new Rng(seed));
   for (const r of reserve) layout.add(r);
-  const out = new Map<string, Placement>();
+  const placements = new Map<string, Placement>();
   const order = phrases
     .filter((p) => p.tier !== 'annotation')
     .sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || measure(b).w * measure(b).h - measure(a).w * measure(a).h || (a.id < b.id ? -1 : 1));
-  for (const p of order) out.set(p.id, layout.place(p, measure));
-  (out as Map<string, Placement> & { layout?: SurfaceLayout }).layout = layout;
-  return out;
-}
-
-export function layoutOf(m: Map<string, Placement>): SurfaceLayout {
-  return (m as Map<string, Placement> & { layout: SurfaceLayout }).layout;
+  for (const p of order) placements.set(p.id, layout.place(p, measure));
+  return { placements, layout };
 }
 
 /**
@@ -319,9 +294,9 @@ export function layoutOf(m: Map<string, Placement>): SurfaceLayout {
  * nothing is ever written over it), or beside a line, wherever there is room once the
  * writing has its places.
  */
-export function drawingSpots(defs: readonly DrawingDef[]): Placement[] {
+export function drawingSpots(defs: readonly DrawingDef[]): Map<string, Placement> {
   // With a margin: a line can run a centimetre or so past where it was meant to stop.
-  return defs.filter((d) => d.at).map((d) => ({ surface: d.surface, u: d.at![0], v: d.at![1], w: d.size[0] + 0.03, h: d.size[1] + 0.03, rot: 0 }));
+  return new Map(defs.flatMap((d) => (d.at ? [[d.id, { surface: d.surface, u: d.at[0], v: d.at[1], w: d.size[0] + 0.03, h: d.size[1] + 0.03, rot: 0 }] as const] : [])));
 }
 
 export function drawingBeside(layout: SurfaceLayout, def: DrawingDef, target: Placement | undefined): Placement | null {
