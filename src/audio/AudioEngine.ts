@@ -1,7 +1,13 @@
 import { Rng } from '../core/rng';
+import { clamp } from '../core/math';
 
 /** Fixed mix level into the limiter: the old volume curve at 0.8, plus the ~6.5 dB the old compressor added as makeup. */
 const MIX = 0.64 * 1.1 * 2.1;
+
+/** Silence the browser's own speech (the opt-in fallback voice). */
+export const cancelSpeech = () => {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+};
 
 /**
  * AudioEngine — the shared signal chain.
@@ -15,9 +21,8 @@ const MIX = 0.64 * 1.1 * 2.1;
  */
 export class AudioEngine {
   readonly ctx: AudioContext;
-  readonly master: GainNode;
-  readonly limiter: DynamicsCompressorNode;
-  readonly out: GainNode;
+  private readonly master: GainNode;
+  private readonly out: GainNode;
   readonly buses: { ambience: GainNode; music: GainNode; voices: GainNode; memory: GainNode };
   /** Ducking stage for "silence" moments (ambience + music). */
   readonly duck: GainNode;
@@ -33,7 +38,7 @@ export class AudioEngine {
   private revLarge: ConvolverNode;
   private revSmallGain: GainNode;
   private revLargeGain: GainNode;
-  readonly analyser: AnalyserNode;
+  private readonly analyser: AnalyserNode;
   /** Whole-mix stage for pausing (settings open); independent of silences. */
   readonly pause: GainNode;
   private readonly memoryDuck: GainNode;
@@ -41,6 +46,7 @@ export class AudioEngine {
   private noiseBuf: AudioBuffer | null = null;
   private volume = 0.8;
   private muted = false;
+  /** 1, or 0.5 when the visitor asked for a gentler room. */
   intensity = 1;
 
   constructor() {
@@ -53,18 +59,18 @@ export class AudioEngine {
     // A safety limiter, not a compressor: it should almost never act. (The old settings
     // squashed everything above -14 dBFS and added ~6.7 dB of makeup; MIX restores that level
     // as plain gain so the room sounds as loud as before, with its dynamics intact.)
-    this.limiter = c.createDynamicsCompressor();
-    this.limiter.threshold.value = -2;
-    this.limiter.knee.value = 0;
-    this.limiter.ratio.value = 20;
-    this.limiter.attack.value = 0.002;
-    this.limiter.release.value = 0.1;
+    const limiter = c.createDynamicsCompressor();
+    limiter.threshold.value = -2;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.1;
     this.master = c.createGain();
     this.master.gain.value = 0;
     this.analyser = c.createAnalyser();
     this.analyser.fftSize = 2048;
     this.pause = c.createGain();
-    this.master.connect(this.pause).connect(this.limiter).connect(this.out).connect(c.destination);
+    this.master.connect(this.pause).connect(limiter).connect(this.out).connect(c.destination);
     this.out.connect(this.analyser);
 
     this.duck = c.createGain();
@@ -103,28 +109,26 @@ export class AudioEngine {
   }
 
   async suspend() {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    cancelSpeech();
     if (this.ctx.state === 'running') await this.ctx.suspend();
   }
 
-  get now() {
-    return this.ctx.currentTime;
-  }
-
   setVolume(v: number) {
-    this.volume = Math.max(0, Math.min(1, v));
+    this.volume = clamp(v);
     this.applyMaster(0.3);
   }
   setMuted(m: boolean) {
     this.muted = m;
-    if (m && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (m) cancelSpeech();
     this.applyMaster(0.3);
   }
-  get isMuted() {
-    return this.muted;
+  /** The browser's speech bypasses the mix: it takes the listener's volume directly. */
+  get speechVolume() {
+    return this.muted ? 0 : this.volume;
   }
-  get vol() {
-    return this.volume;
+  /** A level that `range` of falls away in a gentle room (0.55 + 0.45·intensity for range 0.45). */
+  intensityGain(range: number) {
+    return 1 - range + range * this.intensity;
   }
 
   /** Perceptual volume curve (after the limiter), and the fixed mix level before it. */
@@ -133,15 +137,16 @@ export class AudioEngine {
     this.ramp(this.out.gain, this.muted ? 0 : Math.pow(this.volume, 2) * 1.1 * 0.9 / (0.64 * 1.1), tau);
   }
 
-  ramp(p: AudioParam, v: number, tau: number, at = this.ctx.currentTime) {
+  ramp(p: AudioParam, v: number, tau: number) {
     if (!Number.isFinite(v)) return;
+    const at = this.ctx.currentTime;
     p.cancelScheduledValues(at);
     p.setTargetAtTime(v, at, Math.max(0.01, tau / 3));
   }
 
   /** 0 = small, dry room; 1 = large, distant. */
   setReverb(amount: number) {
-    const a = Math.max(0, Math.min(1, amount));
+    const a = clamp(amount);
     this.ramp(this.revSmallGain.gain, 0.55 * (1 - a) + 0.1, 2);
     this.ramp(this.revLargeGain.gain, 0.5 * a + 0.05, 2);
   }

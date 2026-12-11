@@ -32,8 +32,8 @@ describe('EventScheduler', () => {
     s.schedule(1, 'x', { key: 'k' });
     s.schedule(2, 'y', { key: 'k' });
     expect(s.pending().length).toBe(1);
-    const id = s.schedule(3, 'z');
-    s.cancel(id);
+    s.schedule(3, 'z', { key: 'z' });
+    s.cancelKey('z');
     expect(s.tick(10)).toEqual(['y']);
   });
   it('tracks cooldowns', () => {

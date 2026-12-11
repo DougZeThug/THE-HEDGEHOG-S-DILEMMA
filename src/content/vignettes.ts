@@ -257,7 +257,7 @@ export function toCueSheet(
       const asset = keyOf(line);
       cues[label] = {
         asset, take: e.take ?? (e.reading ? readingTake(filesOf(asset), e.reading) : undefined), gainDb: e.gainDb ?? 0, place: e.place, lowpass: e.lowpass, highpass: e.highpass, dry: e.dry,
-        stopAfter: e.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker), cutOnInterrupt: true,
+        stopAfter: e.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker),
       };
     } else if ('sfx' in e) {
       cues[label] = { asset: e.asset, take: e.take, gainDb: e.gainDb, place: e.place, lowpass: e.lowpass, caption: e.caption, stopAfter: e.stopAfter };

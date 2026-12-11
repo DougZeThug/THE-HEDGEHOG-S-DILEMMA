@@ -16,7 +16,7 @@ import { Engagement } from './Engagement';
 import { Pacing, devKind } from './Pacing';
 import { PhraseSelector, TIER_OPEN, type SelectContext, type SelectQuery } from './PhraseSelector';
 import type { Cue, TimedCue, VoiceKind, VoicePosition } from './cues';
-import type { Interpretation } from '../interpret/schema';
+import type { Interpretation } from '../interpret/interpret';
 import { ARCS, type Arc, type EncounterBeat, type Gesture } from '../content/encounters';
 import { belonging, CHARACTER_WALLS } from '../content/walls';
 import { rankPerformances, performancesFor } from './performance';
@@ -436,7 +436,7 @@ export class Director {
 
   queue(delay: number, cue: Cue, rule: string, opts: ScheduleOpts = {}) {
     // The room's own events never come together (a burst reads as a machine): spaced by the scheduler.
-    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, room: ROOM_OWN.test(rule), group: rule, marks: rule.startsWith('phase-') });
+    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, spacing: ROOM_OWN.test(rule) ? 'room' : rule.startsWith('phase-') ? 'marks' : 'free', group: rule });
   }
 
   reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
@@ -2244,7 +2244,7 @@ export class Director {
     // The words are always written. The room does not reply: at most one other thing
     // happens, often nothing, and anything related surfaces much later, as if by itself.
     this.queue(0.5, { type: 'write', key, text, hand: 'visitor', size: text.length > 60 ? 'xs' : 's', surface: this.facing, purpose: 'contribution', ttl: 0 }, 'contribution');
-    const options = it.gestures.filter((g) => g !== 'writeOnWall' && g !== 'music');
+    const options = it.gestures;
     // Its own stream of chance, so what a visitor's words bring doesn't shift whenever some
     // unrelated rule of the room is added or changed.
     const r = new Rng(hashString(`contribution:${this.seed}:${this.contributionCount}`));

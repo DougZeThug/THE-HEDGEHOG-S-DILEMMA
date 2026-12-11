@@ -34,14 +34,13 @@ import { THRESHOLD_LINES } from './content/relations';
 import { AudioEngine } from './audio/AudioEngine';
 import { Ambience } from './audio/Ambience';
 import { Music } from './audio/Music';
-import { Voices, type VoicePlacement, type Played } from './audio/Voices';
+import { Voices, type VoicePlacement, type Played, type SfxKind } from './audio/Voices';
 import { openingScore, levelsAt, stageAt, ROOM_LEVELS, OPENING_WRITTEN, OPENING_SPOKEN, OPENING_UNFINISHED, type Score, type Levels, type Stage, type ScoreEvent } from './state/OpeningScore';
 import VOICE_TIMINGS from './content/voice-timings.json';
-import { Captions } from './ui/Captions';
-import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpeningSeen, writeOpeningSeen, readMemoryCounts, writeMemoryCounts, readTrace, writeTrace, readHeartAnswer, writeHeartAnswer, type Prefs } from './ui/prefs';
+import { Captions, SOUND } from './ui/Captions';
+import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpeningSeen, writeOpeningSeen, readMemoryCounts, writeMemoryCounts, readTrace, writeTrace, readHeartAnswer, writeHeartAnswer, firstTouchHint, type Prefs } from './ui/prefs';
 import { SCENE_BY_PHRASE, SCENE_MEMORIES } from './content/memories';
-import { LocalInterpreter } from './interpret/LocalInterpreter';
-import type { Interpreter } from './interpret/Interpreter';
+import { interpret } from './interpret/interpret';
 import { clamp } from './core/math';
 import { hashString } from './core/rng';
 
@@ -74,7 +73,6 @@ export class App {
   music: Music | null = null;
   voices: Voices | null = null;
   captions = new Captions($('captions'));
-  interpreter: Interpreter = new LocalInterpreter();
   prefs: Prefs = loadPrefs();
   mode: Mode = 'threshold';
   visits = readVisits();
@@ -221,7 +219,7 @@ export class App {
       if (how !== 'approach' || !this.voices || !this.audio) return;
       const place = { from: [at.x, at.y, at.z] as [number, number, number] };
       void this.voices.sound('eraser', place, 0.35).then((dur) => {
-        if (dur > 0 && !this.captions.speaking) this.captions.show('[rubbed out]', Math.max(1.4, dur), true);
+        if (dur > 0 && !this.captions.speaking) this.captions.show('[rubbed out]', Math.max(1.4, dur), SOUND);
       });
       setTimeout(() => void this.voices?.playLine('breath', null, place, 0.12, 'vf-breath'), 200);
     };
@@ -379,7 +377,6 @@ export class App {
       // Never let a stuck audio session hold the visitor at the door.
       void this.audio.resume().catch(() => {});
       this.ambience = new Ambience(this.audio);
-      this.ambience.start();
       this.music = new Music(this.audio);
       this.voices = new Voices(this.audio);
       // What the opening needs comes first.
@@ -453,12 +450,12 @@ export class App {
       },
       // Spoken lines (a painted memory's overheard voices) are levelled as a vignette's are.
       level: (asset, buf) => (asset.startsWith('vig:') ? voices.voicedLevel(buf) : 1),
-      caption: (text, seconds, speech, side) => {
+      caption: (text, seconds, words) => {
         // Words said in it are captioned as speech, by side; its sounds only while nobody speaks.
         // (Beneath the words still on screen, as a vignette's, when it has words: never over them.)
-        if (speech) this.captions.show(text, Math.max(1.4, seconds), false, side, true);
-        else if (this.living?.memory.prepared.voices) this.captions.show(text, Math.max(1.6, seconds), true, undefined, true);
-        else if (!this.captions.speaking) this.captions.show(text, Math.max(1.6, seconds), true);
+        if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
+        else if (this.living?.memory.prepared.voices) this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
+        else if (!this.captions.speaking) this.captions.show(text, Math.max(1.6, seconds), SOUND);
       },
       // Not recorded yet (`?memory=` previews only): the words in a voice without words, and the caption.
       fallback: (cue, delay) => {
@@ -472,7 +469,7 @@ export class App {
           if (!living || this.living !== living || (living.memory.state !== 'emerging' && living.memory.state !== 'active')) return;
           const from = isSpot(cue.place) ? this.spotWorld(cue.place) : this.memoryAudioHost()!.where(cue.place);
           void voices.playLine('whisper', text, { from }, 0.7, undefined, { synth: true, priority: true }).then((pl) => {
-            if (pl.duration > 0) this.captions.show(text, pl.duration, false, cue.side);
+            if (pl.duration > 0) this.captions.show(text, pl.duration, { kind: 'words', side: cue.side });
           });
         }, delay * 1000);
       },
@@ -807,9 +804,9 @@ export class App {
       level: (asset, buf) => (asset.startsWith('vig:') || asset.startsWith('phrase:') ? voices.voicedLevel(buf) : 1),
       // A vignette's sounds are scored: one that marks a silence (a door closing) is captioned
       // beneath the words still on screen, never dropped.
-      caption: (text, seconds, speech, side) => {
-        if (speech) this.captions.show(text, Math.max(1.4, seconds), false, side, true);
-        else this.captions.show(text, Math.max(1.6, seconds), true, undefined, true);
+      caption: (text, seconds, words) => {
+        if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
+        else this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
       },
       // Not recorded yet (previews only): the words in a voice without words, and the caption.
       fallback: (cue, delay) => {
@@ -819,7 +816,7 @@ export class App {
           if (!this.vignette || this.vignette.id !== def.id || !this.vignette.preview) return;
           const from = isSpot(cue.place) ? this.spotWorld(cue.place) : base.where(cue.place);
           void voices.playLine('whisper', text, { from }, 0.7, undefined, { synth: true, priority: true }).then((p) => {
-            if (p.duration > 0) this.captions.show(text, p.duration, false, cue.side);
+            if (p.duration > 0) this.captions.show(text, p.duration, { kind: 'words', side: cue.side });
           });
         }, delay * 1000);
       },
@@ -867,7 +864,7 @@ export class App {
   private vignetteGap(kind: GapKind, seconds: number, caption?: string) {
     // Waiting for an answer: the unanswered line stays on screen, dimmed, through the wait.
     if (kind === 'wait') setTimeout(() => this.captions.linger(seconds), 300);
-    if (caption && !this.captions.speaking) this.captions.show(caption, Math.max(2, seconds * 0.6), true);
+    if (caption && !this.captions.speaking) this.captions.show(caption, Math.max(2, seconds * 0.6), SOUND);
     // A chosen silence: the white room's own sound goes further down too, for its length, so what
     // is left is nearly nothing (a pause or a wait leaves the room as it was).
     const v = this.vignette;
@@ -1380,9 +1377,9 @@ export class App {
         const c = this.chair.group.position;
         const place: VoicePlacement =
           ev.where === 'chair' ? { from: [c.x, 0.45, c.z] } : ev.where === 'door' ? { from: [0.9, 1.25, ROOM.halfD - 0.1] } : { from: [0, ROOM.height - 0.1, -0.95] };
-        const kind = ev.key.replace('sfx:', '') as 'switch' | 'chair-creak' | 'door' | 'cup' | 'graphite';
+        const kind = ev.key.replace('sfx:', '') as SfxKind;
         void this.voices.sound(kind, place, ev.gain).then((dur) => {
-          if (dur > 0 && ev.caption) this.captions.show(ev.caption, Math.max(1.6, dur), true);
+          if (dur > 0 && ev.caption) this.captions.show(ev.caption, Math.max(1.6, dur), SOUND);
         });
         break;
       }
@@ -1438,15 +1435,15 @@ export class App {
     // The room draws breath just before the laugh.
     this.audio?.silence(0.3, 2.6, 0.3);
     if (this.voices && this.audio) {
-      played = await this.voices.playLine('tender', text, writeKey ? { ...this.place({ kind: 'surface', phraseId: writeKey }) } : this.place({ kind: 'chair' }), 0.9, `phrase:${phraseId}`, {
+      played = await this.voices.playLine('tender', text, this.place(writeKey ? { kind: 'surface', phraseId: writeKey } : { kind: 'chair' }), 0.9, `phrase:${phraseId}`, {
         performances: [file], priority: true,
       });
     }
     const writtenBy = writeKey ? this.writeWithVoice(writeKey, played) : 0;
     // When the words are being written in view, the wall is their caption; the caption follows
     // once the hand has finished, rather than giving the line away first.
-    if (writeKey) setTimeout(() => this.captions.show(text, 3, false), Math.max(0, writtenBy - wallClock()) * 1000);
-    else this.captions.show(text, played.duration > 0 ? played.duration : 3.5, false);
+    if (writeKey) setTimeout(() => this.captions.show(text, 3), Math.max(0, writtenBy - wallClock()) * 1000);
+    else this.captions.show(text, played.duration > 0 ? played.duration : 3.5);
     // Wait for the voice to end and the hand to finish, then a breath.
     const voiceEnd = wallClock() + Math.max(0, played.duration) ;
     await new Promise((r) => setTimeout(r, Math.max(0, Math.max(voiceEnd, writtenBy) - wallClock()) * 1000));
@@ -1640,7 +1637,7 @@ export class App {
       const p = cam.position;
       const f = cam.getWorldDirection(new THREE.Vector3());
       this.audio.updateListener(p.x, p.y, p.z, f.x, f.y, f.z);
-      this.ambience?.update(dt, env, this.time);
+      this.ambience?.update(env, this.time);
     }
 
     this.post.render();
@@ -1868,8 +1865,8 @@ export class App {
     let played: Played = { duration: 0 };
     if (this.voices && this.audio) {
       const assetKey = cue.assetId ?? (cue.phraseId ? `phrase:${cue.phraseId}` : undefined);
-      played = await this.voices.playLine(cue.kind, cue.text, { ...this.place(cue.position), tag: cue.tag }, cue.gain, assetKey, {
-        melody: cue.melody, synth: cue.synth, performances: cue.performances,
+      played = await this.voices.playLine(cue.kind, cue.text, this.place(cue.position), cue.gain, assetKey, {
+        melody: cue.melody, synth: cue.synth, performances: cue.performances, tag: cue.tag,
       });
       dur = played.duration;
     }
@@ -1877,7 +1874,7 @@ export class App {
     // unfinished line finished as its missing words are spoken.
     if (cue.phraseId && cue.write) this.writeWithVoice(cue.phraseId, played);
     if (cue.phraseId && cue.finish) this.finishWithVoice(cue.phraseId, played);
-    if (dur > 0) this.captions.show(cue.caption, dur, cue.text === null);
+    if (dur > 0) this.captions.show(cue.caption, dur, cue.text === null ? SOUND : undefined);
   }
 
   // ─────────────────────────────── input ───────────────────────────────
@@ -2327,12 +2324,7 @@ export class App {
   /** Once, if a touch visitor hasn't touched anything yet: that the words and the chair can be touched. */
   private showTouchHint() {
     this.touchHintShown = true;
-    try {
-      if (localStorage.getItem('hh.touch-hint')) return;
-      localStorage.setItem('hh.touch-hint', '1');
-    } catch {
-      /* not remembered: shown once per visit instead */
-    }
+    if (!firstTouchHint()) return;
     const h = $('hint');
     h.textContent = 'touch the words, or the chair';
     h.classList.add('on');
@@ -2405,7 +2397,7 @@ export class App {
     const form = $<HTMLFormElement>('contribute-form');
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      void this.submitContribution();
+      this.submitContribution();
     });
     // Keep the room's keys from firing while typing.
     $('contribute-input').addEventListener('keydown', (e) => {
@@ -2532,14 +2524,13 @@ export class App {
     this.renderer.domElement.focus();
   }
 
-  private async submitContribution() {
+  private submitContribution() {
     const inp = $<HTMLInputElement>('contribute-input');
     const text = inp.value.replace(/\s+/g, ' ').trim().slice(0, 140);
     inp.value = '';
     this.closeContribute();
     if (!text) return;
-    const it = await this.interpreter.interpret(text);
-    this.director.contribute(text, it);
+    this.director.contribute(text, interpret(text));
   }
 
   // ─────────────────────────────── leaving ───────────────────────────────
