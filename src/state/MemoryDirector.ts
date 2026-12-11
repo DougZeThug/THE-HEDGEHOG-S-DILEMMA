@@ -221,12 +221,17 @@ export class MemoryDirector {
 
   /** Forgotten (the visitor asked): what was heard on earlier visits, and this one, no longer counts. */
   forgetCounts(): void {
-    for (const k of Object.keys(this.counts)) delete this.counts[k];
+    this.counts = {};
+  }
+
+  /** How many times it has been heard or watched, on this visit or before. */
+  private seen(id: string): number {
+    return this.counts[id] ?? 0;
   }
 
   /** Heard or watched, on this visit or before. */
   heard(id: string): boolean {
-    return (this.counts[id] ?? 0) > 0;
+    return this.seen(id) > 0;
   }
 
   /** A vignette begun that never played (its cue lost, or withdrawn unseen to come again) holds no place in the window. */
@@ -397,7 +402,7 @@ export class MemoryDirector {
     // Painted memories never met first, then owed vignettes (read when they couldn't play), then those never heard on any visit.
     const owed = (m: SceneMemory) => this.tracks.get(m.id)!.owed && m.kind === 'vignette';
     // (The door, once it may come, before other offers: it has a place of its own and is otherwise never found.)
-    const rank = (m: SceneMemory) => (m.offer?.wall ? 0.5 : (this.counts[m.id] ?? 0) === 0 && m.kind !== 'vignette' ? 1 : owed(m) ? 1.5 : (this.counts[m.id] ?? 0) === 0 ? 2 : 3);
+    const rank = (m: SceneMemory) => (m.offer?.wall ? 0.5 : this.seen(m.id) === 0 && m.kind !== 'vignette' ? 1 : owed(m) ? 1.5 : this.seen(m.id) === 0 ? 2 : 3);
     const pref = (m: SceneMemory) => {
       const i = s.prefer?.indexOf(m.id) ?? -1;
       return i < 0 ? Infinity : i;
@@ -461,7 +466,7 @@ export class MemoryDirector {
    * nearly its time, not yet heard, recorded. With `distance`: and the visitor is near enough for it.
    */
   claimsChair(now = Infinity, finished: (id: string) => boolean = () => true, distance = 0): boolean {
-    return ALL_MEMORIES.some((m) => m.chair && distance <= m.chair.within && !this.tracks.get(m.id)!.played && this.isAvailable(m.id) && !(m.maxSeen !== undefined && (this.counts[m.id] ?? 0) >= m.maxSeen) && now >= m.earliest - 30 && (!m.afterFinished || finished(m.afterFinished)));
+    return ALL_MEMORIES.some((m) => m.chair && distance <= m.chair.within && !this.tracks.get(m.id)!.played && this.isAvailable(m.id) && this.seen(m.id) < (m.maxSeen ?? Infinity) && now >= m.earliest - 30 && (!m.afterFinished || finished(m.afterFinished)));
   }
 
   /** A preview played and ended: the room goes on; nothing is counted or left behind. */
@@ -520,20 +525,20 @@ export class MemoryDirector {
   }
 
   /** A vignette keeps its distance, its phase, and its place (the kitchen is one kitchen). */
-  private vignetteAllows(m: SceneMemory, s: Pick<SceneState, 'now' | 'phase' | 'kitchenPlayed' | 'finished'>): boolean {
+  private vignetteAllows(m: SceneMemory, s: Pick<SceneState, 'now' | 'kitchenPlayed' | 'finished'>): boolean {
     if (m.kind !== 'vignette') return true;
     if (m.afterFinished && !(s.finished?.(m.afterFinished) ?? true)) return false;
     if (s.now - this.lastEnded < (this.lastTone === m.tone ? SAME_TONE_APART : VIGNETTE_APART)) return false;
     if (this.vignetteStarts.filter((at) => s.now - at < VIGNETTE_WINDOW).length >= VIGNETTES_IN_WINDOW) return false;
     if (m.group === 'kitchen' && s.kitchenPlayed) return false;
-    if (m.maxSeen !== undefined && (this.counts[m.id] ?? 0) >= m.maxSeen) return false;
+    if (this.seen(m.id) >= (m.maxSeen ?? Infinity)) return false;
     return true;
   }
 
   /** The version of a vignette this visitor meets (painted memories: by how often seen). */
   variantOf(id: string, s?: Pick<SceneState, 'variantCtx'>): string {
     const def = VIGNETTE_BY_ID.get(id);
-    const seen = this.counts[id] ?? 0;
+    const seen = this.seen(id);
     if (!def) {
       const m = MEMORY_BY_ID.get(id)!;
       return seen === 0 ? m.variants.first : m.variants.revisit[(seen - 1) % m.variants.revisit.length] ?? m.variants.first;
@@ -621,7 +626,7 @@ export class MemoryDirector {
     if (m.kind === 'vignette') return { type: 'vignette', id: m.id, phraseId: line, variant };
     // Which version of its voices is heard: from what the visitor has done, never by chance.
     const ctx = s.variantCtx?.() ?? FIRST_VISIT;
-    const chosen = chooseVoices(m.id, variant, { ...ctx, seen: this.counts[m.id] ?? 0 });
+    const chosen = chooseVoices(m.id, variant, { ...ctx, seen: this.seen(m.id) });
     const voices = chosen && this.available?.has(voicesId(m.id, variant, chosen)) ? chosen : null;
     if (voices) this.active.voiced = true;
     return { type: 'memory-scene', id: m.id, phraseId: m.phraseId, variant, minHold: m.minHold, maxHold: m.maxHold, voices: voices || undefined };
@@ -666,7 +671,7 @@ export class MemoryDirector {
     // A vignette unseen a second time: spent for this visit, but not heard (nothing counted, and
     // nothing left to come back). (A painting withdrawn twice counts: it was there to be seen.)
     if (!seen && VIGNETTE_BY_ID.has(id)) return false;
-    this.counts[id] = (this.counts[id] ?? 0) + 1;
+    this.counts[id] = this.seen(id) + 1;
     const def = VIGNETTE_BY_ID.get(id);
     if (def) {
       this.lastTone = def.tone;
