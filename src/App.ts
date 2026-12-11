@@ -971,8 +971,7 @@ export class App {
     const p = v.player;
     // (Paused until the sound is running again too: a sentence said into a suspended context is lost.)
     const paused = this.mode === 'settings' || document.hidden || (!!this.audio && this.audio.ctx.state !== 'running');
-    if (paused !== p.isPaused) paused ? p.pause() : p.resume();
-    const dt = this.vignetteClock.tick(performance.now() / 1000, this.audio?.ctx.currentTime ?? 0, this.audio?.ctx.state === 'running', paused);
+    const dt = this.stepClock(p, this.vignetteClock, paused, this.audio?.ctx.currentTime);
     // In settings, or with the sound stopped (a phone's call, a locked screen), for long: let it go
     // (its light runs on scene time and wouldn't wait).
     const held = this.mode === 'settings' || (!!this.audio && this.audio.ctx.state !== 'running');
@@ -1005,6 +1004,12 @@ export class App {
     const counts = readMemoryCounts();
     counts[h.id] = (counts[h.id] ?? 0) + 1;
     writeMemoryCounts(counts);
+  }
+
+  /** A playing memory's or vignette's pause kept in step with the room's; the seconds of it this frame (`now`: the audio clock's reading). */
+  private stepClock(p: { isPaused: boolean; pause(): void; resume(now?: number): void }, clock: MemoryClock, paused: boolean, now: number | undefined) {
+    if (paused !== p.isPaused) paused ? p.pause() : p.resume(now);
+    return clock.tick(performance.now() / 1000, now ?? 0, this.audio?.ctx.state === 'running', paused);
   }
 
   /** A vignette let go before its end, uncounted (it comes back, the same, another time). */
@@ -1138,9 +1143,7 @@ export class App {
       }
     } else l.downSince = null;
     const paused = this.mode === 'settings' || document.hidden || (down && !l.gaveUp);
-    const c = l.memory.controller;
-    if (paused !== c.isPaused) paused ? c.pause() : c.resume(now);
-    const dt = this.memoryClock.tick(performance.now() / 1000, now ?? 0, running, paused);
+    const dt = this.stepClock(l.memory.controller, this.memoryClock, paused, now);
     this.judgeMemoryAttention(l, dt);
     const frame = l.memory.step(dt, now);
     if (frame) this.showLiving(l, frame, dt);
@@ -1554,7 +1557,6 @@ export class App {
     else if (this.mode !== 'room') this.rig.enabled = false;
     this.rig.update(dt, this.room, this.chair.group.position);
 
-    // Attention.
     const cam = this.rig.camera;
     this.gazeId = this.text.attention(cam);
     const gazePhrase = this.text.phraseOf(this.gazeId);
@@ -1765,27 +1767,24 @@ export class App {
    */
   private viewPointOn(surface: Surface, level = false): { u: number; v: number } | undefined {
     const frame = this.room.frames[surface];
-    const wall = surface !== 'floor' && surface !== 'ceiling';
-    if (level && wall) {
-      const cam = this.rig.camera;
-      const dir = cam.getWorldDirection(new THREE.Vector3()).setY(0);
-      if (dir.lengthSq() > 1e-6) {
-        this.raycaster.set(new THREE.Vector3(cam.position.x, 1.35, cam.position.z), dir.normalize());
-        const hit = this.raycaster.intersectObject(frame.mesh, false)[0];
-        if (hit) {
-          const local = frame.group.worldToLocal(hit.point.clone());
-          return { u: local.x / this.room.scale + frame.size.w / 2, v: local.y + frame.size.h / 2 };
-        }
-      }
+    const cam = this.rig.camera;
+    const dir = cam.getWorldDirection(new THREE.Vector3()).setY(0);
+    const hitFrom = () => this.raycaster.intersectObject(frame.mesh, false)[0];
+    let hit: THREE.Intersection | undefined;
+    if (level && surface !== 'floor' && surface !== 'ceiling' && dir.lengthSq() > 1e-6) {
+      this.raycaster.set(new THREE.Vector3(cam.position.x, 1.35, cam.position.z), dir.normalize());
+      hit = hitFrom();
     }
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.rig.camera);
-    const hit = this.raycaster.intersectObject(frame.mesh, false)[0];
+    if (!hit) {
+      this.raycaster.setFromCamera(new THREE.Vector2(0, 0), cam);
+      hit = hitFrom();
+    }
     if (!hit) return undefined;
     const local = frame.group.worldToLocal(hit.point.clone());
-    const s = this.room.scale;
-    if (surface === 'floor') return { u: local.x / s + frame.size.w / 2, v: frame.size.h / 2 - local.y / s };
-    if (surface === 'ceiling') return { u: local.x / s + frame.size.w / 2, v: local.y / s + frame.size.h / 2 };
-    return { u: local.x / s + frame.size.w / 2, v: local.y + frame.size.h / 2 };
+    const s = this.room.scale, u = local.x / s + frame.size.w / 2;
+    if (surface === 'floor') return { u, v: frame.size.h / 2 - local.y / s };
+    if (surface === 'ceiling') return { u, v: local.y / s + frame.size.h / 2 };
+    return { u, v: local.y + frame.size.h / 2 };
   }
 
   private place(p: VoicePosition): VoicePlacement {
