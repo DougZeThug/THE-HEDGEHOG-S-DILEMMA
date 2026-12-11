@@ -1,6 +1,6 @@
 // A living memory, captured: the cereal memory on desktop and an emulated phone, from the
 // untouched wall to what stays after it (docs/memories.md). Each stage is held exactly (the
-// controller's scrub, as the editor does), so frames are the same on any machine.
+// controller's scrub), so frames are the same on any machine.
 //
 //   npm run build && npx vite preview --port 4173 &
 //   node tests/playtest/memories.mjs          (OUT=test-output/review/memories/run)

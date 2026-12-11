@@ -5,7 +5,7 @@ import { CueDispatch } from '../src/memory/cueDispatch';
 import { MemoryPlaybackController, type AudioSink } from '../src/memory/MemoryPlaybackController';
 import type { Marker, Sections, TimelineSource, Values } from '../src/memory/types';
 
-/** A linear stand-in for Theatre: reveal and opacity ramp over the emergence. */
+/** A linear stand-in for the authored timeline: reveal and opacity ramp over the emergence. */
 function fakeTimeline(sections: Sections, markers: Marker[] = []): TimelineSource & { disposed: boolean; positions: number[] } {
   const f = {
     sections,
@@ -295,7 +295,7 @@ describe('the playback controller: one clock, a clear lifecycle', () => {
     expect(c.state).toBe('withdrawing');
   });
 
-  it('scrubbing (the editor) never fires sound, in either direction', () => {
+  it('scrubbing (a held capture) never fires sound, in either direction', () => {
     const { c, audio } = controller();
     c.start();
     for (const p of [5, 18, 2, 23, 0]) c.scrub(p);

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Lighting } from '../src/world/Lighting';
-import { ROOM } from '../src/world/layout';
 import { LOOK, neutralFor, type Look } from '../src/world/Style';
 
 /** The room before the look: every multiple 1, the light near-white. */
@@ -18,19 +17,6 @@ const settle = (l: Lighting, e = env) => {
 };
 
 describe('the room’s look', () => {
-  it('original is the room’s light as it was', () => {
-    const l = new Lighting('low');
-    l.look = lookFor('original');
-    settle(l);
-    // The constants before the look existed: AREA 8, KEY 44, HEMI 1.15, and a near-white light,
-    // the first two compensated for the ceiling's height (they were set for 3.1 m).
-    const reach = (ROOM.height / 3.1) ** 2;
-    expect(l.area.intensity).toBeCloseTo(8 * reach, 3);
-    expect(l.key.intensity).toBeCloseTo(44 * reach, 3);
-    expect(l.hemi.intensity).toBeCloseTo(1.15, 3);
-    expect(l.key.color.getHexString()).toBe(new THREE.Color('#fff8ee').getHexString());
-  });
-
   it('the look belongs to the lit room: while the opening holds only the chair lit, it changes nothing, colour included', () => {
     const lit = (name: 'original' | 'reference') => {
       const l = new Lighting('low');

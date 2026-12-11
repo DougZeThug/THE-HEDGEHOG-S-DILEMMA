@@ -106,7 +106,12 @@ describe('inside a living memory', () => {
       inside.begin(4, reduced);
       rig.faceToward(new THREE.Vector3(3, 1.6, 0));
       for (let e = 0; e <= 1; e += 0.05) step(e, { reduced, approach: reduced ? undefined : e });
-      expect((rig as unknown as { lookGoal: unknown }).lookGoal, `reduced ${reduced}`).toBeNull();
+      // Handed back, the view stays where it is: it does not ease on toward the old tap.
+      rig.enabled = true;
+      const yaw = rig.yaw, pitch = rig.pitch;
+      for (let t = 0; t < 3; t += 1 / 60) rig.update(1 / 60, { halfW: 3.2, halfD: 3.2 } as Room, new THREE.Vector3(0, 0, -10));
+      expect(rig.yaw, `reduced ${reduced}`).toBeCloseTo(yaw, 6);
+      expect(rig.pitch, `reduced ${reduced}`).toBeCloseTo(pitch, 6);
     }
   });
 
@@ -313,7 +318,7 @@ describe('the way in, in the App\'s order', () => {
       most = Math.max(most, Math.hypot(a.rig.pos.x - x, a.rig.pos.z - z));
     }
     expect(most).toBeLessThan(0.02);
-    // Held (the editor, a capture): exactly where the curve is.
+    // Held (a capture): exactly where the curve is.
     const b = app();
     b.until(5, { held: true });
     const c = app();
@@ -332,9 +337,11 @@ describe('a tap that walks a seated visitor over', () => {
     rig.frameOpening(16 / 9);
     const target = new THREE.Vector3(0, 0.9, -3);
     rig.attend(target, 1);
-    const goal = (rig as unknown as { goal: THREE.Vector3 }).goal;
-    const aim = (rig as unknown as { lookGoal: { pitch: number } }).lookGoal;
-    const standing = Math.atan2(target.y - 1.58, Math.hypot(target.x - goal.x, target.z - goal.z));
-    expect(aim.pitch).toBeCloseTo(standing, 6);
+    for (let t = 0; t < 15; t += 1 / 60) rig.update(1 / 60, { halfW: 3.2, halfD: 3.2 } as Room, new THREE.Vector3(0, 0, 10));
+    // Arrived and standing, the target is in the middle of the view (aimed from the seated eye,
+    // it sat about 0.18 rad off).
+    const centred = Math.atan2(target.y - rig.eyeHeight, Math.hypot(target.x - rig.pos.x, target.z - rig.pos.z));
+    expect(rig.eyeHeight).toBeCloseTo(1.58, 2);
+    expect(Math.abs(rig.pitch - centred)).toBeLessThan(0.02);
   });
 });

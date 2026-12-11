@@ -16,8 +16,7 @@ import manifest from '../public/memories/woodland/manifest.json';
 
 // The woodland memory (docs/reviews/2026-10-woodland.md): its people's involuntary life, the
 // rules it composes by, the way into it, and its ending: a cut, on one frame. Since 2026-10-24 the
-// afternoon plays a film (scripts/woodland-film/); the painted rig it played before is kept
-// (dormant), and what is tested of it here is the rig itself, on its own 53 s timeline (`RIG`).
+// afternoon plays a film (scripts/woodland-film/).
 /** The film's frame at a timeline's values (src/memory/living/FilmScene.ts `frameAt`). */
 const frameOf = (v: Record<string, number>) => Math.max(0, Math.min(WOODLAND_FILM.frames - 1, Math.floor((v['scene.film'] ?? 0) * WOODLAND_FILM.fps + 1e-6)));
 
@@ -407,11 +406,6 @@ describe('the afternoon as a film: its shots at their own speed, the two of them
   it('their hands: nothing is heard of them', () => {
     expect(def.markers.some((m) => m.label === 'sfx:grass')).toBe(false);
     expect(Object.keys(def.cues('afternoon').cues)).not.toContain('sfx:grass');
-  });
-
-  it('the rig is not played: nothing of it is keyed on the committed timeline', () => {
-    const tracks = def.seed('afternoon').tracks;
-    for (const k of Object.keys(tracks)) expect(/^(figure:|scene\.(shot|people|life|breeze|dusk|colour))/.test(k), k).toBe(false);
   });
 
   it('what a screen reader is told of it: only what is seen, in order, at least 3.5 s apart, to whoever sees it', () => {

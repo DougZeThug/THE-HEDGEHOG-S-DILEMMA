@@ -401,7 +401,7 @@ describe("the woodland's cut, driven as the App drives it (one reading of the au
      *  opened on takes (frames are uneven: QA measured the cut 0.3 s out from one). */
     pause?: [number, number];
     pauseFrame?: number;
-    /** Held by hand (the editor) at 30 s, at this position, then played on. */
+    /** Held by hand (a capture) at 30 s, at this position, then played on. */
     seek?: number;
     /** Let go (looked away from) at this position. */
     letGo?: number;
