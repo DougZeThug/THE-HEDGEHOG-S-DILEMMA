@@ -77,7 +77,13 @@ export class MemoryAudio implements AudioSink {
   /** Sources fading out for a pause. */
   private fading = new Set<Live>();
 
-  constructor(private host: MemoryAudioHost, private sheet: CueSheet, private markers: Marker[], seed = 1) {
+  private host: MemoryAudioHost;
+  private sheet: CueSheet;
+  private markers: Marker[];
+  constructor(host: MemoryAudioHost, sheet: CueSheet, markers: Marker[], seed = 1) {
+    this.host = host;
+    this.sheet = sheet;
+    this.markers = markers;
     const c = host.ctx;
     this.room = c.createConvolver();
     this.room.buffer = host.impulse(sheet.room[0], sheet.room[1], seed);

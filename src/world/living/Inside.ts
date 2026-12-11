@@ -100,12 +100,21 @@ export class Inside {
   private seed = 0;
   private scale = 1;
 
+  private readonly rig: CameraRig;
+  private readonly window: MemoryWindow;
+  readonly immersion: Immersion;
+  private readonly post: Post;
   constructor(
-    private readonly rig: CameraRig,
-    private readonly window: MemoryWindow,
-    readonly immersion: Immersion,
-    private readonly post: Post,
-  ) {}
+    rig: CameraRig,
+    window: MemoryWindow,
+    immersion: Immersion,
+    post: Post,
+  ) {
+    this.rig = rig;
+    this.window = window;
+    this.immersion = immersion;
+    this.post = post;
+  }
 
   /** The visitor's look and walk belong to the memory now. */
   get locked(): boolean {

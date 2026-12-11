@@ -237,7 +237,11 @@ export class Policy {
   private reTapId: string | null = null;
   private sawEbb: number | null = null;
 
-  constructor(readonly g: Genome, private r: Rng) {
+  readonly g: Genome;
+  private r: Rng;
+  constructor(g: Genome, r: Rng) {
+    this.g = g;
+    this.r = r;
     this.writeAt = r.range(60, Math.max(90, g.session * 0.7));
     this.nextManner = g.manner;
   }

@@ -17,7 +17,10 @@ export class MemoryClock {
   private lastAudio: number | null = null;
   private lastReal: number | null = null;
 
-  constructor(private readonly cap = Infinity) {}
+  private readonly cap: number;
+  constructor(cap = Infinity) {
+    this.cap = cap;
+  }
 
   /**
    * @param real   performance.now() / 1000

@@ -55,8 +55,12 @@ export class EventScheduler<T> {
 
   /** The gap after one of the room's own events before the next (a number, or drawn each time). */
   private nextRoomGap: number;
+  majorGap: number;
+  private roomGap: number | (() => number);
   /** Never two of the room's own events at once: the next is kept until the gap has passed. */
-  constructor(public majorGap = 7, private roomGap: number | (() => number) = 2.5) {
+  constructor(majorGap = 7, roomGap: number | (() => number) = 2.5) {
+    this.majorGap = majorGap;
+    this.roomGap = roomGap;
     this.nextRoomGap = typeof roomGap === 'number' ? roomGap : 0;
   }
 

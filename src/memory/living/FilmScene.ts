@@ -156,7 +156,9 @@ export class FilmScene {
   /** Its close shots (its own frames, from–to): `choose` says 1 inside one (src/memory/living/woodlandFilm.ts). */
   private readonly close: [number, number][];
 
-  constructor(readonly art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] }) {
+  readonly art: FilmArt;
+  constructor(art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] }) {
+    this.art = art;
     this.target = livingTarget(o.width, o.height);
     this.reduced = o.reduced;
     this.close = o.close ?? [];

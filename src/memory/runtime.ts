@@ -364,7 +364,9 @@ export interface PlayOptions {
 export class LivingMemory {
   readonly controller: MemoryPlaybackController;
 
-  constructor(readonly prepared: Prepared, o: PlayOptions) {
+  readonly prepared: Prepared;
+  constructor(prepared: Prepared, o: PlayOptions) {
+    this.prepared = prepared;
     const { def, timeline } = prepared;
     this.controller = new MemoryPlaybackController({
       timeline,

@@ -28,7 +28,14 @@ export class CueDispatch {
   private fired = new Set<string>();
   private last: number | null = null;
 
-  constructor(readonly markers: Marker[], readonly lookahead = 0.3, readonly tolerance = 0.12) {}
+  readonly markers: Marker[];
+  readonly lookahead: number;
+  readonly tolerance: number;
+  constructor(markers: Marker[], lookahead = 0.3, tolerance = 0.12) {
+    this.markers = markers;
+    this.lookahead = lookahead;
+    this.tolerance = tolerance;
+  }
 
   private id(m: Marker): string {
     return `${m.label}@${m.position.toFixed(3)}`;

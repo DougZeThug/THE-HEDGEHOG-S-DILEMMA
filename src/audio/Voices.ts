@@ -189,7 +189,12 @@ export class Voices {
   /** Where the most recent voice came from (for inspection in the browser playtest). */
   lastSource: Source | null = null;
 
-  constructor(private a: AudioEngine, private base = './voices/') {}
+  private a: AudioEngine;
+  private base: string;
+  constructor(a: AudioEngine, base = './voices/') {
+    this.a = a;
+    this.base = base;
+  }
 
   async loadManifest() {
     this.manifest = await fetchJson(this.base + 'manifest.json');

@@ -39,7 +39,13 @@ export class VignettePlayer {
   private mode: 'natural' | 'interrupt' | null = null;
   private paused = false;
 
-  constructor(readonly def: VignetteDef, readonly variant: string, private host: VignetteHost, seed = 1) {
+  readonly def: VignetteDef;
+  readonly variant: string;
+  private host: VignetteHost;
+  constructor(def: VignetteDef, variant: string, host: VignetteHost, seed = 1) {
+    this.def = def;
+    this.variant = variant;
+    this.host = host;
     this.score = def.variants[variant] ?? def.variants.first;
     const markers = scoreMarkers(this.score);
     this.dispatch = new CueDispatch(markers, 0.3);

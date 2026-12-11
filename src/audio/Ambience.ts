@@ -42,7 +42,9 @@ export class Ambience {
    */
   readonly score = { hum: 1, vent: 1, outside: 1, drone: 1 };
 
-  constructor(private a: AudioEngine) {
+  private a: AudioEngine;
+  constructor(a: AudioEngine) {
+    this.a = a;
     const c = a.ctx;
     const bus = a.buses.ambience;
 

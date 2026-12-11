@@ -86,7 +86,9 @@ export class SituationRunner {
   maxActive = 2;
   startGap = 40;
 
-  constructor(readonly repertoire: SituationDef[]) {
+  readonly repertoire: SituationDef[];
+  constructor(repertoire: SituationDef[]) {
+    this.repertoire = repertoire;
     this.pending = [...repertoire];
   }
 

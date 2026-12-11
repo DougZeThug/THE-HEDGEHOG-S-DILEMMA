@@ -20,7 +20,10 @@ export class Captions {
   private wordsUntil = 0;
   private lastWords: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
 
-  constructor(private el: HTMLElement) {}
+  private el: HTMLElement;
+  constructor(el: HTMLElement) {
+    this.el = el;
+  }
 
   get enabled() {
     return this._enabled;

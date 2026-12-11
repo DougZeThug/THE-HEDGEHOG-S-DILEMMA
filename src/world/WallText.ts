@@ -371,7 +371,9 @@ export class WallText {
   /** Told once when the writing in the air goes: rubbed out by someone coming close, or simply fading. */
   onAirGone: ((how: 'approach' | 'faded', at: THREE.Vector3) => void) | null = null;
 
-  constructor(private room: Room, seed: number) {
+  private room: Room;
+  constructor(room: Room, seed: number) {
+    this.room = room;
     // The drawings already on the walls have their places first: nothing is written over them.
     this.drawingPlaces = drawingSpots(DRAWINGS);
     ({ placements: this.placements, layout: this.layout } = layoutPhrases(PHRASES, (p) => measureText(p.text, p.hand, p.size), seed, [...this.drawingPlaces.values()]));

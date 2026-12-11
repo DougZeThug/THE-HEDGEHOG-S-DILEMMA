@@ -34,7 +34,9 @@ export class Music {
   private motifs = new Map<Mood, number[]>();
   private playingUntil = 0;
 
-  constructor(private a: AudioEngine) {
+  private a: AudioEngine;
+  constructor(a: AudioEngine) {
+    this.a = a;
     const c = a.ctx;
     this.out = c.createGain();
     this.out.gain.value = 0.32;
