@@ -29,7 +29,7 @@ import { ROOM } from './world/layout';
 import { Director, returnYaw } from './state/Director';
 import type { Cue, VoicePosition } from './state/cues';
 import type { Surface } from './content/types';
-import { PHRASE_BY_ID, PHRASES } from './content/phrases';
+import { PHRASE_BY_ID } from './content/phrases';
 import { THRESHOLD_LINES } from './content/relations';
 import { AudioEngine } from './audio/AudioEngine';
 import { Ambience } from './audio/Ambience';
@@ -78,14 +78,11 @@ export class App {
   visits = readVisits();
   private clock = new THREE.Clock();
   private time = 0;
-  private enteredAt = 0;
   private gazeId: string | null = null;
   private gazeChair = false;
   private raycaster = new THREE.Raycaster();
-  private debugEl = $('debug');
-  private debug = new URLSearchParams(location.search).has('debug');
+  /** Frames per second, smoothed (read by the browser playtests). */
   private fps = 60;
-  private lastDebug = 0;
   private hintShown = false;
   private touchHintShown = false;
   /** The visitor has touched writing or the chair at least once. */
@@ -227,10 +224,6 @@ export class App {
     this.rig = new CameraRig(innerWidth / innerHeight);
     const forced = params.get('situations')?.split(',').map((s) => s.trim()).filter(Boolean);
     const trace = this.visits > 0 ? readTrace() : null;
-    // Design experiments for inspection (`?exp=a,b`): only those this build defines.
-    const wanted = params.get('exp')?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
-    const unknown = wanted.filter((e) => !Director.EXPERIMENTS.includes(e));
-    if (unknown.length) console.warn(`[hedgehog] no such experiment: ${unknown.join(', ')} (defined: ${Director.EXPERIMENTS.join(', ') || 'none'})`);
     this.director = new Director({
       seed,
       visits: this.visits + 1,
@@ -239,7 +232,6 @@ export class App {
       answer: this.visits > 0 ? readHeartAnswer() : null,
       memoryCounts: readMemoryCounts(),
       situations: forced,
-      experiments: wanted,
       // Is a piece of writing in view (the heart's line is found, never written in front of them).
       inView: (id) => {
         // (The heart's answer is read once it is all there: not while the hand is still writing it.)
@@ -281,7 +273,6 @@ export class App {
     addEventListener('resize', () => this.onResize());
     this.bindInput();
     this.bindUI();
-    if (this.debug) this.debugEl.hidden = false;
     (window as unknown as { __hedgehog: unknown }).__hedgehog = this;
 
     // Warm up behind the black threshold: compile every shader now (with every light present,
@@ -390,7 +381,6 @@ export class App {
       this.audio = null;
     }
     this.applyPrefs();
-    this.enteredAt = this.time;
     // Focus the room itself (a labelled region a screen reader names); Skip is a tab away.
     $('skip').hidden = false;
     $('stage').tabIndex = -1;
@@ -1418,7 +1408,6 @@ export class App {
   private prepareVoiceLine(ev: Extract<ScoreEvent, { kind: 'voice' }>): string | null {
     const key = `opening:${ev.phrase}`;
     if (this.text.items.has(key)) return key;
-    void ev.besideOf;
     // To the right of the chair at about eye height, well below the cornice: in frame from the
     // door on a phone held upright (the wall's u runs west to east from its west end).
     const c = this.chair.group.position;
@@ -1641,7 +1630,6 @@ export class App {
     }
 
     this.post.render();
-    if (this.debug && this.time - this.lastDebug > 0.25) this.updateDebug();
   }
 
   // ─────────────────────────────── cues ───────────────────────────────
@@ -2659,20 +2647,5 @@ export class App {
       for (const c of this.director.tick(step, input, this.room.facing(this.rig.yaw))) this.apply(c.cue);
       this.text.update(step, this.time, cam, this.director.env, this.text.attention(cam), this.director.visitor.gazeFor);
     }
-    this.enteredAt = Math.min(this.enteredAt, this.time - 30);
-  }
-
-  private updateDebug() {
-    this.lastDebug = this.time;
-    const s = this.director.snapshot();
-    const peak = this.audio ? this.audio.peakDb().toFixed(1) : 'off';
-    this.debugEl.textContent =
-      `fps ${this.fps.toFixed(0)}  peak ${peak} dBFS  scale ${this.room.scale.toFixed(3)}  phrases ${PHRASES.length}  assets ${this.voices?.assetCount ?? 0}\n` +
-      `phase ${s.phase}  gaze ${this.gazeId ?? '-'}${this.gazeChair ? ' [chair]' : ''}\n` +
-      `visitor ${JSON.stringify(s.visitor)}\nfield ${JSON.stringify(s.field)}\nmotifs ${JSON.stringify(s.memory.strength)} formed ${s.memory.formed.join(',')}\n` +
-      `env ${JSON.stringify(Object.fromEntries(Object.entries(this.director.env).map(([k, v]) => [k, +v.toFixed(2)])))}\n` +
-      `situations ${JSON.stringify(s.situations)}\n` +
-      `met again ${s.encounters.join(' ')}\n` +
-      `pending\n  ${s.pending.join('\n  ')}\nrecent\n  ${s.recent.join('\n  ')}`;
   }
 }
