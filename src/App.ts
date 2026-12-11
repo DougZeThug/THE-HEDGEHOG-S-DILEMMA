@@ -40,8 +40,7 @@ import VOICE_TIMINGS from './content/voice-timings.json';
 import { Captions } from './ui/Captions';
 import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpeningSeen, writeOpeningSeen, readMemoryCounts, writeMemoryCounts, readTrace, writeTrace, readHeartAnswer, writeHeartAnswer, type Prefs } from './ui/prefs';
 import { SCENE_BY_PHRASE, SCENE_MEMORIES } from './content/memories';
-import { LocalInterpreter } from './interpret/LocalInterpreter';
-import type { Interpreter } from './interpret/Interpreter';
+import { interpret } from './interpret/interpret';
 import { clamp } from './core/math';
 import { hashString } from './core/rng';
 
@@ -74,7 +73,6 @@ export class App {
   music: Music | null = null;
   voices: Voices | null = null;
   captions = new Captions($('captions'));
-  interpreter: Interpreter = new LocalInterpreter();
   prefs: Prefs = loadPrefs();
   mode: Mode = 'threshold';
   visits = readVisits();
@@ -2473,7 +2471,7 @@ export class App {
     const form = $<HTMLFormElement>('contribute-form');
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      void this.submitContribution();
+      this.submitContribution();
     });
     // Keep the room's keys from firing while typing.
     $('contribute-input').addEventListener('keydown', (e) => {
@@ -2600,14 +2598,13 @@ export class App {
     this.renderer.domElement.focus();
   }
 
-  private async submitContribution() {
+  private submitContribution() {
     const inp = $<HTMLInputElement>('contribute-input');
     const text = inp.value.replace(/\s+/g, ' ').trim().slice(0, 140);
     inp.value = '';
     this.closeContribute();
     if (!text) return;
-    const it = await this.interpreter.interpret(text);
-    this.director.contribute(text, it);
+    this.director.contribute(text, interpret(text));
   }
 
   // ─────────────────────────────── leaving ───────────────────────────────

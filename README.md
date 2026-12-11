@@ -232,7 +232,7 @@ src/
                 ventilation, outside, unresolved drone), Music (generative piano-like
                 phrases that sometimes stop before resolving), Voices (recorded assets →
                 synthesised formant whispers/murmurs/laughter/humming → optional browser speech)
-  interpret/    schema.ts (validated Interpretation), LocalInterpreter, Interpreter interface
+  interpret/    interpret.ts: a visitor's words read locally into dimensions, related phrases, gestures
   ui/           preferences, captions
   App.ts        wiring: input, cues → world/audio, UI, departure/return
 ```

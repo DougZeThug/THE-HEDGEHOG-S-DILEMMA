@@ -7,7 +7,7 @@ import type { TimedCue, Cue } from '../src/state/cues';
 import type { Surface } from '../src/content/types';
 import { PHRASES, PHRASE_BY_ID } from '../src/content/phrases';
 import { layoutPhrases, layoutToWorld, ROOM } from '../src/world/layout';
-import { interpretLocally } from '../src/interpret/LocalInterpreter';
+import { interpret } from '../src/interpret/interpret';
 import { keptWord, HUM_NOTE, nextRoom } from '../src/state/situations/library';
 
 // Geometry without a browser: the same layout, approximate font metrics.
@@ -212,7 +212,7 @@ describe('situation: erosion', () => {
     expect(keptWord(text)).toBe('miss');
     const v = new Visit(['erosion']);
     v.run(10, { x: 0, z: 1.5 });
-    v.d.contribute(text, interpretLocally(text));
+    v.d.contribute(text, interpret(text));
     const erode = v.run(300, { x: 0, z: 2.6, facing: 'south' }, (c) => c.cue.type === 'erode');
     expect(erode).toBeTruthy();
     expect(erode!.cue.type === 'erode' && erode!.cue.keep).toBe('miss');
@@ -227,10 +227,10 @@ describe('situation: erosion', () => {
   it('writing again while it waits begins it again with the newer words', () => {
     const v = new Visit(['erosion']);
     v.run(10, { x: 0, z: 1.5 });
-    v.d.contribute('the blue kitchen', interpretLocally('the blue kitchen'));
+    v.d.contribute('the blue kitchen', interpret('the blue kitchen'));
     // Stay at that wall, so the first contribution cannot be rubbed out yet.
     v.run(150, { x: 0, z: 1.5, facing: 'north' });
-    v.d.contribute('my grandmother laughing', interpretLocally('my grandmother laughing'));
+    v.d.contribute('my grandmother laughing', interpret('my grandmother laughing'));
     const erode = v.run(400, { x: 0, z: 2.6, facing: 'south' }, (c) => c.cue.type === 'erode');
     expect(erode && erode.cue.type === 'erode' && erode.cue).toMatchObject({ key: 'contrib:2', keep: 'grandmother' });
   });
@@ -239,7 +239,7 @@ describe('situation: erosion', () => {
     const v = new Visit(['erosion']);
     v.run(10, { x: 0, z: 1.5 });
     const text = 'the blue kitchen';
-    v.d.contribute(text, interpretLocally(text));
+    v.d.contribute(text, interpret(text));
     v.d.forgetContributions();
     v.run(300, { x: 0, z: 2.6, facing: 'south' });
     expect(v.cues.some((c) => c.cue.type === 'erode')).toBe(false);

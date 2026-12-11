@@ -9,7 +9,7 @@ import { Rng } from '../../src/core/rng';
 import { FIELD_KEYS, type FieldValues } from '../../src/state/EmotionalField';
 import type { Surface } from '../../src/content/types';
 import type { Cue, TimedCue } from '../../src/state/cues';
-import type { Interpretation } from '../../src/interpret/schema';
+import type { Interpretation } from '../../src/interpret/interpret';
 import { classify, facingOf, nearWall, readable, memorySpan, vignetteSpan, type Kind } from './measure';
 
 /**

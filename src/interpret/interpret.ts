@@ -2,8 +2,17 @@ import { DIMENSIONS, type Dimension, type DimVector } from '../content/types';
 import { LEXICON } from '../content/relations';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import { affinity } from '../state/PhraseSelector';
-import type { Interpreter } from './Interpreter';
-import { validateInterpretation, type Gesture, type Interpretation } from './schema';
+
+/** What the room may do with a visitor's words besides writing them (it never replies). */
+export type Gesture = 'quiet' | 'revealRelated' | 'distantRecollection' | 'temperatureShift' | 'rearrange';
+
+export interface Interpretation {
+  dims: DimVector;
+  related: string[];
+  contradictions: string[];
+  gestures: Gesture[];
+  intensity: number;
+}
 
 export function tokenize(text: string): string[] {
   return text
@@ -32,7 +41,7 @@ function stemLookup(w: string): DimVector | undefined {
  * address, negation and theme, maps them to dimensions with authored weights, and finds
  * phrases on the walls that rhyme with — or quietly contradict — what was offered.
  */
-export function interpretLocally(text: string): Interpretation {
+export function interpret(text: string): Interpretation {
   const raw = text.trim().slice(0, 280);
   const lower = raw.toLowerCase();
   const tokens = tokenize(raw);
@@ -52,7 +61,7 @@ export function interpretLocally(text: string): Interpretation {
     if (negated) acc.contradiction += 0.35;
   }
 
-  let tense: Interpretation['tense'] = 'none';
+  let tense: 'past' | 'present' | 'future' | 'none' = 'none';
   if (/\b(used to|back then|when i was|anymore|remember|was|were|had|did)\b/.test(lower)) tense = 'past';
   else if (/\b(will|going to|someday|one day|tomorrow)\b/.test(lower)) tense = 'future';
   else if (/\b(am|is|are|now|today)\b/.test(lower)) tense = 'present';
@@ -91,17 +100,10 @@ export function interpretLocally(text: string): Interpretation {
   for (const id of related) for (const c of PHRASE_BY_ID.get(id)?.contradicts ?? []) if (!contradictions.includes(c) && !related.includes(c)) contradictions.push(c);
 
   const intensity = Math.min(1, 0.25 + hits * 0.12 + raw.length / 300);
-  const g: Gesture[] = ['writeOnWall', 'quiet', 'revealRelated'];
+  const g: Gesture[] = ['quiet', 'revealRelated'];
   if ((dims.nostalgia ?? 0) + (dims.grief ?? 0) > 0.6 || tense === 'past') g.push('distantRecollection');
   if ((dims.contradiction ?? 0) > 0.25 || question || contradictions.length) g.push('rearrange');
   if (hits > 0) g.push('temperatureShift');
 
-  return validateInterpretation({ dims, related, contradictions: contradictions.slice(0, 2), gestures: g, intensity, tense, question })!;
-}
-
-export class LocalInterpreter implements Interpreter {
-  readonly name = 'local';
-  async interpret(text: string): Promise<Interpretation> {
-    return interpretLocally(text);
-  }
+  return { dims, related, contradictions: contradictions.slice(0, 2), gestures: g, intensity };
 }
