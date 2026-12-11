@@ -81,7 +81,7 @@ export class MemoryPlaybackController {
   /** Back from a pause: the frame it resumes on doesn't move (its sound comes back from there). */
   private still = false;
 
-  private o: PlaybackOptions;
+  private readonly o: PlaybackOptions;
   constructor(o: PlaybackOptions) {
     this.o = o;
     // (Handed out up to 0.75 s ahead: the sound is sent ahead of the picture by up to 0.3 s, and

@@ -78,8 +78,8 @@ const GradeShader = {
 
 export class Post {
   readonly composer: EffectComposer;
-  private grade: ShaderPass;
-  private cur = { sat: 1, dark: 0 };
+  private readonly grade: ShaderPass;
+  private readonly cur = { sat: 1, dark: 0 };
   /** 1 = full white, 0 = the room. */
   white = 0;
   /** 1 = the black of the title card (the opening), 0 = the room. */

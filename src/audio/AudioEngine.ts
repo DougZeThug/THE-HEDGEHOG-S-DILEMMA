@@ -34,10 +34,10 @@ export class AudioEngine {
    * ringing in the reverb decays.)
    */
   readonly musicReverb: GainNode;
-  private revSmall: ConvolverNode;
-  private revLarge: ConvolverNode;
-  private revSmallGain: GainNode;
-  private revLargeGain: GainNode;
+  private readonly revSmall: ConvolverNode;
+  private readonly revLarge: ConvolverNode;
+  private readonly revSmallGain: GainNode;
+  private readonly revLargeGain: GainNode;
   private readonly analyser: AnalyserNode;
   /** Whole-mix stage for pausing (settings open); independent of silences. */
   readonly pause: GainNode;

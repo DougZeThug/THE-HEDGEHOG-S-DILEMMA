@@ -268,7 +268,7 @@ export class MemoryWindow {
   /** Where the whole painting is on its wall (group metres), as last placed. */
   readonly painting = { cx: 0, cy: 0, w: 0, h: 0 };
   /** Where the painting is on its wall now (group metres), and its scale from painting metres. */
-  private at = { cx: 0, cy: 0, scale: 1 };
+  private readonly at = { cx: 0, cy: 0, scale: 1 };
   private kelvinAt = -1;
   private readonly kelvinRgb = new THREE.Vector3();
   private placed: Anchor | null = null;

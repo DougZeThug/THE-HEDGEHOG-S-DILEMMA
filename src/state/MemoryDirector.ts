@@ -123,7 +123,7 @@ export type OfferPick = SceneMemory & { reink?: boolean; key?: string };
 const FIRST_VISIT: Omit<VariantContext, 'seen'> = { visits: 1, field: {}, motifs: [], withdrew: false };
 
 export class MemoryDirector {
-  private tracks = new Map<string, Track>();
+  private readonly tracks = new Map<string, Track>();
   /** `voiced`: a painted memory begun with overheard voices of its own. */
   active: { id: string; since: number; voiced?: boolean } | null = null;
   private cooldownUntil = -Infinity;
@@ -131,7 +131,7 @@ export class MemoryDirector {
   /** When the last memory (any) ended; kitchen-light's too, reported by the Director. */
   lastEnded = -Infinity;
   /** When each vignette of this visit began. */
-  private vignetteStarts: number[] = [];
+  private readonly vignetteStarts: number[] = [];
   /** The tone of the last vignette heard this visit. */
   private lastTone: string | null = null;
   /** Vignettes whose voices are recorded and approved (null: all, as in tests and previews). */

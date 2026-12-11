@@ -224,7 +224,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
   for (const s0 of strokes) {
     if (s0.length < 2) continue;
     // No line goes where it was meant to: a slight bow, and ends that stop short or run on.
-    const s = s0.slice() as P[];
+    const s = s0.slice();
     // Never more than a centimetre past, so nothing runs off the bake's margin.
     const run = (a: P, b: P, f: number): P => {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]);

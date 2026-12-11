@@ -62,14 +62,14 @@ export class Lighting {
   /** Warmth left behind at a place on the floor (not at the chair). */
   readonly residue: THREE.PointLight;
   private residueFade: { amount: number; start: number; seconds: number } | null = null;
-  private keyBase = new THREE.Vector3(PANEL.x, ROOM.height - 0.06, PANEL.z);
-  private cur = { intensity: 1, warmth: 0, drift: 0, glow: 0.2, extraWarm: 0, extraCold: 0 };
+  private readonly keyBase = new THREE.Vector3(PANEL.x, ROOM.height - 0.06, PANEL.z);
+  private readonly cur = { intensity: 1, warmth: 0, drift: 0, glow: 0.2, extraWarm: 0, extraCold: 0 };
   private flash: { kind: 'warm' | 'cold'; amount: number; until: number; start: number } | null = null;
   /** The room's look (Style.ts): light levels and colour at rest. */
   look: Look = LOOK;
-  private neutral = new THREE.Color();
-  private col = new THREE.Color();
-  private white = new THREE.Color(0xffffff);
+  private readonly neutral = new THREE.Color();
+  private readonly col = new THREE.Color();
+  private readonly white = new THREE.Color(0xffffff);
   /**
    * The opening score's hold on each light (1 = as the room has it). The key light can start
    * narrower, so at first only the chair and the floor under it are lit — never narrower than
@@ -96,7 +96,7 @@ export class Lighting {
    * Set every frame a memory holds it; let go, it eases back on its own.
    */
   readonly memoryShadow = { amount: 0, lamp: 1, at: new THREE.Vector3(0, 1.2, -ROOM.halfD) };
-  private heldShadow = { amount: 0, lamp: 1 };
+  private readonly heldShadow = { amount: 0, lamp: 1 };
   /** How much the room's light is night now (0..1): set every frame a memory holds it, eased. */
   night = 0;
   private nightHeld = 0;
@@ -410,8 +410,8 @@ export class Lighting {
 
   /** The key light or the chair changed since the shadow map was last drawn. */
   shadowDirty = true;
-  private shadowSig = new Float64Array(11).fill(Infinity);
-  private sigNow = new Float64Array(11);
-  private rel = new THREE.Vector3();
-  private flat = new THREE.Vector3();
+  private readonly shadowSig = new Float64Array(11).fill(Infinity);
+  private readonly sigNow = new Float64Array(11);
+  private readonly rel = new THREE.Vector3();
+  private readonly flat = new THREE.Vector3();
 }

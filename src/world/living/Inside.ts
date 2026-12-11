@@ -3,7 +3,7 @@ import { angleDiff, smoothstep as smooth } from '../../core/math';
 import type { CameraRig } from '../CameraRig';
 import type { MemoryWindow } from '../MemoryWindow';
 import type { Post } from '../Post';
-import { Immersion, projectQuad, visiblePart, type Edge } from './Immersion';
+import { type Immersion, projectQuad, visiblePart, type Edge } from './Immersion';
 
 /**
  * Going into a living memory, and coming back (docs/reviews/2026-10-woodland.md). The memory's

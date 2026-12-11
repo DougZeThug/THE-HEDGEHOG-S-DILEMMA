@@ -220,7 +220,7 @@ export function renderCicadas(): Float32Array<ArrayBuffer>[] {
   const x = new Float32Array(Math.ceil(TIMES.length * RATE));
   const T = TIMES;
   const level = (t: number) => 0.5 + 0.5 * smooth(T.inside[0], T.inside[1], t);
-  T.near.forEach(([a, b], i) => cicada(x, { ...NEAR, seed: NEAR.seed + i }, a, b, level));
+  for (const [i, [a, b]] of T.near.entries()) cicada(x, { ...NEAR, seed: NEAR.seed + i }, a, b, level);
   normalise([x], -45);
   return [x];
 }
@@ -322,6 +322,6 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
 export async function synthWoods(ctx: BaseAudioContext, kind: WoodsKind): Promise<AudioBuffer> {
   const ch = kind === 'cicadas' ? renderCicadas() : await renderWoods();
   const buf = ctx.createBuffer(ch.length, ch[0].length, RATE);
-  ch.forEach((c, i) => buf.copyToChannel(c, i));
+  for (const [i, c] of ch.entries()) buf.copyToChannel(c, i);
   return buf;
 }

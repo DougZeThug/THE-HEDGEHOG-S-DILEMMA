@@ -48,7 +48,7 @@ const SODIUM = new THREE.Vector3(1.0, 0.56, 0.2);
 export const STREET_GENTLE = 0.4;
 
 export class StreetLight {
-  private u = {
+  private readonly u = {
     uGain: { value: 0 },
     uX: { value: 0 },
     uHalf: { value: HALF },

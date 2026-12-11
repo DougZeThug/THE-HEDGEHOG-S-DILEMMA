@@ -146,5 +146,5 @@ export function cueKind(label: string): CueKind | null {
 export function soundOf(cues: Cues, label: string): Sound | null {
   const kind = cueKind(label);
   const cue: Cue | undefined = cues[label];
-  return kind && cue ? ({ kind, cue } as Sound) : null;
+  return kind && cue ? { kind, cue } : null;
 }

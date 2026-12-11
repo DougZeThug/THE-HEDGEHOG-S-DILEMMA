@@ -89,7 +89,7 @@ export interface DirectorOptions {
 
 /** Typed lines are written by hand in pencil. */
 const handOf = (p: Phrase): Hand => (p.hand === 'typed' ? 'pencil' : p.hand);
-type ScheduleOpts = { major?: boolean; key?: string; ttl?: number; priority?: number };
+interface ScheduleOpts { major?: boolean; key?: string; ttl?: number; priority?: number }
 /** The ways the room can be too busy for something. */
 type Busy = 'major' | 'intense' | 'attending' | 'holding' | 'crowded' | 'aftermath';
 const BUSY: Record<Busy, (d: Director) => boolean> = {
@@ -144,7 +144,7 @@ export class Director {
   // The room's own things are spaced 4–7 s apart, never at a fixed pulse (its own seeded draw, so
   // the visit's other choices are unchanged by it).
   readonly scheduler = new EventScheduler<{ cue: Cue; rule: string }>(7, () => this.roomGap());
-  private gapRng = new Rng(1);
+  private readonly gapRng = new Rng(1);
   private releaseStep = 0;
   /**
    * The gap before the room's next own event. After a memory's aftermath the room comes back
@@ -171,17 +171,17 @@ export class Director {
   private readonly owned: Set<string>;
   lastContrib: ContributionTrace | null = null;
   readonly geometry: (id: string) => PhraseGeometry | undefined;
-  private inView: (phraseId: string) => boolean;
-  private annotationsUsed = new Set<string>();
-  private recontextsUsed = new Set<string>();
+  private readonly inView: (phraseId: string) => boolean;
+  private readonly annotationsUsed = new Set<string>();
+  private readonly recontextsUsed = new Set<string>();
   /** How many beats of each phrase's arc have been played. */
-  private played = new Map<string, number>();
+  private readonly played = new Map<string, number>();
   /** Beats waiting for room to play, while their meeting lasts: phrase id → give up at. */
-  private heldBeats = new Map<string, number>();
+  private readonly heldBeats = new Map<string, number>();
   /** Lines that have migrated to a wall that isn't theirs: phrase id → wall. */
   readonly strays = new Map<string, Surface>();
   private heldMoved = false;
-  private strayAnchors = new Set<string>();
+  private readonly strayAnchors = new Set<string>();
   private spokenFirstApproach = false;
   private stillStage = 0;
   /** Seconds of stillness that is not reading (reading has its own answers). */
@@ -190,7 +190,7 @@ export class Director {
   private stillCycles = 0;
   private stillVoiceOwed = false;
   /** Which recorded reading of each line has been heard, so a second hearing can be a different one. */
-  private heard = new Map<string, string>();
+  private readonly heard = new Map<string, string>();
   private reheard = false;
   /** The hesitation motif's reply, declined when it formed and still owed. */
   private hesitationOwed = false;
@@ -264,12 +264,12 @@ export class Director {
   private longLookAt: string | null = null;
   private lastAttentionVoice = -Infinity;
   private creaks = 0;
-  private tappedAt = new Map<string, number>();
+  private readonly tappedAt = new Map<string, number>();
   private lastTapAt = -Infinity;
-  private fragHeard = new Map<string, number>();
+  private readonly fragHeard = new Map<string, number>();
   private prevGaze: { id: string | null; held: number } = { id: null, held: 0 };
   /** Per-cooldown jitter, re-rolled each time it is used, so periodic rules don't beat in time. */
-  private jitter = new Map<string, number>();
+  private readonly jitter = new Map<string, number>();
   private transformAt = Infinity;
   private lastSeenWithdraw = -Infinity;
   private chairNudges = 0;
@@ -288,9 +288,9 @@ export class Director {
   private lastRespondKind: string | null = null;
   private nearVoices = 0;
   /** Stillness thresholds differ from visit to visit, so waiting is never a ladder. */
-  private stillAt: [number, number, number, number];
-  private stillVoice: boolean;
-  private stillMusic: boolean;
+  private readonly stillAt: [number, number, number, number];
+  private readonly stillVoice: boolean;
+  private readonly stillMusic: boolean;
 
   /**
    * The design experiments this build defines (docs/reviews/2026-11-core-loop.md, 2026-11-emotional-arc.md).
@@ -892,13 +892,13 @@ export class Director {
     if (!held && v.deepStillFor > 0 && (!v.gazeId || v.gazeFor > 6)) this.stillClock += dt;
     // Each time stillness has been answered and broken, it is answered later.
     const k = 1 + 0.5 * Math.min(3, this.stillCycles);
-    this.stillAt.forEach((at, i) => {
+    for (const [i, at] of this.stillAt.entries()) {
       if (this.stillClock > at * k && this.stillStage <= i && !held) {
         this.stillStage = i + 1;
         this.stillRung[i]();
       }
       if (i === 1) this.stillVoiceDue();
-    });
+    }
   }
 
   /** What each rung of stillness brings: writing only for someone standing still; perhaps more, and a voice owed; a silence; music, or humming. */
@@ -1142,14 +1142,14 @@ export class Director {
     // What accumulates stays: the room remembers it.
     this.accumulating.add(id);
   }
-  private accumulating = new Set<string>();
+  private readonly accumulating = new Set<string>();
   /** Ordinary lines written on another wall than their own. */
-  private moved = new Set<string>();
+  private readonly moved = new Set<string>();
   /** Lines the opening left unfinished on the wall. */
-  private unfinished = new Set<string>();
+  private readonly unfinished = new Set<string>();
   /** Lines kept off the walls for the rest of the visit: their own place is beside the line written
    *  where the woodland's painting was, and written there they would run on from it (decision 137). */
-  private keptBack = new Set<string>();
+  private readonly keptBack = new Set<string>();
   keepBack(ids: readonly string[]): void {
     for (const id of ids) this.keptBack.add(id);
   }
@@ -1606,7 +1606,7 @@ export class Director {
   // (docs/reviews/2026-11-emotional-arc.md)
 
   /** The wall a memory's line (the kitchen light's, or another's) last found no room on, and when. */
-  private noRoom = new Map<'kitchen' | 'scene', { surface: Surface; at: number }>();
+  private readonly noRoom = new Map<'kitchen' | 'scene', { surface: Surface; at: number }>();
   /** Facing the wall it found no room on, within the minute (it isn't tried again there yet). */
   private roomless(k: 'kitchen' | 'scene'): boolean {
     const n = this.noRoom.get(k);
@@ -2302,7 +2302,7 @@ export class Director {
     this.drawn.delete(id);
     this.drawAgainAt = this.now + 60;
   }
-  private drawRetried = new Set<string>();
+  private readonly drawRetried = new Set<string>();
   private drawAgainAt = 0;
 
   /** The world could not find room for a piece of writing: let it be tried again later. */

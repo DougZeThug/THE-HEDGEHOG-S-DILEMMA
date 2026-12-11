@@ -80,7 +80,7 @@ const SHEAR = 0.55;
 const SLIDE = 0.04;
 
 export class MemoryLight {
-  private uniforms = {
+  private readonly uniforms = {
     uEnv: { value: 0 },
     /** How much brighter the lit plaster gets, in linear light before tone mapping (about 3000 K). */
     uGain: { value: 0.6 },

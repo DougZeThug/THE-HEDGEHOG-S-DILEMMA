@@ -115,7 +115,7 @@ function syllabify(text: string): Syllable[] {
   const out: Syllable[] = [];
   const words = text.toLowerCase().replace(/[^a-z.,?!' ]/g, ' ').split(/\s+/).filter(Boolean);
   for (const raw of words) {
-    const punct = /[.?!]$/.test(raw) ? 0.42 : /,$/.test(raw) ? 0.22 : 0.05;
+    const punct = /[.?!]$/.test(raw) ? 0.42 : raw.endsWith(',') ? 0.22 : 0.05;
     const w = raw.replace(/[^a-z']/g, '');
     const groups = w.match(/[aeiouy]+/g) ?? ['@'];
     // silent final e
@@ -124,7 +124,7 @@ function syllabify(text: string): Syllable[] {
     groups.forEach((g, i) => {
       const c = onsets[i] ?? '';
       const onset: Syllable['onset'] = /^(s|sh|f|th|h|z|ch|v)/.test(c) ? 'fric' : /^[pbtdkgc]/.test(c) ? 'plos' : 'none';
-      const v = g.includes('ee') || g === 'y' || g[0] === 'i' ? 'i' : g[0] === 'a' ? 'a' : g[0] === 'e' ? 'e' : g[0] === 'o' ? (g.includes('u') ? 'u' : 'o') : g[0] === 'u' ? 'u' : '@';
+      const v = g.includes('ee') || g === 'y' || g.startsWith('i') ? 'i' : g.startsWith('a') ? 'a' : g.startsWith('e') ? 'e' : g.startsWith('o') ? (g.includes('u') ? 'u' : 'o') : g.startsWith('u') ? 'u' : '@';
       out.push({ vowel: v, onset, stress: i === 0, pauseAfter: i === groups.length - 1 ? punct : 0 });
     });
   }
@@ -176,12 +176,12 @@ export class Voices {
    * unchanged.
    */
   private preview: Record<string, string[]> = {};
-  private buffers = new Map<string, Promise<AudioBuffer | null>>();
+  private readonly buffers = new Map<string, Promise<AudioBuffer | null>>();
   /** Per-file gain that brings recordings to a common loudness (they arrive at arbitrary levels). */
-  private norm = new Map<string, number>();
-  private voiced = new WeakMap<AudioBuffer, number>();
-  private tagged = new Map<string, GainNode[]>();
-  private rng = new Rng(31);
+  private readonly norm = new Map<string, number>();
+  private readonly voiced = new WeakMap<AudioBuffer, number>();
+  private readonly tagged = new Map<string, GainNode[]>();
+  private readonly rng = new Rng(31);
   private active = 0;
   speechFallback = false;
   /** When (performance.now() seconds) the room's last voice finishes sounding, wordless ones too. */
@@ -189,8 +189,8 @@ export class Voices {
   /** Where the most recent voice came from (for inspection in the browser playtest). */
   lastSource: Source | null = null;
 
-  private a: AudioEngine;
-  private base: string;
+  private readonly a: AudioEngine;
+  private readonly base: string;
   constructor(a: AudioEngine, base = './voices/') {
     this.a = a;
     this.base = base;
@@ -481,7 +481,7 @@ export class Voices {
     for (const s of syl) {
       const d = st.syll * (s.stress ? 1.15 : 0.9) * r.range(0.9, 1.1);
       const fm = VOWELS[s.vowel] ?? VOWELS['@'];
-      bank.forEach((bp, i) => bp.frequency.setTargetAtTime(fm[i] * st.formantShift * r.range(0.95, 1.05), t, 0.025));
+      for (const [i, bp] of bank.entries()) bp.frequency.setTargetAtTime(fm[i] * st.formantShift * r.range(0.95, 1.05), t, 0.025);
       const lvl = 1 - st.stressAmt + (s.stress ? st.stressAmt : 0) * r.range(0.8, 1);
       if (s.onset === 'fric') {
         fricG.gain.setValueAtTime(0, t);
@@ -516,7 +516,7 @@ export class Voices {
     g.gain.setTargetAtTime(0, t + d * 0.6, d * 0.2);
     const sum = c.createGain();
     sum.gain.value = 0.6;
-    vowel.forEach((f, i) => {
+    for (const [i, f] of vowel.entries()) {
       const bp = c.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.value = f;
@@ -524,7 +524,7 @@ export class Voices {
       const fg = c.createGain();
       fg.gain.value = [1, 0.6, 0.3][i];
       o.connect(bp).connect(fg).connect(sum);
-    });
+    }
     const n = this.a.noiseSource();
     const hg = c.createGain();
     hg.gain.setValueAtTime(0.08 * lvl, t);

@@ -25,7 +25,7 @@ export class CameraRig {
   pos = new THREE.Vector3(0.15, 0, 2.55);
   yaw = 0.06;
   pitch = -0.06;
-  private vel = new THREE.Vector2();
+  private readonly vel = new THREE.Vector2();
   /** Walking (not just turning or breathing). */
   get moving(): boolean {
     return Math.hypot(this.vel.x, this.vel.y) > 0.15;
@@ -73,7 +73,7 @@ export class CameraRig {
   keys = new Set<string>();
   /** Analogue move from touch: x = turn, y = forward. */
   touchMove = new THREE.Vector2();
-  private chair = new THREE.Vector3();
+  private readonly chair = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(62, aspect, 0.03, 40);
@@ -182,7 +182,7 @@ export class CameraRig {
   get restingEye(): THREE.Vector3 {
     return this.restingEyeV.set(this.pos.x, this.eye, this.pos.z);
   }
-  private restingEyeV = new THREE.Vector3();
+  private readonly restingEyeV = new THREE.Vector3();
 
   update(dt: number, room: Room, chairPos: THREE.Vector3) {
     this.chair.copy(chairPos);

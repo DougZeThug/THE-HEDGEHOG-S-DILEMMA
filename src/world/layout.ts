@@ -114,7 +114,7 @@ export type Measure = (p: Phrase) => { w: number; h: number };
 
 export class SurfaceLayout {
   readonly placed = new Map<Surface, Placement[]>();
-  private rng: Rng;
+  private readonly rng: Rng;
   constructor(rng: Rng) {
     this.rng = rng;
     for (const s of Object.keys(CLUSTERS) as Surface[]) this.placed.set(s, []);

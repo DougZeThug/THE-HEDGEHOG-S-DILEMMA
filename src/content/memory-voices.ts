@@ -145,9 +145,9 @@ export function withVoices(
   const cues: Record<string, Cue> = { ...sheet.cues };
   for (const [label, gainDb] of Object.entries(v.gains ?? {})) if (cues[label]) cues[label] = { ...cues[label], gainDb };
   const out = markers.filter((m) => !mute.has(m.label));
-  v.beats.forEach((b, i) => {
+  for (const [i, b] of v.beats.entries()) {
     const line = def.lines.find((l) => l.id === b.line);
-    if (!line) return;
+    if (!line) continue;
     const label = `voice:${line.id}@${i}`;
     const asset = memoryLineKey(def, line);
     const cut = b.end === 'cut';
@@ -156,7 +156,7 @@ export function withVoices(
       stopAfter: b.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker),
     };
     out.push({ label, position: b.at });
-  });
+  }
   out.sort((a, b) => a.position - b.position);
   return { sheet: { ...sheet, cues }, markers: out };
 }

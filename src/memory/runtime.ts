@@ -141,7 +141,7 @@ async function loadLayer(url: string, o: { living?: boolean; data?: boolean } = 
   // ImageBitmaps ignore the texture's flipY and premultiply flags: ask for both when decoding.
   // Premultiplied, so transparent edges never filter to a dark fringe.
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: o.data ? 'none' : 'premultiply', colorSpaceConversion: 'none' });
-  const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
+  const texture = new THREE.Texture(bitmap);
   texture.flipY = false;
   texture.colorSpace = THREE.NoColorSpace; // composited in sRGB in the shader, as painted
   if (o.living) {
@@ -166,7 +166,7 @@ function colourTimes(bitmap: ImageBitmap): ((u: number, v: number) => number) | 
   const w = 96, h = 54;
   try {
     // (An offscreen canvas where there is one with a 2D context, else a page canvas.)
-    const off = typeof OffscreenCanvas !== 'undefined' ? (new OffscreenCanvas(w, h).getContext('2d') as OffscreenCanvasRenderingContext2D | null) : null;
+    const off = typeof OffscreenCanvas !== 'undefined' ? (new OffscreenCanvas(w, h).getContext('2d')) : null;
     const x = off ?? Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
     if (!x) {
       console.warn('living memory: no 2D canvas to read its order map; the writing under it stays');
@@ -250,9 +250,9 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
   const url = (file: string, sfx = suffix) => `${base}${def.art}/${file}${sfx}.webp`;
   const settled = await Promise.allSettled(wallLayers.map((l) => loadLayer(url(l.file))));
   const loaded: { texture: THREE.Texture; bitmap: ImageBitmap; name: string; kind: LayerKind }[] = [];
-  settled.forEach((r, i) => {
+  for (const [i, r] of settled.entries()) {
     if (r.status === 'fulfilled') loaded.push({ ...r.value, name: wallLayers[i].name, kind: wallLayers[i].kind });
-  });
+  }
   const extra: { texture: THREE.Texture; bitmap: ImageBitmap }[] = [];
   let scene: FilmScene | null = null;
   const letGo = () => {

@@ -248,11 +248,11 @@ export function toCueSheet(
   // second's right), wherever each is placed; one voice alone is centred.
   const order: string[] = Object.keys(def.speakers);
   const side = (speaker: string): 'left' | 'right' | undefined => (order.length < 2 ? undefined : order.indexOf(speaker) === 0 ? 'left' : 'right');
-  score.events.forEach((e, i) => {
+  for (const [i, e] of score.events.entries()) {
     const label = labelOf(e, i);
     if ('line' in e) {
       const line = def.lines.find((l) => l.id === e.line);
-      if (!line) return;
+      if (!line) continue;
       const cut = e.end === 'cut';
       const asset = keyOf(line);
       cues[label] = {
@@ -264,7 +264,7 @@ export function toCueSheet(
     } else if ('bed' in e) {
       cues[label] = { asset: e.asset, take: e.take, gainDb: e.gainDb, place: e.place ?? { at: 'anchor' }, fadeIn: e.fadeIn ?? 2, fadeOut: e.fadeOut ?? 3, lowpass: e.lowpass, caption: e.caption };
     }
-  });
+  }
   return { room: def.room, cues };
 }
 

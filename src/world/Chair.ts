@@ -268,7 +268,7 @@ function tessellateTop(g: THREE.BufferGeometry, n: number): THREE.BufferGeometry
   const names = ['position', 'normal', 'uv'] as const;
   const size = { position: 3, normal: 3, uv: 2 };
   const out: Record<string, number[]> = { position: [], normal: [], uv: [] };
-  const at = (name: (typeof names)[number], v: number) => Array.from({ length: size[name] }, (_, k) => src.attributes[name].array[v * size[name] + k] as number);
+  const at = (name: (typeof names)[number], v: number) => Array.from({ length: size[name] }, (_, k) => src.attributes[name].array[v * size[name] + k]);
   for (let t = 0; t < src.attributes.position.count; t += 3) {
     const flat = [0, 1, 2].every((k) => Math.abs(src.attributes.position.getY(t + k) - 0.5) < 1e-6);
     if (!flat) {
@@ -309,10 +309,10 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), wear = new Float32Array(n);
   let o = 0;
   for (const g of geos) {
-    pos.set(g.attributes.position.array as Float32Array, o * 3);
-    nor.set(g.attributes.normal.array as Float32Array, o * 3);
-    uv.set(g.attributes.uv.array as Float32Array, o * 2);
-    if (g.attributes.wear) wear.set(g.attributes.wear.array as Float32Array, o);
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    uv.set(g.attributes.uv.array, o * 2);
+    if (g.attributes.wear) wear.set(g.attributes.wear.array, o);
     o += g.attributes.position.count;
   }
   const out = new THREE.BufferGeometry();

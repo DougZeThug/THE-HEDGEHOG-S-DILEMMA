@@ -25,7 +25,7 @@ const LASTING = /^(bed|music):/;
 const LATE_ONE_SHOT = 3;
 
 export class CueDispatch {
-  private fired = new Set<string>();
+  private readonly fired = new Set<string>();
   private last: number | null = null;
 
   readonly markers: Marker[];

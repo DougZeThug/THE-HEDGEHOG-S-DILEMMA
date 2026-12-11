@@ -47,7 +47,7 @@ export class EventScheduler<T> {
   private lastMajorAt = -Infinity;
   private lastRoomAt = -Infinity;
   private lastRoomGroup: string | undefined;
-  private cooldowns = new Map<string, number>();
+  private readonly cooldowns = new Map<string, number>();
   /** Events that expired (could not fire in time) on the last tick. */
   expired: T[] = [];
   /** The events that came due on the last tick, by payload (to put one back as it was). */
@@ -56,7 +56,7 @@ export class EventScheduler<T> {
   /** The gap after one of the room's own events before the next (a number, or drawn each time). */
   private nextRoomGap: number;
   majorGap: number;
-  private roomGap: number | (() => number);
+  private readonly roomGap: number | (() => number);
   /** Never two of the room's own events at once: the next is kept until the gap has passed. */
   constructor(majorGap = 7, roomGap: number | (() => number) = 2.5) {
     this.majorGap = majorGap;

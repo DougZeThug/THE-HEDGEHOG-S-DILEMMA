@@ -32,7 +32,7 @@ const TAIL = 1.5;
 export class VignettePlayer {
   readonly score: Score;
   readonly audio: MemoryAudio;
-  private dispatch: CueDispatch;
+  private readonly dispatch: CueDispatch;
   position = 0;
   private started = false;
   private releasedAt: number | null = null;
@@ -41,7 +41,7 @@ export class VignettePlayer {
 
   readonly def: VignetteDef;
   readonly variant: string;
-  private host: VignetteHost;
+  private readonly host: VignetteHost;
   constructor(def: VignetteDef, variant: string, host: VignetteHost, seed = 1) {
     this.def = def;
     this.variant = variant;

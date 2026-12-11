@@ -28,13 +28,13 @@ const MOODS: Record<Mood, MoodDef> = {
 };
 
 export class Music {
-  private out: GainNode;
-  private send: GainNode;
-  private rng = new Rng(2024);
-  private motifs = new Map<Mood, number[]>();
+  private readonly out: GainNode;
+  private readonly send: GainNode;
+  private readonly rng = new Rng(2024);
+  private readonly motifs = new Map<Mood, number[]>();
   private playingUntil = 0;
 
-  private a: AudioEngine;
+  private readonly a: AudioEngine;
   constructor(a: AudioEngine) {
     this.a = a;
     const c = a.ctx;

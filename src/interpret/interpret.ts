@@ -47,7 +47,7 @@ export function interpret(text: string): Interpretation {
   const tokens = tokenize(raw);
   const acc: Record<Dimension, number> = Object.fromEntries(DIMENSIONS.map((d) => [d, 0])) as Record<Dimension, number>;
   const add = (v: DimVector, k = 1) => {
-    for (const d of DIMENSIONS) if (v[d]) acc[d] += v[d]! * k;
+    for (const d of DIMENSIONS) if (v[d]) acc[d] += v[d] * k;
   };
 
   let hits = 0;

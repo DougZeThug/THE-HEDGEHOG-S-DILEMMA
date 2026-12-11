@@ -262,16 +262,16 @@ export function handAt(plan: WritePlan, now: number): number {
 export function speechPlan(text: string, words: [number, number][], speech: [number, number][], audioStart: number, speedUp = 1.3): Segment[] {
   const out: Segment[] = [];
   let free = -Infinity;
-  wordRanges(text).forEach(([i0, i1], k) => {
+  for (const [k, [i0, i1]] of wordRanges(text).entries()) {
     const hw = words[k];
-    if (!hw) return;
+    if (!hw) continue;
     const s = audioStart + (speech[i0]?.[0] ?? 0);
     const e = audioStart + (speech[i1 - 1]?.[1] ?? 0);
     const start = Math.max(s, free);
     const end = start + Math.max(e - s, (hw[1] - hw[0]) / speedUp);
     out.push([start, end, hw[0], hw[1]]);
     free = end + 0.04;
-  });
+  }
   return out;
 }
 
@@ -353,13 +353,13 @@ const idle = (f: () => void) => ((globalThis as { requestIdleCallback?: (f: () =
 
 export class WallText {
   readonly items = new Map<string, TextItem>();
-  private lines = new Map<string, LineItem>();
-  private layout: SurfaceLayout;
-  private placements: Map<string, Placement>;
-  private drawingPlaces: Map<string, Placement>;
+  private readonly lines = new Map<string, LineItem>();
+  private readonly layout: SurfaceLayout;
+  private readonly placements: Map<string, Placement>;
+  private readonly drawingPlaces: Map<string, Placement>;
   private lastScale = 1;
-  private lineTex: THREE.CanvasTexture[];
-  private geo = new THREE.PlaneGeometry(1, 1);
+  private readonly lineTex: THREE.CanvasTexture[];
+  private readonly geo = new THREE.PlaneGeometry(1, 1);
   reducedMotion = false;
   /** How much faint writing is strengthened (the look's, with the room's light; 1 = as written). */
   faintBoost = 1;
@@ -371,7 +371,7 @@ export class WallText {
   /** Told once when the writing in the air goes: rubbed out by someone coming close, or simply fading. */
   onAirGone: ((how: 'approach' | 'faded', at: THREE.Vector3) => void) | null = null;
 
-  private room: Room;
+  private readonly room: Room;
   constructor(room: Room, seed: number) {
     this.room = room;
     // The drawings already on the walls have their places first: nothing is written over them.
@@ -623,7 +623,7 @@ export class WallText {
     return shadow;
   }
 
-  private tmp = new THREE.Vector3();
+  private readonly tmp = new THREE.Vector3();
   /** Cast the words' quad from the light onto the floor (every frame: the light drifts, the words bob). */
   private projectShadow(text: Ink, s: AirShadow) {
     text.updateMatrixWorld();

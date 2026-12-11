@@ -130,7 +130,7 @@ export class VisitorModel {
   }
   private initialised = false;
   /** The last second of where they were (which way they were going as they came near the chair). */
-  private trail: { t: number; jump: boolean; x: number; z: number }[] = [];
+  private readonly trail: { t: number; jump: boolean; x: number; z: number }[] = [];
   private stopRun = 0;
 
   update(dt: number, inp: VisitorInput): void {

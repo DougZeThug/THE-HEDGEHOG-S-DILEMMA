@@ -243,9 +243,9 @@ export class Room {
     this.setScale(1);
   }
 
-  private well: THREE.Mesh;
-  private wellColour = new THREE.Color(0xffffff);
-  private ceilingEmissive = new THREE.Color(0x23262a);
+  private readonly well: THREE.Mesh;
+  private readonly wellColour = new THREE.Color(0xffffff);
+  private readonly ceilingEmissive = new THREE.Color(0x23262a);
   private ceilingLit = 1;
 
   /** The look's share of the room: the ceiling's bounce, the plaster's relief. */
@@ -261,10 +261,10 @@ export class Room {
   }
   private ceilingBounce = 1;
   private panelGlow = 1;
-  private weathering: THREE.MeshStandardMaterial[] = [];
+  private readonly weathering: THREE.MeshStandardMaterial[] = [];
   /** What stretches along a wall as the room's scale changes (the trim and the weathering), and the corner seams kept at the walls' ends. */
-  private stretched: THREE.Object3D[] = [];
-  private corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
+  private readonly stretched: THREE.Object3D[] = [];
+  private readonly corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
   private warmth = 0;
 
   /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass, its well, the ceiling's bounce. */
@@ -323,7 +323,7 @@ export class Room {
   }
 
   /** A line darkest at one edge, fading out across the strip: a crisp core, gone by its far side. */
-  private static lipMaterial = new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 });
+  private static readonly lipMaterial = new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 });
   private static seams: Partial<Record<'top' | 'bottom' | 'left' | 'right' | 'contact', THREE.MeshStandardMaterial>> = {};
   private static seam(which: 'top' | 'bottom' | 'left' | 'right' | 'contact'): THREE.MeshStandardMaterial {
     const cached = Room.seams[which];

@@ -30,7 +30,7 @@ export class EmotionalField {
   private exposurePeak = 0;
 
   nudge(delta: Partial<FieldValues>): void {
-    for (const k of FIELD_KEYS) if (delta[k]) this.impulse[k] = clamp(this.impulse[k] + delta[k]!, -1, 1);
+    for (const k of FIELD_KEYS) if (delta[k]) this.impulse[k] = clamp(this.impulse[k] + delta[k], -1, 1);
   }
 
   update(dt: number, vis: VisitorModel, mem: Memory, phase: Phase): void {

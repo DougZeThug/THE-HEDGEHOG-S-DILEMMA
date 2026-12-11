@@ -21,16 +21,16 @@ const DRONE_CHORDS = [
 ];
 
 export class Ambience {
-  private hum: GainNode;
-  private vent: GainNode;
-  private ventFilter: BiquadFilterNode;
-  private outside: GainNode;
-  private outsideFilter: BiquadFilterNode;
-  private swell: GainNode;
-  private drone: GainNode;
-  private droneFilter: BiquadFilterNode;
-  private droneOsc: OscillatorNode[] = [];
-  private rng = new Rng(77);
+  private readonly hum: GainNode;
+  private readonly vent: GainNode;
+  private readonly ventFilter: BiquadFilterNode;
+  private readonly outside: GainNode;
+  private readonly outsideFilter: BiquadFilterNode;
+  private readonly swell: GainNode;
+  private readonly drone: GainNode;
+  private readonly droneFilter: BiquadFilterNode;
+  private readonly droneOsc: OscillatorNode[] = [];
+  private readonly rng = new Rng(77);
   private nextSwell = 25;
   private nextChord = 50;
   private chordIx = 0;
@@ -42,7 +42,7 @@ export class Ambience {
    */
   readonly score = { hum: 1, vent: 1, outside: 1, drone: 1 };
 
-  private a: AudioEngine;
+  private readonly a: AudioEngine;
   constructor(a: AudioEngine) {
     this.a = a;
     const c = a.ctx;
@@ -60,14 +60,14 @@ export class Ambience {
     humDepth.gain.value = 1;
     humDepth.connect(this.hum);
     const amps = [0.5, 0.32, 0.12, 0.08, 0.035];
-    amps.forEach((amp, i) => {
+    for (const [i, amp] of amps.entries()) {
       const o = c.createOscillator();
       o.frequency.value = 60 * (i + 1) * (1 + (i % 2 ? 0.0015 : 0));
       const g = c.createGain();
       g.gain.value = amp;
       o.connect(g).connect(humDepth);
       o.start();
-    });
+    }
     // flutter
     const lfo = c.createOscillator();
     lfo.frequency.value = 0.13;
@@ -181,12 +181,12 @@ export class Ambience {
       if (next === this.chordIx) next = (next + 1) % DRONE_CHORDS.length;
       this.chordIx = next;
       const now = a.ctx.currentTime;
-      this.droneOsc.forEach((o, i) => {
+      for (const [i, o] of this.droneOsc.entries()) {
         const note = DRONE_CHORDS[next][Math.floor(i / 2)];
         o.frequency.cancelScheduledValues(now);
         o.frequency.setValueAtTime(o.frequency.value, now);
         o.frequency.exponentialRampToValueAtTime(mtof(note), now + 9 + i * 0.7);
-      });
+      }
     }
   }
 }

@@ -328,7 +328,7 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, m
   const whole = new Uint8Array(W * H);
   for (let p = 0; p < W * H; p++) whole[p] = pre[p * 4 + 3];
   const wordIx = new Int32Array(text.length).fill(0);
-  ranges.forEach(([a, b], k) => wordIx.fill(k, a, b));
+  for (const [k, [a, b]] of ranges.entries()) wordIx.fill(k, a, b);
   const bake = bakeStrokes(whole, W, H, boxes, tm, (i) => wordIx[i]);
   const data = packInk(W, H, bake.time, Math.max(1e-3, bake.duration), (p) => img[p * 4 + 3]);
   return { tex: inkTexture(data, W, H), w: m.w, h: m.h, words: bake.words, duration: bake.duration };

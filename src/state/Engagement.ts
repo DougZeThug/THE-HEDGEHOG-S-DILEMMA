@@ -47,7 +47,7 @@ export class Engagement {
   /** Signals raised on the current tick. */
   fresh: Signal[] = [];
   private seenApproaches = 0;
-  private seenReturns = new Map<string, number>();
+  private readonly seenReturns = new Map<string, number>();
   private kneelNoted = false;
   private kneelEpisode = 0;
   private yawWindow: { t: number; d: number }[] = [];

@@ -79,7 +79,7 @@ export class SituationRunner {
   readonly pending: SituationDef[];
   readonly active: Active[] = [];
   readonly finished: { id: string; at: number; how: string; stage: string }[] = [];
-  private claims = new Map<Channel, string>();
+  private readonly claims = new Map<Channel, string>();
   private lastStart = -Infinity;
   /** Last time any situation held the 'beyond' channel. */
   lastBeyond = -Infinity;

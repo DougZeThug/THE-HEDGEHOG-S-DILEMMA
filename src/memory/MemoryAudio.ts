@@ -58,10 +58,10 @@ const SILENT = 1e-4;
 const stopAfterOf = (s: Sound) => (s.kind === 'bed' ? undefined : s.cue.stopAfter);
 
 export class MemoryAudio implements AudioSink {
-  private buffers = new Map<string, AudioBuffer>();
-  private live = new Set<Live>();
-  private room: ConvolverNode;
-  private wet: GainNode;
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly live = new Set<Live>();
+  private readonly room: ConvolverNode;
+  private readonly wet: GainNode;
   private released = false;
   /** Let go at its natural close (not interrupted): its going's own cues still begin. */
   private releasedNaturally = false;
@@ -73,12 +73,12 @@ export class MemoryAudio implements AudioSink {
   private spoken: { text: string; side: VoiceCue['side']; end: number }[] = [];
   private disposed = false;
   /** Captions still to come, each with its sound: kept, shown or dropped with it. */
-  private timers = new Map<ReturnType<typeof setTimeout>, { f: () => void; l: Live }>();
+  private readonly timers = new Map<ReturnType<typeof setTimeout>, { f: () => void; l: Live }>();
   /** Sources fading out for a pause. */
-  private fading = new Set<Live>();
+  private readonly fading = new Set<Live>();
 
-  private host: MemoryAudioHost;
-  private sheet: CueSheet;
+  private readonly host: MemoryAudioHost;
+  private readonly sheet: CueSheet;
   private markers: Marker[];
   constructor(host: MemoryAudioHost, sheet: CueSheet, markers: Marker[], seed = 1) {
     this.host = host;

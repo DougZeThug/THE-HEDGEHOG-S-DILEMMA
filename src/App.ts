@@ -125,7 +125,7 @@ interface Vignette extends Held {
   heldSince: number | null;
 }
 
-type LivingFrame = { t: number; state: Lifecycle; position: number; final: Record<string, number> };
+interface LivingFrame { t: number; state: Lifecycle; position: number; final: Record<string, number> }
 
 /**
  * `?vignette=<id>[&variant=<v>]`, or `?memory=<id>[&variant=<v>][&voices=<version>]` (a painted
@@ -165,20 +165,20 @@ export class App {
   prefs: Prefs = loadPrefs();
   mode: Mode = 'threshold';
   visits = readVisits();
-  private clock = new THREE.Clock();
+  private readonly clock = new THREE.Clock();
   private time = 0;
   private gazeId: string | null = null;
   private gazeChair = false;
-  private raycaster = new THREE.Raycaster();
+  private readonly raycaster = new THREE.Raycaster();
   /** Frames per second, smoothed (read by the browser playtests). */
   private fps = 60;
   /** The hints already shown (each at most once a visit). */
-  private hinted = new Set<'controls' | 'walk' | 'touch'>();
+  private readonly hinted = new Set<'controls' | 'walk' | 'touch'>();
   /** The visitor has touched writing or the chair at least once. */
   private touched = false;
   /** The visitor has dragged on the screen (so knows how to move). */
   private dragged = false;
-  private touch = matchMedia('(pointer: coarse)').matches;
+  private readonly touch = matchMedia('(pointer: coarse)').matches;
   private tabIndex = 0;
   private departTimer = 0;
   /** When the visitor left (wall clock): leaving plays the opening backwards. */
@@ -193,14 +193,14 @@ export class App {
   private living: Living | null = null;
   /** Going into a living memory and back (src/world/living/Inside.ts). */
   private inside!: Inside;
-  private memoryClock = new MemoryClock();
+  private readonly memoryClock = new MemoryClock();
   private memoryGen = 0;
   private vignette: Vignette | null = null;
-  private vignetteClock = new MemoryClock(1);
+  private readonly vignetteClock = new MemoryClock(1);
   private vignetteGen = 0;
   /** A preview asked for in the address (`previewFromUrl`), and when it plays (wall clock), once the room is open. */
   private preview = previewFromUrl();
-  private prefetched = new Set<string>();
+  private readonly prefetched = new Set<string>();
   private memoryRuntime: Promise<typeof import('./memory/runtime')> | null = null;
   private memoryKey: string | null = null;
   /** How far the memory's light washes its line this frame. */
@@ -1337,14 +1337,14 @@ export class App {
     this.applyLevels(lv);
     if (lv.title <= 0.001 && t > 1) $('threshold').hidden = true;
     if (o.skip) return;
-    o.score.events.forEach((ev, i) => {
-      if (o.fired.has(i) || t < ev.at) return;
-      if (ev.kind === 'handoff' && wallClock() < this.voiceUntil) return;
+    for (const [i, ev] of o.score.events.entries()) {
+      if (o.fired.has(i) || t < ev.at) continue;
+      if (ev.kind === 'handoff' && wallClock() < this.voiceUntil) continue;
       // The laugh only after the hand has stopped and the stop has been held.
-      if (ev.kind === 'voice' && ev.afterStop !== undefined && wallClock() < this.writeDoneAt + ev.afterStop) return;
+      if (ev.kind === 'voice' && ev.afterStop !== undefined && wallClock() < this.writeDoneAt + ev.afterStop) continue;
       o.fired.add(i);
       this.performOpening(ev);
-    });
+    }
     // Nobody is held: whatever happens, the room is theirs within 40 s.
     if (t > Math.max(40, o.score.handoff + 5)) this.finishOpening();
   }
@@ -1476,11 +1476,11 @@ export class App {
     const o = this.opening;
     if (!o || o.skip) return;
     const t = wallClock() - o.start;
-    o.score.events.forEach((ev, i) => {
-      if (o.fired.has(i)) return;
+    for (const [i, ev] of o.score.events.entries()) {
+      if (o.fired.has(i)) continue;
       o.fired.add(i);
       if (ev.kind === 'prepare' || ev.kind === 'write') this.performOpening(ev, true);
-    });
+    }
     o.skip = { at: wallClock(), from: levelsAt(o.score, t) };
   }
 
@@ -2086,12 +2086,12 @@ export class App {
     // The corner buttons stay out of sight until the pointer goes looking for them.
     const corners = [$('menu-btn'), $('write-btn')];
     let cornerTimer = 0;
-    const away = () => corners.forEach((b) => b.classList.add('away'));
+    const away = () => { for (const b of corners) b.classList.add('away'); };
     away();
     addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse' || document.pointerLockElement) return;
       if (e.clientY > innerHeight - 120 && (e.clientX < 140 || e.clientX > innerWidth - 140)) {
-        corners.forEach((b) => b.classList.remove('away'));
+        for (const b of corners) b.classList.remove('away');
         clearTimeout(cornerTimer);
         cornerTimer = window.setTimeout(away, 2500);
       }
@@ -2388,7 +2388,7 @@ export class App {
       if (sh.mapSize.x !== size) {
         sh.mapSize.set(size, size);
         sh.map?.dispose();
-        sh.map = null as unknown as THREE.WebGLRenderTarget;
+        sh.map = null;
         this.lighting.invalidateShadow();
       }
       this.post.setSamples(SAMPLES[p.quality]);
