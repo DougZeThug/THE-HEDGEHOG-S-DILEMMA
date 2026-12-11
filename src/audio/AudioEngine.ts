@@ -1,4 +1,5 @@
 import { Rng } from '../core/rng';
+import { clamp } from '../core/math';
 
 /** Fixed mix level into the limiter: the old volume curve at 0.8, plus the ~6.5 dB the old compressor added as makeup. */
 const MIX = 0.64 * 1.1 * 2.1;
@@ -113,7 +114,7 @@ export class AudioEngine {
   }
 
   setVolume(v: number) {
-    this.volume = Math.max(0, Math.min(1, v));
+    this.volume = clamp(v);
     this.applyMaster(0.3);
   }
   setMuted(m: boolean) {
@@ -136,15 +137,16 @@ export class AudioEngine {
     this.ramp(this.out.gain, this.muted ? 0 : Math.pow(this.volume, 2) * 1.1 * 0.9 / (0.64 * 1.1), tau);
   }
 
-  ramp(p: AudioParam, v: number, tau: number, at = this.ctx.currentTime) {
+  ramp(p: AudioParam, v: number, tau: number) {
     if (!Number.isFinite(v)) return;
+    const at = this.ctx.currentTime;
     p.cancelScheduledValues(at);
     p.setTargetAtTime(v, at, Math.max(0.01, tau / 3));
   }
 
   /** 0 = small, dry room; 1 = large, distant. */
   setReverb(amount: number) {
-    const a = Math.max(0, Math.min(1, amount));
+    const a = clamp(amount);
     this.ramp(this.revSmallGain.gain, 0.55 * (1 - a) + 0.1, 2);
     this.ramp(this.revLargeGain.gain, 0.5 * a + 0.05, 2);
   }
