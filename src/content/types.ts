@@ -53,9 +53,9 @@ export interface Phrase {
   voice?: VoiceStyle;
   /** Fades when looked at directly; legible only in peripheral vision. */
   shy?: boolean;
-  echoes?: string[];
-  contradicts?: string[];
-  keywords?: string[];
+  echoes: string[];
+  contradicts: string[];
+  keywords: string[];
 }
 
 export const PHASES = ['arrival', 'familiar', 'contradiction', 'transform'] as const;

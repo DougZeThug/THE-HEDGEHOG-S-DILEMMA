@@ -7,7 +7,7 @@ import { EventScheduler } from '../core/scheduler';
 import { clamp, smoothstep } from '../core/math';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import { DEPARTURE_BY_VISIT, DEPARTURE_STILL, RECONTEXTS, VOICE_FRAGMENTS, type VoiceFragment } from '../content/relations';
-import type { Hand, Phase, Phrase, Surface, Tier } from '../content/types';
+import type { Dimension, Hand, Phase, Phrase, Surface, Tier } from '../content/types';
 import { VisitorModel, type VisitorInput } from './VisitorModel';
 import { Memory, warmthOf, type Motif } from './Memory';
 import { EmotionalField } from './EmotionalField';
@@ -817,14 +817,13 @@ export class Director {
    * lines kept back for the rest of the visit (`keepBack`).
    */
   private withheld(): string[] {
-    if (!this.unfinished.size) return [...this.keptBack];
     const out = new Set<string>(this.keptBack);
     for (const id of this.unfinished) {
       const p = PHRASE_BY_ID.get(id);
-      for (const r of [...(p?.echoes ?? []), ...(p?.contradicts ?? [])]) out.add(r);
-      if (id === 'stay') for (const r of Director.ANSWERS_TO_STAY) out.add(r);
+      for (const r of [...(p?.echoes ?? []), ...(p?.contradicts ?? []), ...(id === 'stay' ? Director.ANSWERS_TO_STAY : [])]) out.add(r);
     }
     return [...out];
+
   }
 
   /** The walls slowly offer more writing as the visit goes on. */
@@ -1094,7 +1093,7 @@ export class Director {
     let id: string | undefined;
     let rule = turned ? 'accumulate-turn' : 'accumulate';
     if (answerRead && reading) {
-      const related = [...(reading.contradicts ?? []), ...(reading.echoes ?? [])]
+      const related = [...reading.contradicts, ...reading.echoes]
         .map((r) => PHRASE_BY_ID.get(r))
         .find((p) => p && free(p.id) && !this.reserved(p.id) && !this.withheld().includes(p.id) && isWall(p.surface) && (p.tier === 'arrival' || p.tier === 'familiar' || p.tier === 'contradiction'));
       if (related) {
@@ -1249,14 +1248,14 @@ export class Director {
     const ok = (x: Phrase | undefined): x is Phrase =>
       !!x && x.tier !== 'annotation' && !this.visible.has(x.id) && !this.reserved(x.id) && (x.tier !== 'transform' || this.phase === 'transform');
     // A related line comes up somewhere else — to be come across, not handed over beside it.
-    const related = [...(p.echoes ?? []), ...(this.phase === 'arrival' ? [] : (p.contradicts ?? []))].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
+    const related = [...p.echoes, ...(this.phase === 'arrival' ? [] : p.contradicts)].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
     const r = related[0];
     if (r) {
       this.reveal(r.id, 2, 'respond-line', 'emerge', 7);
       return true;
     }
     // Otherwise something near it in feeling, on the same wall.
-    const q = this.pick({ surfaces: [p.surface], bias: (x) => (x.keywords ?? []).some((k) => (p.keywords ?? []).includes(k)) ? 0.4 : 0 });
+    const q = this.pick({ surfaces: [p.surface], bias: (x) => x.keywords.some((k) => p.keywords.includes(k)) ? 0.4 : 0 });
     if (!q) return false;
     this.reveal(q.id, 2, 'respond-line', 'emerge', 7);
     return true;
@@ -1360,7 +1359,7 @@ export class Director {
     if (!p) return;
     const ok = (x: Phrase | undefined): x is Phrase =>
       !!x && !!x.voice && !ARCS[x.id] && !KEPT_READINGS.has(x.id) && !this.memory.spoken.has(x.id) && !this.withheld().includes(x.id) && (x.tier !== 'transform' || this.phase === 'transform');
-    const cands = [...(p.contradicts ?? []), ...(p.echoes ?? [])].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
+    const cands = [...p.contradicts, ...p.echoes].map((r) => PHRASE_BY_ID.get(r)).filter(ok);
     // A recorded line is preferred: if nothing related has a recording, something else from
     // the same wall that does; failing that, whatever is related.
     if (!cands.some((x) => performancesFor(x.id).length)) {
@@ -1848,7 +1847,7 @@ export class Director {
       const p = this.pick({
         
         tiers: ['familiar', 'contradiction', 'arrival'],
-        bias: (x) => ((x.keywords ?? []).some((k) => /stay|close|leave|come/.test(k)) ? 0.5 : 0),
+        bias: (x) => (x.keywords.some((k) => /stay|close|leave|come/.test(k)) ? 0.5 : 0),
       });
       if (p) this.reveal(p.id, 1, 'withdraw-hesitant', 'emerge', 6);
     } else if (f.relief > 0.3) {
@@ -1930,8 +1929,8 @@ export class Director {
   /** A restrained arc from a phrase's own relations: alone; one relation; a different context; rest. */
   private defaultArc(p: Phrase): Arc {
     const late = this.late();
-    const echoes = (p.echoes ?? []).map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
-    const contra = (p.contradicts ?? []).map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
+    const echoes = p.echoes.map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
+    const contra = p.contradicts.map((id) => PHRASE_BY_ID.get(id)).filter((x): x is Phrase => !!x);
     const ok = (x: Phrase) => x.tier !== 'transform' || this.phase === 'transform';
     const first = [...(this.phase === 'arrival' ? echoes : [...echoes, ...contra])].find(ok);
     const second = [...(late ? [...contra, ...echoes] : [...echoes, ...contra])].find((x) => ok(x) && x !== first);
@@ -2285,16 +2284,16 @@ export class Director {
       case 'temperatureShift': {
         // Authored asymmetries rather than sentiment colours: grief warms the light (memory),
         // anger cools and hardens it, joy brings a little ache with it, shame makes the room look away.
-        const d = it.dims;
+        const d = (k: Dimension) => it.dims[k] ?? 0;
         this.field.nudge({
-          warmth: 0.25 * (d.grief ?? 0) + 0.15 * (d.affection ?? 0) + 0.1 * (d.happiness ?? 0) - 0.15 * (d.anger ?? 0),
-          reminiscence: 0.4 * (d.nostalgia ?? 0) + 0.2 * (d.grief ?? 0) + 0.15 * (d.happiness ?? 0),
-          tension: 0.25 * (d.anger ?? 0) + 0.1 * (d.fear ?? 0),
-          exposure: -0.2 * (d.shame ?? 0) + 0.1 * (d.affection ?? 0),
-          hush: 0.2 * (d.fear ?? 0) + 0.15 * (d.uncertainty ?? 0),
-          dissonance: 0.12 * (d.happiness ?? 0) + 0.3 * (d.contradiction ?? 0),
-          solitude: 0.2 * (d.isolation ?? 0),
-          relief: 0.15 * (d.isolation ?? 0) + 0.2 * (d.forgiveness ?? 0),
+          warmth: 0.25 * d('grief') + 0.15 * d('affection') + 0.1 * d('happiness') - 0.15 * d('anger'),
+          reminiscence: 0.4 * d('nostalgia') + 0.2 * d('grief') + 0.15 * d('happiness'),
+          tension: 0.25 * d('anger') + 0.1 * d('fear'),
+          exposure: -0.2 * d('shame') + 0.1 * d('affection'),
+          hush: 0.2 * d('fear') + 0.15 * d('uncertainty'),
+          dissonance: 0.12 * d('happiness') + 0.3 * d('contradiction'),
+          solitude: 0.2 * d('isolation'),
+          relief: 0.15 * d('isolation') + 0.2 * d('forgiveness'),
         });
         break;
       }

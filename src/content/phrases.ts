@@ -46,9 +46,9 @@ function p(id: string, text: string, dims: DimVector, o: Opts): Phrase {
     at: o.at,
     voice: o.voice,
     shy: o.shy,
-    echoes: o.echoes,
-    contradicts: o.contradicts,
-    keywords: o.keywords,
+    echoes: o.echoes ?? [],
+    contradicts: o.contradicts ?? [],
+    keywords: o.keywords ?? [],
   };
 }
 

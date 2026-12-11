@@ -82,7 +82,7 @@ export class PhraseSelector {
 
     const m = ctx.memory.strength;
     const dims = p.dims;
-    const kw = p.keywords ?? [];
+    const kw = p.keywords;
     if (m.hesitation > 0.3 && (kw.some((k) => /stay|close|leave|almost|come/.test(k)) || ((dims.desire ?? 0) >= 0.4 && (dims.fear ?? 0) >= 0.3)))
       s += 0.3 * m.hesitation;
     if (m.warmth > 0.3) s += 0.18 * m.warmth * ((dims.happiness ?? 0) + (dims.nostalgia ?? 0)) * 0.6;
@@ -95,8 +95,8 @@ export class PhraseSelector {
     for (const r of recent) {
       const rp = PHRASE_BY_ID.get(r);
       if (!rp) continue;
-      if (rp.echoes?.includes(p.id) || p.echoes?.includes(r)) s += 0.2;
-      if (rp.contradicts?.includes(p.id) || p.contradicts?.includes(r)) s += ctx.phase === 'arrival' || ctx.phase === 'familiar' ? 0.1 : 0.3;
+      if (rp.echoes.includes(p.id) || p.echoes.includes(r)) s += 0.2;
+      if (rp.contradicts.includes(p.id) || p.contradicts.includes(r)) s += ctx.phase === 'arrival' || ctx.phase === 'familiar' ? 0.1 : 0.3;
     }
 
     // Recency: the room avoids repeating itself.
