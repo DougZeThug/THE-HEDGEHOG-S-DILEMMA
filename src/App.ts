@@ -1401,7 +1401,6 @@ export class App {
   /** When the opening's first hand stops (wall clock). */
   private writeDoneAt = 0;
 
-  /** The writing a voice will write in the opening: made once, in advance. */
   /** The opening's levels (the room's own, `ROOM_LEVELS`, after it): title, image, light, sound, and what the visitor may do. */
   private applyLevels(lv: Levels) {
     $('title').style.opacity = String(lv.title);
@@ -1415,6 +1414,7 @@ export class App {
     document.body.classList.toggle('dark-room', lv.area < 0.5);
   }
 
+  /** The writing a voice will write in the opening: made once, in advance. */
   private prepareVoiceLine(ev: Extract<ScoreEvent, { kind: 'voice' }>): string | null {
     const key = `opening:${ev.phrase}`;
     if (this.text.items.has(key)) return key;
@@ -1544,11 +1544,9 @@ export class App {
         const m = this.lighting.roomLight;
         this.room.setLit(0.08 + 0.92 * m ** 1.5, m);
         this.text.airShadowLight = this.lighting.score.key / ROOM_LEVELS.key;
-        const since = this.time - this.handoffAt;
         // (No hint while a memory is forming or playing, painted or heard: it waits. On a phone a
         // hint would sit where a vignette's captions are.)
-        const remembering = !!this.living || !!this.vignette;
-        if (!remembering) this.hints(since);
+        if (!this.living && !this.vignette) this.hints(this.time - this.handoffAt);
       }
     }
 
@@ -1881,24 +1879,26 @@ export class App {
       this.rig.attend(this.chairSeat(), 0.95);
       return;
     }
-    if (this.gazeId) {
-      const c = this.text.centreOf(this.gazeId);
-      const it = this.text.items.get(this.gazeId);
-      const pid = this.text.phraseOf(this.gazeId);
-      this.lastTappedKey = this.gazeId;
-      if (pid) this.director.tapped({ phraseId: pid });
-      this.text.press(this.gazeId);
-      if (c && it) {
-        const s = it.placement.surface;
-        // (Touched again while the room lets them go: a touch never walks them on. The words drift
-        // as the room's scale breathes, so the walk to them is never quite over, and walking on
-        // toward the wall is what leaves. QA, PR #56.)
-        if (pid === Director.EXIT && this.director.lettingGo) this.rig.faceToward(c);
-        else if (s === 'floor') this.rig.attend(c, 0.8);
-        else if (s === 'ceiling') this.rig.faceToward(c);
-        else this.rig.attend(c, 1.25);
-      }
-    }
+    if (!this.gazeId) return;
+    const c = this.text.centreOf(this.gazeId);
+    const it = this.text.items.get(this.gazeId);
+    const pid = this.touchWriting(this.gazeId);
+    if (!c || !it) return;
+    const s = it.placement.surface;
+    // (Touched again while the room lets them go: a touch never walks them on. The words drift
+    // as the room's scale breathes, so the walk to them is never quite over, and walking on
+    // toward the wall is what leaves. QA, PR #56.)
+    if (s === 'ceiling' || (pid === Director.EXIT && this.director.lettingGo)) this.rig.faceToward(c);
+    else this.rig.attend(c, s === 'floor' ? 0.8 : 1.25);
+  }
+
+  /** Writing touched (a click or a finger): the room is told, and the ink takes the touch. */
+  private touchWriting(key: string) {
+    const pid = this.text.phraseOf(key);
+    this.lastTappedKey = key;
+    if (pid) this.director.tapped({ phraseId: pid });
+    this.text.press(key);
+    return pid;
   }
 
   private cyclePhrase(dir: 1 | -1) {
@@ -2235,11 +2235,7 @@ export class App {
     }
     const it = best.it;
     this.touched = true;
-    const pid = this.text.phraseOf(it.key);
-    this.lastTappedKey = it.key;
-    if (pid) this.director.tapped({ phraseId: pid });
-    // The ink takes a touch from a finger as from a click.
-    this.text.press(it.key);
+    const pid = this.touchWriting(it.key);
     const c = it.centre;
     // A line that opens into a memory: stop where its painting is seen whole (on a portrait
     // phone 1.25 m shows only about a metre of wall).
