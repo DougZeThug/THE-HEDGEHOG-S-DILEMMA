@@ -315,7 +315,7 @@ export class Director {
    * arms can never be compared while running the same code.
    */
   static readonly EXPERIMENTS: readonly string[] = ['noHeart'];
-  /** The design experiments this visit runs (empty in the room unless `?exp=` names some). */
+  /** The design experiments this visit runs (empty in the room; the playtest names some). */
   readonly exp: ReadonlySet<string>;
 
   constructor(opts: DirectorOptions) {
@@ -660,7 +660,7 @@ export class Director {
       }
       out.push(tc);
       this.pacing.note(this.now, cue, rule);
-      // The inspector log never keeps a visitor's own words.
+      // The log never keeps a visitor's own words.
       this.log.push(cue.type === 'write' && cue.purpose === 'contribution' ? { ...tc, cue: { ...cue, text: '[visitor’s words]' } } : tc);
       if (this.log.length > 400) this.log.shift();
     }

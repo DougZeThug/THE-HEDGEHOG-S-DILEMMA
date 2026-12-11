@@ -7,7 +7,6 @@ export type CaptionOf = { kind: 'words'; side?: 'left' | 'right' | undefined; vi
 
 export const SOUND: CaptionOf = { kind: 'sound' };
 
-/** Fade a caption out after `after` ms, and take it away once faded. */
 const fadeOut = (el: Element, after: number) =>
   setTimeout(() => {
     el.classList.remove('on');

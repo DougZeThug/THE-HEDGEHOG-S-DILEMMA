@@ -102,7 +102,6 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
       case 'x':
       case 'y':
       case 'rot':
-        // A layer's procedural offset (e.g. env `sway:curtain.x`), scaled by motion.
         out[k] = v + env1(env, `sway:${obj.replace(/^layer:/, '')}.${prop}`, 0) * w.motion;
         break;
       default:

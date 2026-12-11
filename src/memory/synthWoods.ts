@@ -307,7 +307,7 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
     biquad(ch, 'lowpass', 7500, 0.7);
   }
   // A third less than it was against the two either side (demoted with them: the reviews of
-  // 2026-10-19). (It swelled 3 dB with the painted rig's gust; the film has no gust: 2026-10-24.)
+  // 2026-10-19).
   const chorusLv = control(n, (t) => smooth(T.chorusFrom, T.chorusFrom + 2.5, t) * (0.45 + 0.55 * opened(t)));
   for (let i = 0; i < n; i++) {
     const lv = at64(chorusLv, i);

@@ -1,6 +1,6 @@
 /**
  * What a memory's sounds are. Timing lives on the authored timeline (markers such as
- * `sfx:spoon`, `bed:kitchen`, `music:kitchen`, which the artist moves in Studio); the cue sheet
+ * `sfx:spoon`, `bed:kitchen`, `music:kitchen`, authored in defs.ts); the cue sheet
  * says what each marker sounds like and where it is. A marker with no entry is silent.
  *
  * Every file is played as recorded (no loudness normalising): each entry carries its authored

@@ -47,7 +47,7 @@ export interface FilmSpec {
   leave?: { before: number; to: number };
   /**
    * Its close shots (memory s, from–to), when there are any: the room frames them as close (its
-   * vignette centred and further out, as for the rig's two-shot), and frames them by their own
+   * vignette centred and further out), and frames them by their own
    * focus: `upright`, on a screen narrower than it is tall; `coverAt`, on any other.
    */
   close?: {
@@ -60,7 +60,7 @@ export interface FilmSpec {
 }
 
 export const WOODLAND_FILM_SPEC: FilmSpec = {
-  // The wides as the rig's: centred; upright, the column between his face and her hand (both heads
+  // The wides: centred; upright, the column between his face and her hand (both heads
   // in it on a 9:19.5 phone: the interaction designer's review, 2026-10-18).
   cover: { wide: [0.5, 0.5], upright: [0.385, 0.5], ultra: [0.5, 0.5] },
   // (Let go before the cut, the film goes back to its first frame, the painting's own, both of them

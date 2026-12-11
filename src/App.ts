@@ -227,16 +227,15 @@ export class App {
   private lightWash = 0;
   /** The piece of writing last touched (the memory's light falls where the visitor touched). */
   private lastTappedKey: string | null = null;
-  /** The room's look (Style.ts): ?style=original|subtle|reference; reference unless asked. */
   readonly look = LOOK;
   /** The visitor asked to be forgotten: nothing of this visit is written from then on. */
   private forgotten = false;
   /** The opening while it plays: its score, when it started (wall clock), what has been done. */
   private opening: { score: Score; start: number; fired: Set<number>; skip?: { at: number; from: Levels } } | null = null;
-  /** When the room was handed to the Director (scene time), for hints and the inspector. */
+  /** When the room was handed to the Director (scene time), for hints. */
   private handoffAt = Infinity;
 
-  /** For tests and the inspector: where the opening is. */
+  /** For tests: where the opening is. */
   get score() {
     const o = this.opening;
     if (!o) return { t: null, stage: (this.handoffAt < Infinity ? 'done' : 'invite') as Stage | 'invite', handoffAt: this.handoffAt };
@@ -908,10 +907,10 @@ export class App {
 
   /**
    * Play a vignette. From the Director (its line was read, or the chair was stayed with), or a
-   * preview (`?vignette=<id>&variant=<v>`, the artist's panel): a preview plays whether or not its
-   * voices are recorded (an unrecorded line is a wordless voice with its caption).
+   * preview (`?vignette=<id>&variant=<v>`, the audition sheet's links): a preview plays whether or
+   * not its voices are recorded (an unrecorded line is a wordless voice with its caption). `line`:
+   * which of its lines opened it (it is placed beside that one); its own, by default.
    */
-  /** `line`: which of its lines opened it (it is placed beside that one); its own, by default. */
   async playVignette(id: string, variant: string, preview = false, line?: string): Promise<boolean> {
     const def = VIGNETTE_BY_ID.get(id);
     if (!def || this.living || this.mode !== 'room') return false;
@@ -1073,7 +1072,7 @@ export class App {
   }
 
   /**
-   * Hold the playing memory at a position of its sequence (the editor, captures): it is shown as
+   * Hold the playing memory at a position of its sequence (a capture): it is shown as
    * if played there, nothing sounds, and it stays until `heldAt(null)` lets it play on.
    */
   heldAt(position: number | null) {
@@ -1081,7 +1080,6 @@ export class App {
     if (!l) return null;
     l.held = position !== null;
     if (position === null) {
-      // Plays on from here: no stale time from the hold.
       this.memoryClock.reset();
       return null;
     }
@@ -1561,7 +1559,7 @@ export class App {
     const dt = Math.min(0.1, this.clock.getDelta());
     this.time += dt;
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
-    // (A memory held at a position, as the editor and a capture hold it, holds the room too.)
+    // (A memory held at a position, as a capture holds it, holds the room too.)
     const running = (this.mode === 'room' || this.mode === 'contribute') && !this.living?.held;
 
     // The opening holds light, image, sound and what the visitor may do; afterwards the room

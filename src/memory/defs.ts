@@ -27,7 +27,7 @@ export interface MemoryDef {
   variants: string[];
   /** Layers, back to front, with their kinds (from the art manifest; repeated here for the seed). */
   layers: string[];
-  /** Fallbacks if the sheet has no section or sound markers yet. */
+  /** Fallbacks if the seed has no section or sound markers. */
   sections: Sections;
   markers: Marker[];
   seed: (variant: string) => SheetSeed;

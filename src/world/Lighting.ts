@@ -199,7 +199,7 @@ export class Lighting {
     this.leanNow = 0;
   }
 
-  /** The room's light, apart from the key, as a fraction of itself (for tests and the inspector). */
+  /** The room's light, apart from the key, as a fraction of itself (for tests). */
   get roomLight() {
     return this.mood;
   }

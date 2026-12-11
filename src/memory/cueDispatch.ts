@@ -8,8 +8,8 @@ import type { Marker } from './types';
  * hold at the end of the living scene): events inside the lookahead window are handed out once,
  * with how far ahead of now they fall, so the audio can schedule them on the AudioContext's clock.
  *
- * Seeking never plays anything: a jump marks everything it passed as heard. Seeking back (the
- * editor) re-arms what lies ahead, so playing forward again plays it again, once.
+ * Seeking never plays anything: a jump marks everything it passed as heard. Seeking back (a held
+ * capture) re-arms what lies ahead, so playing forward again plays it again, once.
  */
 export interface Due {
   marker: Marker;

@@ -57,7 +57,6 @@ export function timeline(seed: SheetSeed, schema: Schema, fallback: { sections: 
     if (m) sections[k] = m.position;
   }
   const sounds = seed.markers.filter((m) => SOUND.test(m.label)).sort((a, b) => a.position - b.position);
-  // (A keyed value is kept inside its prop's range, as authored values always were.)
   const props = Object.entries(schema).flatMap(([obj, ps]) => Object.entries(ps).map(([prop, [def, lo, hi]]) => {
     const keys = seed.tracks[`${obj}.${prop}`]?.map((k) => [k[0], Math.min(hi, Math.max(lo, k[1])), ...k.slice(2)] as Key);
     return { path: `${obj}.${prop}`, keys: keys && keys.length > 1 ? keys : null, value: keys?.[0]?.[1] ?? def };
@@ -71,7 +70,7 @@ export function timeline(seed: SheetSeed, schema: Schema, fallback: { sections: 
       return out;
     },
     dispose() {
-      // Nothing to release: the sheet is plain data.
+      // Nothing to release: the timeline is plain data.
     },
   };
 }

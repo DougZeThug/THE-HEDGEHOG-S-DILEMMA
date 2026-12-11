@@ -115,7 +115,6 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const seed = y * W + x;
       if (owner[seed] !== b || comp[seed] >= 0) continue;
-      // Flood the piece.
       const id = pieces.length + mine.length;
       comp[seed] = id;
       const n = flood(queue, seed, W, H, (q) => {

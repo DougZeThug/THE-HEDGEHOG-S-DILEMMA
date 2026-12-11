@@ -545,7 +545,7 @@ export class WallText {
     return !!it?.plan && it.plan.cap < it.duration;
   }
 
-  /** How much of it a hand has written so far (for tests and the inspector). */
+  /** How much of it a hand has written so far (for tests). */
   writtenFraction(id: string): number {
     const it = this.items.get(id);
     if (!it || it.vis <= 0) return 0;
@@ -653,7 +653,7 @@ export class WallText {
     return a && a.target > 0 ? a.centre.clone() : null;
   }
 
-  /** The writing in the air, if any, and how much of it is there (for tests and the inspector). */
+  /** The writing in the air, if any, and how much of it is there (for tests). */
   get airState(): { key: string; written: number; vis: number } | null {
     const a = this.airItem;
     return a && { key: a.key, written: a.plan ? Math.min(1, handAt(a.plan, wallClock()) / a.duration) : 1, vis: a.vis };

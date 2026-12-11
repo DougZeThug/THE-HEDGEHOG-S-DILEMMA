@@ -118,7 +118,7 @@ export class MemoryAudio implements AudioSink {
     return Object.keys(this.sheet.cues).filter((k) => used.has(k)).every((k) => this.buffers.has(k));
   }
 
-  /** How many sources are scheduled or sounding (for tests and the editor). */
+  /** How many sources are scheduled or sounding (for tests). */
   get sounding(): number {
     return this.live.size;
   }
@@ -518,7 +518,7 @@ export class MemoryAudio implements AudioSink {
   }
 
   /**
-   * The sequence was moved by hand (the editor, a held capture): it is silent while held, so
+   * The sequence was moved by hand (a held capture): it is silent while held, so
    * everything fades and nothing new is scheduled. `resync` brings back what should be sounding
    * when it plays on.
    */

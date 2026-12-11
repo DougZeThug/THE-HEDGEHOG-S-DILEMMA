@@ -31,7 +31,7 @@ export interface InsideFrame {
   immerse: number;
   /** Where the visitor is carried to (the painting's point square in front of them: the wide's cover focus), and what the view keeps central. */
   focus: [number, number];
-  /** Held at a position (the editor, a capture): the way in is exactly where its curve is. */
+  /** Held at a position (a capture): the way in is exactly where its curve is. */
   held?: boolean | undefined;
   /** Whether this variant may be entered at all. */
   enter: boolean;
@@ -242,7 +242,7 @@ export class Inside {
           this.anchor = { x: this.rig.pos.x, z: this.rig.pos.z };
           this.l0 = this.lean;
         }
-        // (Held at a position, as the editor and a capture hold it, it is where the curve is; in a
+        // (Held at a position, as a capture holds it, it is where the curve is; in a
         // frame in which no time passed, nothing moves.)
         this.lean = f.held ? want : Math.min(want, this.lean + CATCH_UP * dt);
         const t = this.along(f.focus, o.aspect, this.anchor, this.lean);

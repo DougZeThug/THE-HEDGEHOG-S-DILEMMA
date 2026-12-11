@@ -163,7 +163,7 @@ export class EventScheduler<T> {
     return out;
   }
 
-  /** Serializable snapshot (for the debug inspector). */
+  /** Serializable snapshot (the Director's snapshot). */
   snapshot(now: number) {
     return this.queue.map((e) => ({ in: +(e.at - now).toFixed(1), major: e.major, key: e.key, payload: e.payload }));
   }
