@@ -3,7 +3,7 @@ import { MemoryDirector } from './MemoryDirector';
 import { VIGNETTE_BY_ID } from '../content/vignettes';
 import { HEART_AFTER_RECOIL, HEART_ANSWER, HEART_DECIDE, heartOf, SCENE_MEMORIES, type HeartShape } from '../content/memories';
 import { Rng } from '../core/rng';
-import { EventScheduler } from '../core/scheduler';
+import { EventScheduler, type Spacing } from '../core/scheduler';
 import { clamp, smoothstep } from '../core/math';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import { DEPARTURE_BY_VISIT, DEPARTURE_STILL, RECONTEXTS, VOICE_FRAGMENTS, type VoiceFragment } from '../content/relations';
@@ -116,6 +116,15 @@ const KEPT_READINGS = new Set(['stay', 'love-go-away', 'happy-then']);
  * (Not the kitchen light or a drawing: those answer a look.)
  */
 export const ROOM_OWN = /^(drift|accumulate$|stray|resurface|recontext|music$|distant-life|chair-nudge|voice$|rehear$|return$|air$|link$|sit:(?!residue|listening))/;
+
+/** How the scheduler spaces a rule's events: the room's own, the phase marks, or freely. */
+function spacingOf(rule: string): Spacing {
+  if (ROOM_OWN.test(rule)) return 'room';
+  return rule.startsWith('phase-') ? 'marks' : 'free';
+}
+
+/** How late in the visit each phase is, for the environment (earlier phases: 0). */
+const LATENESS: Partial<Record<Phase, number>> = { transform: 1, contradiction: 0.5 };
 
 /**
  * The chair on return (docs/reviews/2026-10-emotional-depth.md): after a visit that stayed close,
@@ -284,6 +293,11 @@ export class Director {
   /** While the authored opening plays, the room's own rules wait and its clock doesn't run. */
   held = false;
   private nextAccumulate = 4;
+  /** Seconds to the next accumulation: longer as more has been written. */
+  private accumulateGap(n: number): number {
+    if (n < 5) return this.rng.range(8, 12);
+    return n < 12 ? this.rng.range(14, 22) : this.rng.range(26, 40);
+  }
   private lastAccumulateAt = -Infinity;
   private accumulated = 0;
   private lastRespondKind: string | null = null;
@@ -437,7 +451,7 @@ export class Director {
 
   queue(delay: number, cue: Cue, rule: string, opts: ScheduleOpts = {}) {
     // The room's own events never come together (a burst reads as a machine): spaced by the scheduler.
-    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, spacing: ROOM_OWN.test(rule) ? 'room' : rule.startsWith('phase-') ? 'marks' : 'free', group: rule });
+    this.scheduler.schedule(this.now + delay, { cue, rule }, { ...opts, spacing: spacingOf(rule), group: rule });
   }
 
   reveal(id: string, delay: number, rule: string, mode: 'emerge' | 'still' = 'emerge', seconds = 9) {
@@ -536,13 +550,13 @@ export class Director {
 
   // ───────────────────────────── tick ─────────────────────────────
 
-  tick(dt: number, input: VisitorInput, facing: Surface): TimedCue[] {
+  tick(dt: number, given: VisitorInput, facing: Surface): TimedCue[] {
     // During the opening the room's own life hasn't begun: no rule runs and no time passes
     // for it (its clock is the visitor model's), so nothing is owed at the hand-off.
     if (this.held) return [];
     // Kneeling is kneeling by the chair (the App's own reach for it, 1.5 m): K pressed across the
     // room lowers the eye, but the room doesn't take it for kneeling there.
-    if (input.kneeling && Math.hypot(input.x, input.z) > 1.5) input = { ...input, kneeling: false };
+    const input = given.kneeling && Math.hypot(given.x, given.z) > 1.5 ? { ...given, kneeling: false } : given;
     this.facing = facing;
     const v = this.visitor;
     v.update(dt, input);
@@ -1008,7 +1022,8 @@ export class Director {
     const comings = v.comings;
     const prev = comings[comings.length - 2];
     // A return: after a coming they left, and were away a while (not a step back and in again).
-    if (!prev || prev.leftAt === null || a.enteredAt - prev.leftAt < 4 || prev.dwell < 6) return;
+    if (!prev) return;
+    if (prev.leftAt === null || a.enteredAt - prev.leftAt < 4 || prev.dwell < 6) return;
     if (this.recoils >= Director.RECOIL.length) return;
     // Not inside a memory, a held silence or a memory's aftermath; not through words just rubbed out.
     if (this.scenes.active || this.aftermath() || this.now < this.heldSilenceUntil || this.now - this.airAt < 60) return;
@@ -1017,7 +1032,7 @@ export class Director {
     if (this.now - this.markedTurnAt < 16 || this.turnPending()) return;
     const r = Director.RECOIL[this.recoils++];
     this.queue(0, { type: 'flinch', amount: r.amount, chair: r.chair }, 'return-recoil', { ttl: 0.5 });
-    if (this.recoiledAt === null) this.recoiledAt = this.now;
+    this.recoiledAt ??= this.now;
     this.lastRecoilAt = this.now;
     this.field.nudge({ exposure: 0.2 * r.amount, tension: 0.1 * r.amount });
     // Then nothing written or said over it for a moment: a subtraction, left alone.
@@ -1048,7 +1063,8 @@ export class Director {
     // Coming in now (in reach of the chair, not yet answered): the coming before it is what they left.
     const coming = a.leftAt === null && (a.confirmed ? (a.arrivedAt ?? 0) > this.returnSeenAt : this.now - a.enteredAt < 6);
     const left = coming ? c.filter((x) => x !== a).pop() : c[c.length - 1];
-    if (!left || left.leftAt === null || left.dwell < 6) return false;
+    if (!left) return false;
+    if (left.leftAt === null || left.dwell < 6) return false;
     return coming ? a.enteredAt - left.leftAt >= 4 : this.now - left.leftAt < 12;
   }
   private airAt = -Infinity;
@@ -1097,7 +1113,7 @@ export class Director {
     // waits while enough is happening, and never on top of something that has only just happened.
     const n = this.accumulated;
     if (this.busy('holding') || this.pacing.repeats('text', this.now, 6) || (n >= 2 && this.busy('crowded')) || (n >= 1 && this.pacing.sinceDev(this.now) < 2.5)) return;
-    this.nextAccumulate = this.now + (n < 5 ? this.rng.range(8, 12) : n < 12 ? this.rng.range(14, 22) : this.rng.range(26, 40));
+    this.nextAccumulate = this.now + this.accumulateGap(n);
     // Turning to a wall is answered: the hand writes there, where the visitor has just looked.
     const turned = this.now - this.facingSince < 4 && this.now > 4;
     const facing = turned || this.rng.chance(0.7);
@@ -1964,7 +1980,10 @@ export class Director {
     for (const g of beat.gestures) {
       switch (g.kind) {
         case 'voice': {
-          const pos: VoicePosition = g.from === 'surface' ? { kind: 'surface', phraseId: p.id } : g.from === 'beyond' ? beyond() : { kind: g.from };
+          let pos: VoicePosition;
+          if (g.from === 'surface') pos = { kind: 'surface', phraseId: p.id };
+          else if (g.from === 'beyond') pos = beyond();
+          else pos = { kind: g.from };
           if (this.voice(rule, d, g.style, p.text, p.text, pos, { phraseId: p.id, gain: g.gain ?? 0.5, ttl: 15, priority: 6 })) this.memory.spoken.set(p.id, this.now + d);
           break;
         }
@@ -2212,7 +2231,7 @@ export class Director {
     const f = this.field.v;
     const m = this.memory.strength;
     const v = this.visitor;
-    const late = this.phase === 'transform' ? 1 : this.phase === 'contradiction' ? 0.5 : 0;
+    const late = LATENESS[this.phase] ?? 0;
     const extreme = smoothstep(0.6, 0.95, f.exposure * 0.6 + f.tension * 0.6);
     return {
       lightIntensity: clamp(0.95 + 0.16 * f.exposure - 0.12 * f.hush - 0.1 * f.solitude * (1 - f.relief) + 0.05 * f.warmth, 0.55, 1.25),
@@ -2276,7 +2295,7 @@ export class Director {
         if (!this.visible.has(b)) this.reveal(b, later, 'contribution-rearrange', 'emerge', 10);
         const pa = PHRASE_BY_ID.get(a);
         const pb = PHRASE_BY_ID.get(b);
-        if (pa && pb && pa.surface === pb.surface) this.queue(later + 12, { type: 'link', a, b, ttl: 60 }, 'contribution-rearrange');
+        if (pa && pa.surface === pb?.surface) this.queue(later + 12, { type: 'link', a, b, ttl: 60 }, 'contribution-rearrange');
         break;
       }
       case 'temperatureShift': {
@@ -2343,6 +2362,8 @@ export class Director {
       // A beat whose writing found no room is played again at the next meeting.
       case 'enc':
         this.played.set(id, Math.max(0, Number(n) - 1));
+        break;
+      default:
         break;
     }
   }

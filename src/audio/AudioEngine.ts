@@ -10,6 +10,11 @@ export const cancelSpeech = () => {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 };
 
+/** Safari before 14.1 had the context only under its prefixed name. */
+interface LegacyWindow extends Window {
+  webkitAudioContext?: typeof AudioContext;
+}
+
 /**
  * AudioEngine — the shared signal chain.
  *
@@ -51,7 +56,7 @@ export class AudioEngine {
   intensity = 1;
 
   constructor() {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const Ctx = window.AudioContext || (window as LegacyWindow).webkitAudioContext;
     this.ctx = new Ctx({ latencyHint: 'playback' });
     const c = this.ctx;
     // The listener's volume and mute come after the limiter, so they never change the dynamics.
@@ -254,7 +259,10 @@ export class AudioEngine {
       l.upY.value = 1;
       l.upZ.value = 0;
     } else {
+      // Browsers without the listener's AudioParams (older Firefox and Safari) have only these.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the fallback for those browsers
       l.setPosition(px, py, pz);
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the fallback for those browsers
       l.setOrientation(fx, fy, fz, 0, 1, 0);
     }
   }

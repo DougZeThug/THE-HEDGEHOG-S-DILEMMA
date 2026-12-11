@@ -67,7 +67,7 @@ export const nextRoom: SituationDef = {
         // to it); far away is only a preference.
         const awayWith = away.filter((w) => memoryOn(h, w));
         const anyWith = all.filter((w) => memoryOn(h, w));
-        const to = awayWith.length ? awayWith : anyWith.length ? anyWith : away.length ? away : all;
+        const to = [awayWith, anyWith, away].find((ws) => ws.length) ?? all;
         d.wall = h.rng.pick(to);
         laugh(c, d.wall, 0.3);
         c.go('listening');

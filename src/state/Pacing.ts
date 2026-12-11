@@ -77,7 +77,8 @@ export class Pacing {
 
   /** How long quiet may last before it reads as waiting. Active visitors are answered sooner. */
   quietLimit(phase: Phase, activity: number): number {
-    return QUIET[phase] * (activity > 0.25 ? 0.75 : activity > 0.1 ? 0.9 : 1.15);
+    if (activity > 0.25) return QUIET[phase] * 0.75;
+    return QUIET[phase] * (activity > 0.1 ? 0.9 : 1.15);
   }
 
   rhythm(now: number, phase: Phase, activity: number): Rhythm {

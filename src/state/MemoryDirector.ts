@@ -388,7 +388,7 @@ export class MemoryDirector {
     // While it waits, nothing else takes its place.
     if (this.heartDue(s.now) && !heartOk) return null;
     if (!heartOk && (pointed >= POINTS_PER_VISIT || sincePoint < POINT_APART || s.now - this.lastVignetteEnded < POINT_AFTER_VIGNETTE)) return null;
-    const point = <T extends SceneMemory>(m: T, t: Track, reink: boolean): OfferPick => {
+    const point = (m: SceneMemory, t: Track, reink: boolean): OfferPick => {
       // (A line with its own place, found there later, doesn't point at anything: it doesn't spend
       // one of the visit's three pointings, nor make the next wait. Docs/reviews/2026-11-core-loop.md.)
       if (!m.offer?.wall) {
@@ -403,7 +403,13 @@ export class MemoryDirector {
     // Painted memories never met first, then owed vignettes (read when they couldn't play), then those never heard on any visit.
     const owed = (m: SceneMemory) => must(this.tracks, m.id).owed && m.kind === 'vignette';
     // (The door, once it may come, before other offers: it has a place of its own and is otherwise never found.)
-    const rank = (m: SceneMemory) => (m.offer?.wall ? 0.5 : this.seen(m.id) === 0 && m.kind !== 'vignette' ? 1 : owed(m) ? 1.5 : this.seen(m.id) === 0 ? 2 : 3);
+    const rank = (m: SceneMemory) => {
+      if (m.offer?.wall) return 0.5;
+      const unseen = this.seen(m.id) === 0;
+      if (unseen && m.kind !== 'vignette') return 1;
+      if (owed(m)) return 1.5;
+      return unseen ? 2 : 3;
+    };
     const pref = (m: SceneMemory) => {
       const i = s.prefer?.indexOf(m.id) ?? -1;
       return i < 0 ? Infinity : i;
@@ -439,7 +445,9 @@ export class MemoryDirector {
         if (s.now - this.lastOfferAt < m.offer.apart) continue;
       }
       // The pale morning answers the dark: a few seconds after the held silence lifts.
-      if (m.offer.afterDark && !heart && !(s.darkEnded != null ? s.now >= s.darkEnded + 8 : s.now >= 200)) continue;
+      // (No held silence to have ended: from 200 s.)
+      const afterDark = s.darkEnded === null || s.darkEnded === undefined ? s.now >= 200 : s.now >= s.darkEnded + 8;
+      if (m.offer.afterDark && !heart && !afterDark) continue;
       // Already where they are looking: written again there rather than a second time (not a new line).
       if (!m.offer.wall && s.visibleFacing(m.phraseId)) {
         t.offered = true;
@@ -605,7 +613,7 @@ export class MemoryDirector {
    * still waits with it.
    */
   external(id: string, now: number, voiced = false): void {
-    if (!this.active) this.active = { id, since: now, ...(voiced ? { voiced } : {}) };
+    this.active ??= { id, since: now, ...(voiced ? { voiced } : {}) };
   }
 
   private begin(m: SceneMemory, now: number, s: SceneState): SceneStart | null {

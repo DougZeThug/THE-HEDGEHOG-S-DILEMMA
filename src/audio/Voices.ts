@@ -111,11 +111,33 @@ export function voicedGain(buf: AudioBuffer): number {
 /** Authored relative level of each performance file, in dB. */
 const LEVEL_DB = new Map<string, number>((dialogue.performances as { file: string; levelDb?: number }[]).map((p) => [p.file, p.levelDb ?? 0]));
 
+/** The pause after a word, by how it ends: a full stop or question, a comma, or none. */
+function pauseAfter(raw: string): number {
+  if (/[.?!]$/.test(raw)) return 0.42;
+  return raw.endsWith(',') ? 0.22 : 0.05;
+}
+
+function onsetOf(c: string): Syllable['onset'] {
+  if (/^(s|sh|f|th|h|z|ch|v)/.test(c)) return 'fric';
+  return /^[pbtdkgc]/.test(c) ? 'plos' : 'none';
+}
+
+function vowelOf(g: string): Syllable['vowel'] {
+  if (g.includes('ee') || g === 'y' || g.startsWith('i')) return 'i';
+  if (g.startsWith('a')) return 'a';
+  if (g.startsWith('e')) return 'e';
+  if (g.startsWith('o')) return g.includes('u') ? 'u' : 'o';
+  return g.startsWith('u') ? 'u' : '@';
+}
+
+/** Browser speech's pitch for a kind of voice (others: 0.95). */
+const SPEECH_PITCH: Partial<Record<VoiceKind, number>> = { child: 1.3, flat: 0.8 };
+
 function syllabify(text: string): Syllable[] {
   const out: Syllable[] = [];
   const words = text.toLowerCase().replace(/[^a-z.,?!' ]/g, ' ').split(/\s+/).filter(Boolean);
   for (const raw of words) {
-    const punct = /[.?!]$/.test(raw) ? 0.42 : raw.endsWith(',') ? 0.22 : 0.05;
+    const punct = pauseAfter(raw);
     const w = raw.replace(/[^a-z']/g, '');
     const groups = w.match(/[aeiouy]+/g) ?? ['@'];
     // silent final e
@@ -123,9 +145,7 @@ function syllabify(text: string): Syllable[] {
     const onsets = w.split(/[aeiouy]+/);
     groups.forEach((g, i) => {
       const c = onsets[i] ?? '';
-      const onset: Syllable['onset'] = /^(s|sh|f|th|h|z|ch|v)/.test(c) ? 'fric' : /^[pbtdkgc]/.test(c) ? 'plos' : 'none';
-      const v = g.includes('ee') || g === 'y' || g.startsWith('i') ? 'i' : g.startsWith('a') ? 'a' : g.startsWith('e') ? 'e' : g.startsWith('o') ? (g.includes('u') ? 'u' : 'o') : g.startsWith('u') ? 'u' : '@';
-      out.push({ vowel: v, onset, stress: i === 0, pauseAfter: i === groups.length - 1 ? punct : 0 });
+      out.push({ vowel: vowelOf(g), onset: onsetOf(c), stress: i === 0, pauseAfter: i === groups.length - 1 ? punct : 0 });
     });
   }
   return out.length ? out : [{ vowel: '@', onset: 'none', stress: true, pauseAfter: 0.2 }];
@@ -155,7 +175,8 @@ const idle = (f: () => void) => ('requestIdleCallback' in window ? window.reques
 const fetchJson = async (url: string): Promise<Record<string, string[]>> => {
   try {
     const r = await fetch(url, { cache: 'no-cache' });
-    return r.ok ? await r.json() : {};
+    // (The manifest is our own file; a malformed one fails where it is read.)
+    return r.ok ? ((await r.json()) as Record<string, string[]>) : {};
   } catch {
     return {};
   }
@@ -330,7 +351,8 @@ export class Voices {
         // Intelligible recordings sit a little above the room tone so words aren't masked.
         // Recorded speech is dry; the room supplies the space. Flat delivery stays closest.
         const startAt = this.a.ctx.currentTime + 0.01;
-        const duration = this.playBuffer(buf, { ...out, gain: out.gain * (this.norm.get(src.file) ?? 1) * (recording ? 1.35 : 1) }, kind === 'flat' ? 0.05 : recording ? 0.22 : 0.3);
+        const wet = recording ? 0.22 : 0.3;
+        const duration = this.playBuffer(buf, { ...out, gain: out.gain * (this.norm.get(src.file) ?? 1) * (recording ? 1.35 : 1) }, kind === 'flat' ? 0.05 : wet);
         return { duration, startAt, file: recording ? src.file : undefined };
       }
       case 'speech':
@@ -430,7 +452,7 @@ export class Voices {
   private speak(text: string, kind: VoiceKind, gain: number): number {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = kind === 'flat' ? 0.95 : 0.8;
-    u.pitch = kind === 'child' ? 1.3 : kind === 'flat' ? 0.8 : 0.95;
+    u.pitch = SPEECH_PITCH[kind] ?? 0.95;
     u.volume = Math.min(1, gain * this.a.speechVolume * 0.8);
     cancelSpeech();
     window.speechSynthesis.speak(u);
