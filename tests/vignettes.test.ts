@@ -112,7 +112,7 @@ describe('the vignettes, as written', () => {
         expect(markers).toHaveLength(s.events.length);
         const sheet = toCueSheet(v, s);
         for (const m of markers) if (/^(voice|sfx|bed):/.test(m.label)) expect(sheet.cues[m.label], m.label).toBeDefined();
-        for (const [label, cue] of Object.entries(sheet.cues)) if (label.startsWith('voice:')) expect(cue.text).toBeTruthy();
+        for (const label of Object.keys(sheet.cues)) if (label.startsWith('voice:')) expect(sheet.cues[label as `voice:${string}`].text).toBeTruthy();
       }
     expect(vignetteKeys(VIGNETTES[0]).every((k) => k.startsWith('vig:') || k.startsWith('phrase:') || MANIFEST[k])).toBe(true);
   });

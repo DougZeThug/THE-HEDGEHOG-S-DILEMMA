@@ -128,10 +128,9 @@ describe('the painted memories\' voices, played', () => {
           const voices = markers.filter((x) => x.label.startsWith('voice:'));
           expect(voices.length).toBe(v.beats.length);
           for (const mk of voices) {
-            const cue = out.cues[mk.label];
+            const cue = out.cues[mk.label as `voice:${string}`];
             expect(cue, mk.label).toBeDefined();
             expect(cue.text?.length).toBeGreaterThan(0);
-            expect(cue.cutOnInterrupt).toBe(true);
             expect(cue.asset.startsWith(`vig:${m.id}:`)).toBe(true);
             if (Object.keys(m.speakers).length > 1) expect(cue.side).toMatch(/left|right/);
           }
@@ -184,8 +183,8 @@ describe('the painted memories\' voices, interrupted', () => {
     cues: {
       'music:radio': { asset: 'radio', gainDb: -18, place: { u: 0.4, v: 0, d: 0.8 }, fadeIn: 1.5, fadeOut: 4 },
       'sfx:eating': { asset: 'eating', gainDb: 0, place: { u: 0, v: -0.25, d: 0.5 } },
-      'voice:my-bowl@0': { asset: 'a', gainDb: -3, place: { u: -0.08, v: -0.15, d: 0.8 }, text: "That's my bowl.", side: 'left', cutOnInterrupt: true },
-      'voice:clean-one@1': { asset: 'b', gainDb: -3, place: { u: 0.13, v: -0.15, d: 0.8 }, text: "It's the clean one.", side: 'right', cutOnInterrupt: true },
+      'voice:my-bowl@0': { asset: 'a', gainDb: -3, place: { u: -0.08, v: -0.15, d: 0.8 }, text: "That's my bowl.", side: 'left' },
+      'voice:clean-one@1': { asset: 'b', gainDb: -3, place: { u: 0.13, v: -0.15, d: 0.8 }, text: "It's the clean one.", side: 'right' },
       'sfx:laugh': { asset: 'laugh', gainDb: -12, place: { u: 0.02, v: -0.15, d: 0.9 } },
     },
   };

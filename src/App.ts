@@ -516,10 +516,10 @@ export class App {
       },
       // Spoken lines (a painted memory's overheard voices) are levelled as a vignette's are.
       level: (asset, buf) => (asset.startsWith('vig:') ? voices.voicedLevel(buf) : 1),
-      caption: (text, seconds, speech, side) => {
+      caption: (text, seconds, words) => {
         // Words said in it are captioned as speech, by side; its sounds only while nobody speaks.
         // (Beneath the words still on screen, as a vignette's, when it has words: never over them.)
-        if (speech) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side, vignette: true });
+        if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
         else if (this.living?.memory.prepared.voices) this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
         else if (!this.captions.speaking) this.captions.show(text, Math.max(1.6, seconds), SOUND);
       },
@@ -870,8 +870,8 @@ export class App {
       level: (asset, buf) => (asset.startsWith('vig:') || asset.startsWith('phrase:') ? voices.voicedLevel(buf) : 1),
       // A vignette's sounds are scored: one that marks a silence (a door closing) is captioned
       // beneath the words still on screen, never dropped.
-      caption: (text, seconds, speech, side) => {
-        if (speech) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side, vignette: true });
+      caption: (text, seconds, words) => {
+        if (words) this.captions.show(text, Math.max(1.4, seconds), { kind: 'words', side: words.side, vignette: true });
         else this.captions.show(text, Math.max(1.6, seconds), { kind: 'sound', vignette: true });
       },
       // Not recorded yet (previews only): the words in a voice without words, and the caption.

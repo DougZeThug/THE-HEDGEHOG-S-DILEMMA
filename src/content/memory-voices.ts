@@ -153,7 +153,7 @@ export function withVoices(
     const cut = b.end === 'cut';
     cues[label] = {
       asset, take: b.reading ? readingTake(filesOf(asset), b.reading) : undefined, gainDb: b.gainDb ?? 0, place: b.place, lowpass: b.lowpass, highpass: b.highpass,
-      stopAfter: b.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker), cutOnInterrupt: true,
+      stopAfter: b.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker),
     };
     out.push({ label, position: b.at });
   });

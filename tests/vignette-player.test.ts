@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { VignettePlayer, type VignetteHost } from '../src/memory/VignettePlayer';
 import type { Effect, GapKind, VignetteDef } from '../src/content/vignettes';
-import type { Cue } from '../src/memory/cueSheet';
+import type { VoiceCue } from '../src/memory/cueSheet';
 import { FakeCtx, FakeNode } from './fakeAudio';
 import { MemoryClock } from '../src/memory/clock';
 
@@ -50,7 +50,7 @@ function setup(missing: string[] = []) {
   const captions: [string, boolean, string | undefined][] = [];
   const fx: [Effect, number][] = [];
   const gaps: GapKind[] = [];
-  const fallbacks: Cue[] = [];
+  const fallbacks: VoiceCue[] = [];
   let letGo: string | null = null;
   const host: VignetteHost = {
     ctx: ctx as unknown as BaseAudioContext,
@@ -59,7 +59,7 @@ function setup(missing: string[] = []) {
     impulse: () => ({}) as AudioBuffer,
     intensity: 1,
     where: () => [0, 1.5, 0],
-    caption: (t, _s, speech, side) => captions.push([t, !!speech, side]),
+    caption: (t, _s, words) => captions.push([t, !!words, words?.side]),
     fallback: (cue) => fallbacks.push(cue),
     effect: (f, d) => fx.push([f, d]),
     gap: (g) => gaps.push(g),

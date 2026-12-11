@@ -7,8 +7,6 @@
  * level, measured offline. Distance and place come from the engine (panner, lowpass, the
  * memory's own small room), never from the recording, so files are generated close and dry.
  */
-export type CueKind = 'sfx' | 'bed' | 'music' | 'voice';
-
 export interface Place {
   /** Across the window, −0.5 (left) … 0.5 (right). */
   u: number;
@@ -40,7 +38,8 @@ export interface SpotPlace {
 export type AnyPlace = Place | SpotPlace;
 export const isSpot = (p: AnyPlace): p is SpotPlace => 'at' in p;
 
-export interface Cue {
+/** What every sound of a memory has. */
+interface CueBase {
   /** A manifest key (`mem:spoon-bowl`, `vf-laugh-next-room`) or a music file (`music/memory-kitchen.mp3`). */
   asset: string;
   /** Which take of the key (default: chosen by the memory's seed). */
@@ -56,34 +55,6 @@ export interface Cue {
   /** Highpass, Hz: a small speaker (the kitchen radio) has no bass. */
   highpass?: number;
   fadeIn?: number;
-  /** Beds and music: how long they take to leave once the memory lets go. */
-  fadeOut?: number;
-  /** Cut (0.3 s) when the memory is interrupted, rather than ringing on: footsteps, not a clink. */
-  cutOnInterrupt?: boolean;
-  /**
-   * Music: part of the memory's authored going, so it begins even after the memory has let go
-   * naturally (The Drive Home's relay, after its picture has gone); never after an interruption.
-   */
-  inWithdrawal?: boolean;
-  /** Music only: start this far into the file. */
-  offset?: number;
-  /** What a caption says while it sounds (for visitors who can't hear it). */
-  caption?: string;
-  /**
-   * Seconds into it that its caption is shown (default: as it begins): a sound named once it is
-   * part of the place rather than as it begins, or a moment after a cut rather than on it.
-   */
-  captionAt?: number;
-  /** More moments in it named for those who can't hear them (seconds into it): a film's latch. */
-  captions?: { at: number; text: string }[];
-  /**
-   * Voices: the words spoken, captioned as speech (not as a sound) for as long as they sound,
-   * and which side the speaker is on, so two people can be told apart in the captions.
-   */
-  text?: string;
-  side?: 'left' | 'right';
-  /** Stop this many seconds into the file (a sentence cut off, a laugh that doesn't finish). */
-  stopAfter?: number;
   /**
    * Cut at this point of the memory's own timeline (seconds), over 40 ms ending exactly there,
    * however and whenever it was started (on time, part-way in after a stall, again after a
@@ -93,17 +64,87 @@ export interface Cue {
   until?: number;
   /** Dry: no room around it (a voice on a phone, held to the ear). */
   dry?: boolean;
-  /** Music only: the place's air, wide (a stereo bed that keeps its stereo), not a point in it. */
-  wide?: boolean;
 }
+
+/** A sound named for visitors who can't hear it. */
+interface Captioned {
+  /** What a caption says while it sounds. */
+  caption?: string;
+  /**
+   * Seconds into it that its caption is shown (default: as it begins): a sound named once it is
+   * part of the place rather than as it begins, or a moment after a cut rather than on it.
+   */
+  captionAt?: number;
+  /** More moments in it named for those who can't hear them (seconds into it): a film's latch. */
+  captions?: { at: number; text: string }[];
+}
+
+/** A one-shot (`sfx:`): rings on when the memory lets go, unless `cutOnInterrupt`. */
+export interface SfxCue extends CueBase, Captioned {
+  /** Cut (0.3 s) when the memory is interrupted, rather than ringing on: footsteps, not a clink. */
+  cutOnInterrupt?: boolean;
+  /** Stop this many seconds into the file. */
+  stopAfter?: number;
+}
+
+/** The place's air (`bed:`): loops until the memory lets go. */
+export interface BedCue extends CueBase, Captioned {
+  /** How long it takes to leave once the memory lets go. */
+  fadeOut?: number;
+}
+
+/** On the timeline (`music:`): a seek or a resume restarts it at the right offset. */
+export interface MusicCue extends CueBase, Captioned {
+  fadeOut?: number;
+  /**
+   * Part of the memory's authored going, so it begins even after the memory has let go
+   * naturally (The Drive Home's relay, after its picture has gone); never after an interruption.
+   */
+  inWithdrawal?: boolean;
+  /** Start this far into the file. */
+  offset?: number;
+  /** The place's air, wide (a stereo bed that keeps its stereo), not a point in it. */
+  wide?: boolean;
+  stopAfter?: number;
+}
+
+/** Words (`voice:`), captioned as speech for as long as they sound. */
+export interface VoiceCue extends CueBase {
+  /** The words spoken, and which side the speaker is on, so two people can be told apart in the captions. */
+  text?: string;
+  side?: 'left' | 'right';
+  /** Stop this many seconds into the file (a sentence cut off). */
+  stopAfter?: number;
+}
+
+/** A memory's sounds by marker label: the label's prefix says what kind of sound it is. */
+export interface Cues {
+  [label: string]: Cue;
+  [label: `sfx:${string}`]: SfxCue;
+  [label: `bed:${string}`]: BedCue;
+  [label: `music:${string}`]: MusicCue;
+  [label: `voice:${string}`]: VoiceCue;
+}
+export type Cue = SfxCue | BedCue | MusicCue | VoiceCue;
+
+/** A label's cue, with its kind. */
+export type Sound = { kind: 'sfx'; cue: SfxCue } | { kind: 'bed'; cue: BedCue } | { kind: 'music'; cue: MusicCue } | { kind: 'voice'; cue: VoiceCue };
+export type CueKind = Sound['kind'];
 
 export interface CueSheet {
   /** The memory's own small room: [seconds, decay, wet]. Never the white room's reverb. */
   room: [number, number, number];
-  cues: Record<string, Cue>;
+  cues: Cues;
 }
 
 export function cueKind(label: string): CueKind | null {
   const k = label.slice(0, label.indexOf(':'));
   return k === 'sfx' || k === 'bed' || k === 'music' || k === 'voice' ? k : null;
+}
+
+/** The sound a marker label stands for, or null (a label with no cue is silent). */
+export function soundOf(cues: Cues, label: string): Sound | null {
+  const kind = cueKind(label);
+  const cue: Cue | undefined = cues[label];
+  return kind && cue ? ({ kind, cue } as Sound) : null;
 }

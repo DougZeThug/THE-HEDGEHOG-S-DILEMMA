@@ -1,7 +1,7 @@
 import { CueDispatch } from './cueDispatch';
 import { MemoryAudio, type MemoryAudioHost } from './MemoryAudio';
+import { cueKind } from './cueSheet';
 import { scoreMarkers, toCueSheet, type Effect, type GapKind, type Score, type VignetteDef } from '../content/vignettes';
-import type { Marker } from './types';
 
 /**
  * A vignette, played (src/content/vignettes.ts). Its score is a list of timed events; this hands
@@ -33,21 +33,17 @@ export class VignettePlayer {
   readonly score: Score;
   readonly audio: MemoryAudio;
   private dispatch: CueDispatch;
-  private markers: Marker[];
   position = 0;
   private started = false;
   private releasedAt: number | null = null;
   private mode: 'natural' | 'interrupt' | null = null;
   private paused = false;
-  /** Sentences a pause cut part-way: said again, from their start, as it resumes. */
-  private again: Marker[] = [];
-  private takenBack: Marker[] = [];
 
   constructor(readonly def: VignetteDef, readonly variant: string, private host: VignetteHost, seed = 1) {
     this.score = def.variants[variant] ?? def.variants.first;
-    this.markers = scoreMarkers(this.score);
-    this.dispatch = new CueDispatch(this.markers, 0.3);
-    this.audio = new MemoryAudio(host, toCueSheet(def, this.score, undefined, (k) => host.filesOf?.(k) ?? []), this.markers, seed);
+    const markers = scoreMarkers(this.score);
+    this.dispatch = new CueDispatch(markers, 0.3);
+    this.audio = new MemoryAudio(host, toCueSheet(def, this.score, undefined, (k) => host.filesOf?.(k) ?? []), markers, seed);
   }
 
   prepare(): Promise<void> {
@@ -90,8 +86,7 @@ export class VignettePlayer {
       return;
     }
     const due = this.dispatch.advance(this.position, this.score.span);
-    const sounds = due.filter((d) => /^(voice|sfx|bed|music):/.test(d.marker.label));
-    this.audio.play(sounds);
+    this.audio.play(due.filter((d) => cueKind(d.marker.label)));
     for (const d of due) {
       const i = Number(d.marker.label.slice(d.marker.label.lastIndexOf('@') + 1));
       const e = this.score.events[i];
@@ -107,12 +102,7 @@ export class VignettePlayer {
   pause(): void {
     if (this.paused) return;
     this.paused = true;
-    this.takenBack = this.audio.pause();
-    for (const m of this.takenBack) {
-      // Not yet sounding: handed out again in time. Already begun: said again on resume.
-      if (m.position > this.position) this.dispatch.unfire(m);
-      else this.again.push(m);
-    }
+    this.dispatch.pause(this.audio.pause(), this.position);
   }
 
   /**
@@ -123,18 +113,12 @@ export class VignettePlayer {
     if (!this.paused) return;
     this.paused = false;
     this.audio.resume();
-    if (this.again.length && this.releasedAt === null) {
-      const from = Math.max(0, Math.min(...this.again.map((m) => m.position)) - 0.6);
-      const was = this.position;
+    const cut = this.dispatch.resumeAt();
+    if (cut !== null && this.releasedAt === null) {
+      const from = Math.max(0, cut - 0.6);
+      this.dispatch.stepBack(from, this.position);
       this.position = from;
-      this.dispatch.seek(from);
-      // What had already sounded stays heard (the bed the audio has just restored, an effect):
-      // only what the pause took back is handed out again. (By label and place: the audio's
-      // markers are its own copies.)
-      const back = new Set(this.takenBack.map((m) => `${m.label}@${m.position}`));
-      for (const m of this.markers) if (m.position >= from && m.position < was && !back.has(`${m.label}@${m.position}`)) this.dispatch.markHeard(m);
     }
-    this.again = [];
   }
 
   release(mode: 'natural' | 'interrupt'): void {

@@ -18,7 +18,7 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { WOODLAND } from '../../src/memory/defs';
 import { renderCicadas, renderWoods, RATE as SYNTH_RATE } from '../../src/memory/synthWoods';
-import { isSpot, type Cue } from '../../src/memory/cueSheet';
+import { isSpot, type Cue, type MusicCue } from '../../src/memory/cueSheet';
 
 const RATE = 48000;
 const VARIANT = process.env.VARIANT ?? 'afternoon';
@@ -107,7 +107,8 @@ function wav(path: string, l: Float32Array, r: Float32Array, k: number, float = 
 
 if (STEMS) mkdirSync(STEMS, { recursive: true });
 for (const m of seed.markers) {
-  const c = cues[m.label];
+  // (Any kind of cue: the fields a kind doesn't have read as absent.)
+  const c: Cue & Partial<MusicCue> | undefined = cues[m.label];
   if (!c) continue;
   const ch = await render(c);
   if (!ch.length) continue;
