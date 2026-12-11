@@ -2020,26 +2020,33 @@ export class App {
       this.inside.freshKeys.clear();
     });
 
-    // Mouse: pointer lock where possible, drag-to-look otherwise.
-    let dragging = false;
-    let dragInside = false;
-    let lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
+    // Mouse: pointer lock where possible, drag-to-look otherwise. Touch: left half walks (vertical)
+    // and turns (horizontal); right half looks; a tap goes to things. A drag begun before a living
+    // memory took the view (`inside`) isn't a turn away from it.
+    let drag: { x: number; y: number; sx: number; sy: number; t: number; inside: boolean } | null = null;
+    const touches = new Map<number, { side: 'L' | 'R'; x: number; y: number; sx: number; sy: number; t: number; inside: boolean }>();
     let lockWanted = false;
     let lockFresh = false;
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.mode !== 'room') return;
-      downX = lastX = e.clientX;
-      downY = lastY = e.clientY;
-      downT = performance.now();
+      const wasRoom = this.mode === 'room';
+      // Touching the room while writing means: keep it to yourself after all.
+      if (this.mode === 'contribute' && !$<HTMLInputElement>('contribute-input').value.trim()) this.closeContribute();
+      const start = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, inside: this.inside.locked };
       if (e.pointerType === 'mouse') {
-        if (document.pointerLockElement === canvas) {
-          this.interact();
-          return;
+        if (wasRoom && document.pointerLockElement === canvas) this.interact();
+        else if (wasRoom) {
+          drag = { ...start, t: performance.now() };
+          canvas.setPointerCapture(e.pointerId);
         }
-        dragging = true;
-        dragInside = this.inside.locked;
+      } else if (this.mode === 'room') {
         canvas.setPointerCapture(e.pointerId);
+        touches.set(e.pointerId, { ...start, side: e.clientX < innerWidth / 2 ? 'L' : 'R', t: e.timeStamp });
+        // A thumb put down to walk while inside a living memory is a way out (one already down isn't).
+        if (e.clientX < innerWidth / 2 && this.inside.locked) this.inside.freshThumb = true;
       }
+      // A tap during the title (not the tap that went in: a moment's grace against a double tap).
+      const o = this.opening;
+      if (o && wallClock() - o.start > 1.2 && stageAt(o.score, wallClock() - o.start) === 'title') this.advanceTitle();
     });
     canvas.addEventListener('pointermove', (e) => {
       if (this.mode !== 'room') return;
@@ -2048,79 +2055,34 @@ export class App {
         // movement: Chromium reported the cursor's whole offset from the corner, a turn of 80°
         // nobody made, and a memory begun by that click was looked away from and lost. However
         // small the jump, the first move is dropped: it is a few pixels of a real move at most.)
-        const fresh = lockFresh;
+        if (!lockFresh) this.lookBy(e.movementX, e.movementY);
         lockFresh = false;
-        if (fresh) return;
-        this.lookBy(e.movementX, e.movementY);
-      } else if (dragging && e.pointerType === 'mouse') {
-        // (A drag begun before a living memory took the view isn't a turn away from it.)
-        if (!this.inside.locked || dragInside) this.lookBy((e.clientX - lastX) * 1.2, (e.clientY - lastY) * 1.2);
-        lastX = e.clientX;
-        lastY = e.clientY;
+      } else if (drag && e.pointerType === 'mouse') {
+        if (!this.inside.locked || drag.inside) this.lookBy((e.clientX - drag.x) * 1.2, (e.clientY - drag.y) * 1.2);
+        drag.x = e.clientX;
+        drag.y = e.clientY;
       }
-    });
-    canvas.addEventListener('pointerup', (e) => {
-      if (e.pointerType !== 'mouse' || !dragging) return;
-      dragging = false;
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved < 5 && performance.now() - downT < 350 && this.mode === 'room') {
-        // A click: try to take the mouse; if refused, a click still interacts. A click on what is in
-        // the middle of the view (the words being looked at, the chair) is also that touch: the
-        // first click on writing used to do nothing but take the mouse (docs/reviews/2026-11-core-loop.md).
-        if (!this.touch && canvas.requestPointerLock) {
-          const r = canvas.getBoundingClientRect();
-          const centre = Math.abs(e.clientX - (r.left + r.width / 2)) < r.width * 0.12 && Math.abs(e.clientY - (r.top + r.height / 2)) < r.height * 0.14;
-          if (centre) this.interact();
-          lockWanted = true;
-          // (Refused, the click still acts — once: not again if it already has.)
-          try {
-            const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-            r?.catch?.(() => !centre && this.interact());
-          } catch {
-            if (!centre) this.interact();
-          }
-        } else this.interact();
-      }
-    });
-    document.addEventListener('pointerlockchange', () => {
-      lockFresh = document.pointerLockElement === canvas;
-      if (document.pointerLockElement !== canvas && lockWanted && this.mode === 'room') {
-        lockWanted = false;
-        this.openSettings();
-      }
-    });
-
-    // Touch: left half walks (vertical) and turns (horizontal); right half looks; tap goes to things.
-    const touches = new Map<number, { side: 'L' | 'R'; x: number; y: number; sx: number; sy: number; t: number; inside: boolean }>();
-    canvas.addEventListener('pointerdown', (e) => {
-      // Touching the room while writing means: keep it to yourself after all.
-      if (this.mode === 'contribute' && !$<HTMLInputElement>('contribute-input').value.trim()) this.closeContribute();
-      if (e.pointerType === 'mouse' || this.mode !== 'room') return;
-      canvas.setPointerCapture(e.pointerId);
-      touches.set(e.pointerId, { side: e.clientX < innerWidth / 2 ? 'L' : 'R', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, inside: this.inside.locked });
-      // A thumb put down to walk while inside a living memory is a way out (one already down isn't).
-      if (e.clientX < innerWidth / 2 && this.inside.locked) this.inside.freshThumb = true;
-    });
-    canvas.addEventListener('pointermove', (e) => {
       const t = touches.get(e.pointerId);
-      if (!t || this.mode !== 'room') return;
+      if (!t) return;
       if (Math.hypot(e.clientX - t.sx, e.clientY - t.sy) > 14) this.dragged = true;
-      // A half-screen swipe turns about 65° on a narrow phone, as on a wide screen.
-      // (A drag begun before a living memory took the view isn't a turn away from it.)
       if (t.side === 'R') {
+        // A half-screen swipe turns about 65° on a narrow phone, as on a wide screen.
         if (!this.inside.locked || t.inside) this.lookBy((e.clientX - t.x) * 1.6 * clamp(640 / innerWidth, 1, 1.8), (e.clientY - t.y) * 1.6);
-      }
-      else {
+      } else {
         // Walking: a thumb pushing up drifts sideways a little; that shouldn't turn the body.
-        const dx = e.clientX - t.sx;
         // And a thumb meant to turn drifts up or down a little: that shouldn't walk.
-        const dy = -(e.clientY - t.sy);
+        const dx = e.clientX - t.sx, dy = -(e.clientY - t.sy);
         this.rig.touchMove.set(clamp((Math.sign(dx) * Math.max(0, Math.abs(dx) - 20)) / 80, -1, 1), clamp((Math.sign(dy) * Math.max(0, Math.abs(dy) - 10)) / 90, -1, 1));
       }
       t.x = e.clientX;
       t.y = e.clientY;
     });
-    const endTouch = (e: PointerEvent) => {
+    const up = (e: PointerEvent) => {
+      if (e.type === 'pointerup' && e.pointerType === 'mouse' && drag) {
+        const click = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5 && performance.now() - drag.t < 350;
+        drag = null;
+        if (click && this.mode === 'room') this.click(canvas, e, () => (lockWanted = true));
+      }
       const t = touches.get(e.pointerId);
       if (!t) return;
       touches.delete(e.pointerId);
@@ -2130,8 +2092,15 @@ export class App {
       }
       if (e.type === 'pointerup' && this.mode === 'room' && Math.hypot(e.clientX - t.sx, e.clientY - t.sy) < 14 && e.timeStamp - t.t < 450) this.tapAt(e.clientX, e.clientY);
     };
-    canvas.addEventListener('pointerup', endTouch);
-    canvas.addEventListener('pointercancel', endTouch);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    document.addEventListener('pointerlockchange', () => {
+      lockFresh = document.pointerLockElement === canvas;
+      if (document.pointerLockElement !== canvas && lockWanted && this.mode === 'room') {
+        lockWanted = false;
+        this.openSettings();
+      }
+    });
 
     // The corner buttons stay out of sight until the pointer goes looking for them.
     const corners = [$('menu-btn'), $('write-btn')];
@@ -2151,13 +2120,7 @@ export class App {
       if (this.audio && this.mode === 'room' && this.audio.ctx.state !== 'running') void this.audio.resume();
     }, { passive: true });
 
-    // The opening and its Skip.
     $('skip').addEventListener('click', () => this.skipOpening());
-    canvas.addEventListener('pointerdown', () => {
-      const o = this.opening;
-      // (Not the tap that went in: a moment's grace against a double tap.)
-      if (o && wallClock() - o.start > 1.2 && stageAt(o.score, wallClock() - o.start) === 'title') this.advanceTitle();
-    });
     // A tab closed without leaving: how the visit left the chair is kept all the same.
     addEventListener('pagehide', () => {
       if (this.mode === 'room' || this.mode === 'settings' || this.mode === 'contribute') this.keepTrace();
@@ -2185,6 +2148,26 @@ export class App {
       if (this.mode === 'room') this.openSettings();
       history.pushState({ room: 1 }, '');
     });
+  }
+
+  /**
+   * A mouse click: try to take the mouse; if refused, a click still interacts. A click on what is in
+   * the middle of the view (the words being looked at, the chair) is also that touch: the first
+   * click on writing used to do nothing but take the mouse (docs/reviews/2026-11-core-loop.md).
+   */
+  private click(canvas: HTMLCanvasElement, e: PointerEvent, wantLock: () => void) {
+    if (this.touch || !canvas.requestPointerLock) return this.interact();
+    const r = canvas.getBoundingClientRect();
+    const centre = Math.abs(e.clientX - (r.left + r.width / 2)) < r.width * 0.12 && Math.abs(e.clientY - (r.top + r.height / 2)) < r.height * 0.14;
+    if (centre) this.interact();
+    wantLock();
+    // (Refused, the click still acts — once: not again if it already has.)
+    try {
+      const lock = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      lock?.catch?.(() => !centre && this.interact());
+    } catch {
+      if (!centre) this.interact();
+    }
   }
 
   /**
