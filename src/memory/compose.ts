@@ -41,11 +41,9 @@ const smooth = (e0: number, e1: number, x: number) => {
  *
  * A living memory (`living`, docs/reviews/2026-10-woodland.md) authors its own withdrawal (the
  * way out, then the colour and the graphite), so the dissolve doesn't take its reveal. Let go
- * early, it leaves in order as the exit envelope falls: the people first, then the way in in
- * reverse, and the wall's painting last, so the room lands back on it:
+ * early, it leaves in order as the exit envelope falls: the way in in reverse, and the wall's
+ * painting last, so the room lands back on it:
  *
- *   people   = base × s(0.55, 1, exit)
- *   shot     = the wide (0) as soon as it is let go
  *   immerse  = base × s(0.25, 0.75, exit)      (not × presence: gentle still goes all the way in)
  *   shadow   = the same (the chair's shadow, held by Memory VII, goes home with the way in)
  *   night    = the same (The Drive Home's night)
@@ -93,14 +91,6 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
       case 'lean':
         // (The light comes to the visitor only at the end of the whole of it, never after a let go.)
         out[k] = exitRaw < 0.999 ? 0 : v;
-        break;
-      case 'people':
-        out[k] = clamp01(v * smooth(0.55, 1, exitRaw));
-        break;
-      case 'shot':
-        // Which shot (0 the wide painting, 1 the two of them close): held keys, never between; let
-        // go early, it cuts straight back to the wide (the way out is the wide's).
-        out[k] = exitRaw < 0.999 ? 0 : Math.round(v);
         break;
       case 'skew':
         // A hanging thing's sway (the curtain): it is motion, so none under reduced motion.

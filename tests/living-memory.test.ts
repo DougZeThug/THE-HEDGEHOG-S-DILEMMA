@@ -23,10 +23,9 @@ const frameOf = (v: Record<string, number>) => Math.max(0, Math.min(WOODLAND_FIL
 
 describe('a living memory composes in order', () => {
   const base = { 'scene.immerse': 1, 'scene.people': 1, 'layer:scene.opacity': 1, 'window.reveal': 1, 'window.presence': 1 };
-  it('let go early: the people first, then the way in reverses, the wall painting last', () => {
+  it('let go early: the way in reverses, the wall painting last', () => {
     const at = (exit: number) => compose(base, { emerge: 1, exit, dissolve: 0.4 }, FULL, true);
     const mid = at(0.6);
-    expect(mid['scene.people']).toBeLessThan(0.2);
     expect(mid['scene.immerse']).toBeGreaterThan(0.6);
     expect(mid['layer:scene.opacity']).toBe(1);
     const late = at(0.2);
