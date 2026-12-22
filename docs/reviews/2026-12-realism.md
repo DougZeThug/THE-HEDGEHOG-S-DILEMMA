@@ -95,6 +95,8 @@ Four rounds; the numbers here are the last one's. The first was too dark away fr
 | Two ideas of how late a sound is heard; the pencil scratches on when a hidden tab comes back (P2) | One (`soundLag`); and it stops with the page. |
 | The writing is still 6 mm off the wall (QA, P2) | **1 to 1.6 mm.** |
 
+**What it costs** (`tests/playtest/perf.mjs`, software GL, so only the comparison means anything; before → after): shader programs 23 → 22, none compiled after entering; a still frame's draw calls 47 → 45; texture memory the same. On the phone profile the opening draws 80 → 82 frames and the room 116 → 103 in the same eight seconds; it is ready in 3.6 → 4.5 s, most of that the chair's and the plaster's textures being made.
+
 **Left alone:** Memory VII's chair, close under its low light, is nearly white with no grain (cinematic, P2). It was before this change too, and that memory has been approved as it is.
 
 **Only the artist can say:** whether the pencil sounds like that hand (and whether graphite suits "stay", which is written in pen); whether voices behind their words feel right; how the plaster looks at reading distance on a real phone, and whether that phone keeps up.
