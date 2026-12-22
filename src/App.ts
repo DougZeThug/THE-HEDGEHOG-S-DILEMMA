@@ -284,7 +284,9 @@ export class App {
       });
       setTimeout(() => void this.voices?.playLine('breath', null, place, 0.12, 'vf-breath'), 200);
     };
-    this.scene.background = new THREE.Color(0xf3f2ef);
+    // Nothing is outside the room. (Its corners meet to a hair, not exactly, and a pixel can fall between:
+    // it is dark there, as a joint is. It was near-white, and in the dark they were a row of stars.)
+    this.scene.background = new THREE.Color(0x0c0b0a);
     this.rig = new CameraRig(innerWidth / innerHeight);
     const forced = params.get('situations')?.split(',').map((s) => s.trim()).filter(Boolean);
     const trace = this.visits > 0 ? readTrace() : null;

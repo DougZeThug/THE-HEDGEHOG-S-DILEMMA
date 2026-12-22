@@ -16,12 +16,12 @@ const PI = Math.PI;
 
 /** The six surfaces: a corner, the two edges from it, the way it faces, and how much light it gives back. */
 export const FACES: { name: string; at: V; u: V; v: V; n: V; back: number }[] = [
-  { name: 'floor', at: [-W / 2, 0, -D / 2], u: [W, 0, 0], v: [0, 0, D], n: [0, 1, 0], back: 0.5 },
-  { name: 'ceiling', at: [-W / 2, H, -D / 2], u: [W, 0, 0], v: [0, 0, D], n: [0, -1, 0], back: 0.8 },
-  { name: 'north', at: [-W / 2, 0, -D / 2], u: [W, 0, 0], v: [0, H, 0], n: [0, 0, 1], back: 0.65 },
-  { name: 'south', at: [-W / 2, 0, D / 2], u: [W, 0, 0], v: [0, H, 0], n: [0, 0, -1], back: 0.65 },
-  { name: 'west', at: [-W / 2, 0, -D / 2], u: [0, 0, D], v: [0, H, 0], n: [1, 0, 0], back: 0.65 },
-  { name: 'east', at: [W / 2, 0, -D / 2], u: [0, 0, D], v: [0, H, 0], n: [-1, 0, 0], back: 0.65 },
+  { name: 'floor', at: [-W / 2, 0, -D / 2], u: [W, 0, 0], v: [0, 0, D], n: [0, 1, 0], back: 0.45 },
+  { name: 'ceiling', at: [-W / 2, H, -D / 2], u: [W, 0, 0], v: [0, 0, D], n: [0, -1, 0], back: 0.85 },
+  { name: 'north', at: [-W / 2, 0, -D / 2], u: [W, 0, 0], v: [0, H, 0], n: [0, 0, 1], back: 0.78 },
+  { name: 'south', at: [-W / 2, 0, D / 2], u: [W, 0, 0], v: [0, H, 0], n: [0, 0, -1], back: 0.78 },
+  { name: 'west', at: [-W / 2, 0, -D / 2], u: [0, 0, D], v: [0, H, 0], n: [1, 0, 0], back: 0.78 },
+  { name: 'east', at: [W / 2, 0, -D / 2], u: [0, 0, D], v: [0, H, 0], n: [-1, 0, 0], back: 0.78 },
 ];
 /** The two lights whose bounce is kept apart, because they come and go apart. */
 export const SOURCES = ['key', 'panel'] as const;
