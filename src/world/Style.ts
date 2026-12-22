@@ -51,7 +51,7 @@ export interface Look {
 }
 
 /** The artist's reference: the room as visitors see it. */
-export const LOOK: Look = { bounce: 1.27, area: 1.2, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 0.9, shadowSoft: 1.6, faint: 1.2, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
+export const LOOK: Look = { bounce: 1.27, area: 1.2, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 0.83, shadowSoft: 1.6, faint: 1.2, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
 
 /** Tone-mapping exposure of the unlit room (the look's exposure belongs to the lit room). */
 export const BASE_EXPOSURE = 1.05;

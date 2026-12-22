@@ -109,14 +109,22 @@ vec3 roomBounce( vec3 normal ) {
 
 /**
  * The plaster's own relief where this is (relief.ts): xy its slope and z its height, in their usual
- * sizes, faded out where a pixel is too big to hold it (about a metre and a half away). Laid on the
- * surface and not on the room: as a wall draws back it goes with it, and with what is written on it.
- * Everything on a wall reads the same relief at the same place; nothing off it (words in the air) does.
+ * sizes. It is for close to: gone by a couple of metres on any screen, and sooner where a pixel is
+ * too big to hold it. Laid on the surface and not on the room: as a wall draws back it goes with it,
+ * and with what is written on it. Everything on a wall reads the same relief at the same place;
+ * nothing off it (words in the air) does.
+ *
+ * One tile would come round again every 56 cm, and be seen to. So each part of a surface, a hand or
+ * two across and shaped like nothing in particular, reads the tile from somewhere else, and each
+ * goes over into the next (`part`).
  */
 const RELIEF = /* glsl */ `
 uniform sampler2D uRelief;
 vec3 grainU, grainV;
 float grainSlope;
+vec3 reliefAt( vec2 q, float part, vec2 dx, vec2 dy ) {
+  return textureGrad( uRelief, q + sin( vec2( 3.0, 7.0 ) * part ), dx, dy ).rgb * 2.0 - 1.0;
+}
 vec3 roomGrain() {
   vec3 a = abs( vFacing ), was = vRoom / uRoom * vec3( ${ROOM.halfW.toFixed(3)}, ${ROOM.height.toFixed(3)}, ${ROOM.halfD.toFixed(3)} );
   vec2 q;
@@ -126,30 +134,37 @@ vec3 roomGrain() {
     q = was.xz;
     grainU = vec3( 1.0, 0.0, 0.0 );
     grainV = vec3( 0.0, 0.0, 1.0 );
-    grainSlope = vFacing.y > 0.0 ? 0.09 : 0.05;
+    // (A memory brings the key down low over the floor: at that slant half of this is plenty.)
+    grainSlope = vFacing.y > 0.0 ? 0.035 - 0.015 * uKeyAway : 0.04;
     off = min( vRoom.y, uRoom.y - vRoom.y );
   } else if ( a.z > a.x ) {
     q = was.xy;
     grainU = vec3( 1.0, 0.0, 0.0 );
     // The wall with the light full on it, and the most to read, is the smoothest.
-    grainSlope = vFacing.z > 0.0 ? 0.075 : 0.11;
+    grainSlope = vFacing.z > 0.0 ? 0.06 : 0.085;
     q.x += vFacing.z > 0.0 ? 0.0 : 0.31;
     off = uRoom.z - abs( vRoom.z );
   } else {
     q = was.zy;
     grainU = vec3( 0.0, 0.0, 1.0 );
-    grainSlope = 0.11;
+    grainSlope = 0.085;
     q.x += vFacing.x > 0.0 ? 0.17 : 0.43;
     off = uRoom.x - abs( vRoom.x );
   }
   vec2 dx = dFdx( q ), dy = dFdy( q );
-  vec3 g = texture2D( uRelief, q / ${RELIEF_M.toFixed(3)} ).rgb * 2.0 - 1.0;
-  float held = 1.0 - smoothstep( 0.0015, 0.004, sqrt( length( dx ) * length( dy ) ) );
-  return g * vec3( ${RELIEF_SLOPE.toFixed(1)}, ${RELIEF_SLOPE.toFixed(1)}, ${RELIEF_HEIGHT.toFixed(1)} ) * held * step( off, 0.03 );
+  float held = ( 1.0 - smoothstep( 0.0015, 0.004, sqrt( length( dx ) * length( dy ) ) ) ) * ( 1.0 - smoothstep( 1.3, 2.2, length( vViewPosition ) ) ) * step( off, 0.03 );
+  if ( held <= 0.0 ) return vec3( 0.0 );
+  float part = 6.0 + 3.0 * sin( q.x * 2.3 + 1.7 * sin( q.y * 1.9 ) ) + 3.0 * sin( q.y * 2.9 + 1.9 * sin( q.x * 1.3 + 0.8 ) );
+  float over = smoothstep( 0.3, 0.7, fract( part ) );
+  q /= ${RELIEF_M.toFixed(3)}, dx /= ${RELIEF_M.toFixed(3)}, dy /= ${RELIEF_M.toFixed(3)};
+  // (As rough where two parts meet as in the middle of one.)
+  vec3 g = ( reliefAt( q, floor( part ), dx, dy ) * ( 1.0 - over ) + reliefAt( q, floor( part ) + 1.0, dx, dy ) * over ) / length( vec2( 1.0 - over, over ) );
+  return g * vec3( ${RELIEF_SLOPE.toFixed(1)}, ${RELIEF_SLOPE.toFixed(1)}, ${RELIEF_HEIGHT.toFixed(1)} ) * held;
 }
 `;
 const RELIEF_NORMAL = /* glsl */ `
 #include <normal_fragment_maps>
+vec3 smoothed = normal;
 normal = normalize( normal - mat3( viewMatrix ) * ( grainU * grain.x + grainV * grain.y ) * grainSlope );
 `;
 
@@ -162,7 +177,8 @@ function floorLights(): string {
   };
   let s = swap(own, /directLight\.color \*= (\( directLight\.visible && receiveShadow \) \? getShadow\( spotShadowMap[^;]*);/,
     'if ( uKeyAway > 0.0 ) directLight.color *= mix( 1.0 - chairShade.r, $1, uKeyAway );\n\t\telse directLight.color *= 1.0 - chairShade.r;');
-  s = swap(s, /RE_Direct_RectArea\([^;]*;/, 'unshaded = reflectedLight;\n\t\t$&\n\t\treflectedLight.directDiffuse = mix( reflectedLight.directDiffuse, unshaded.directDiffuse, chairShade.g );\n\t\treflectedLight.directSpecular = mix( reflectedLight.directSpecular, unshaded.directSpecular, chairShade.g );');
+  // (The panel's sheen lies on the floor as it was floated: over every grain of sand in it, a dry floor looked wet.)
+  s = swap(s, /(RE_Direct_RectArea\([^;]*)geometryNormal([^;]*;)/, 'unshaded = reflectedLight;\n\t\t$1smoothed$2\n\t\treflectedLight.directDiffuse = mix( reflectedLight.directDiffuse, unshaded.directDiffuse, chairShade.g );\n\t\treflectedLight.directSpecular = mix( reflectedLight.directSpecular, unshaded.directSpecular, chairShade.g );');
   return /* glsl */ `
   vec3 chairShade = vec3( 0.0 );
   vec2 shadeAt = ( vRoom.xz - uShadeAt ) / uShadeSpan;
@@ -188,11 +204,12 @@ export interface Part {
  * The chair's colour and grain, read inside each of its faces. Its bars are a few centimetres thick
  * and mostly seen edge on; where a face only grazes a pixel, three reads its colour from the
  * pixel's middle, which is off the face, and gets a colour the wood doesn't have (a teal or a white
- * speck along an edge that comes and goes as you walk).
+ * speck along an edge that comes and goes as you walk). Not where its fine relief is read: the
+ * relief's own axes are worked out from how that changes from pixel to pixel.
  */
 const INSIDE = ['color_pars_vertex', 'color_pars_fragment', 'uv_pars_vertex', 'uv_pars_fragment'] as const;
 const keepInside = (source: string) => INSIDE.reduce((s, name) =>
-  s.replace(`#include <${name}>`, () => THREE.ShaderChunk[name].replaceAll('varying ', 'centroid varying ')), source);
+  s.replace(`#include <${name}>`, () => THREE.ShaderChunk[name].replace(/varying (?!vec2 vNormalMapUv)/g, 'centroid varying ')), source);
 
 /** Make a material part of the room. */
 export function inTheRoom<M extends THREE.MeshStandardMaterial>(mat: M, { floor = false, chair = false, relief = false, also }: Part = {}): M {
@@ -203,7 +220,7 @@ export function inTheRoom<M extends THREE.MeshStandardMaterial>(mat: M, { floor 
     shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
       .replace('void main() {', `${chair ? ON_CHAIR : ON_SURFACE}${relief ? RELIEF : ''}\nvoid main() {${relief ? '\nvec3 grain = roomGrain();' : ''}`)
       .replace('#include <normal_fragment_maps>', relief ? RELIEF_NORMAL : '#include <normal_fragment_maps>')
-      .replace('#include <lights_fragment_begin>', `${floor ? floorLights() : `#include <lights_fragment_begin>\nirradiance += roomBounce(${chair ? ' normal ' : ''});`}${relief ? '\n// (Less light finds its way down into a pore.)\nirradiance *= 1.0 + 0.05 * grain.z;' : ''}`);
+      .replace('#include <lights_fragment_begin>', `${floor ? floorLights() : `#include <lights_fragment_begin>\nirradiance += roomBounce(${chair ? ' normal ' : ''});`}${relief ? '\n// (Less light finds its way down into a pore.)\nirradiance *= 1.0 + 0.015 * grain.z;' : ''}`);
     if (chair) {
       shader.vertexShader = keepInside(shader.vertexShader);
       shader.fragmentShader = keepInside(shader.fragmentShader);

@@ -388,6 +388,7 @@ export class App {
     // chair's shadow, which is otherwise only redrawn when something moves.
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.lighting?.invalidateShadow();
+      this.shade.invalidate();
       this.renderer.shadowMap.needsUpdate = true;
     });
   }
@@ -1610,7 +1611,7 @@ export class App {
     this.holdChairShadow();
     this.lighting.update(dt, env, this.time, this.chair.group.position, this.chair.group.rotation.y);
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
-    if (this.lighting.shadowDirty || this.shade.keyWidth !== this.lighting.keyWidth) this.shade.draw(this.renderer, this.lighting.key.position, this.lighting.keyWidth, this.chair.group);
+    this.shade.update(this.renderer, this.lighting.key.position, this.lighting.keyWidth, this.lighting.keyAway === 1, this.chair.group);
     setChairShade(this.shade, 1 - (1 - this.look.contact) * this.lighting.lit, this.lighting.keyAway);
     setBounce(this.lighting.fromKey, this.lighting.fromPanel, this.room);
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
@@ -1774,7 +1775,7 @@ export class App {
         this.audio?.silence(0.62 * cue.amount * this.gentle(0.8), 1.2, 0.07, 1.5);
         // The second time the room stays as it is and the chair's own light goes: the hurt in the chair.
         const to = cue.chair ? 1 : 1 - 0.28 * cue.amount * this.gentle(0.55);
-        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25 + Math.min(this.audio?.latency ?? 0, 0.4), fall: 0.9, rise: 5, glow: this.gentle(0.5), key: cue.chair ? 0.3 * this.gentle(0.6) : 0 });
+        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25 + (this.audio?.latency ?? 0), fall: 0.9, rise: 5, glow: this.gentle(0.5), key: cue.chair ? 0.3 * this.gentle(0.6) : 0 });
         break;
       }
     }
@@ -2152,6 +2153,8 @@ export class App {
       if (document.hidden && this.visiting) this.keepTrace();
       // Away during the opening: on return, the room is simply there.
       if (document.hidden && this.opening) this.skipOpening();
+      // (The hand goes on by the clock and the sound stops with the page: it isn't to be taken up again later.)
+      if (document.hidden) this.voices?.stop('pencil', 0);
       // (A vignette back in time says the sentence the pause cut again from its start.)
       const vg = this.vignette, l = this.living;
       if (vg) this.hiddenFor(vg, this.vignetteClock, () => vg.player.pause(), () => this.dropVignette(vg));

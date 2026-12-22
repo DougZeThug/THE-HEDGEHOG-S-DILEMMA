@@ -10,6 +10,17 @@ export const cancelSpeech = () => {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 };
 
+/**
+ * How far behind the picture a sound played now is heard (s): its own way to the ear (the context's
+ * buffering and the output's latency, where the browser reports them: 0.09 s in a headless
+ * Chromium, 0.15–0.3 s through earbuds), less the picture's own way to the screen (about a frame
+ * and a half).
+ */
+export function soundLag(ctx: BaseAudioContext & { baseLatency?: number; outputLatency?: number }): number {
+  const finite = (x: number | undefined) => (x !== undefined && Number.isFinite(x) ? x : 0);
+  return Math.max(0, finite(ctx.baseLatency) + finite(ctx.outputLatency) - 0.025);
+}
+
 /** Safari before 14.1 had the context only under its prefixed name. */
 interface LegacyWindow extends Window {
   webkitAudioContext?: typeof AudioContext;
@@ -137,9 +148,9 @@ export class AudioEngine {
     return 1 - range + range * this.intensity;
   }
 
-  /** How long what is played now takes to be heard (s): next to nothing, or a quarter-second and more on wireless headphones. */
+  /** How far behind what is seen now what is played now is heard (s), for the hand and the light to wait for it: `soundLag`, and never longer than 0.4 s. */
   get latency(): number {
-    return (this.ctx as AudioContext & { outputLatency?: number }).outputLatency || this.ctx.baseLatency || 0;
+    return Math.min(0.4, soundLag(this.ctx));
   }
 
   /** Perceptual volume curve (after the limiter), and the fixed mix level before it. */

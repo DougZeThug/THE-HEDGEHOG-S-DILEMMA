@@ -22,7 +22,7 @@ function tiling(r: Rng, cx: number, cy: number): (u: number, v: number) => numbe
 }
 
 /**
- * What a hand's breadth of the plaster feels like, for the last metre and a half before it: the
+ * What a hand's breadth of the plaster feels like, for the last couple of metres before it: the
  * trowel's drag, the sand in the coat, a few small pores. One tile, laid on every wall and (lighter)
  * the floor, on top of the relief they are baked with, which is too coarse to be close to. Nothing
  * in it is smaller than about 4 mm, which a phone would show as glitter.
@@ -39,7 +39,7 @@ export function reliefHeights(seed = 29): { slope: Float32Array; height: Float32
 /** The coat as it was laid: `fine`, the sand in it, and `broad`, the trowel's passes. */
 function coat(r: Rng) {
   const bend = tiling(r, 3, 2), drag = tiling(r, 5, 22), drag2 = tiling(r, 9, 41);
-  const sand = [[34, 1], [57, 0.62], [91, 0.3]].map(([c, a]) => [tiling(r, c, c), a] as const);
+  const sand = [[34, 0.5], [57, 0.62], [91, 0.3]].map(([c, a]) => [tiling(r, c, c), a] as const);
   const patch = tiling(r, 6, 6);
   const fine = new Float32Array(N * N), broad = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {

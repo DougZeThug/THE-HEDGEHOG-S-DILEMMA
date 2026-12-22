@@ -6,7 +6,8 @@
 With one run: OUT/sheet.jpg. With two: OUT/compare-N.jpg (first run left, second right), and for
 each view the light at named places (sRGB luma), the darkest and brightest hundredth of the
 frame, and the writing's contrast on the walls: how much darker than the wall round it (Weber) the
-ink is on average over its strokes, the strokes being the same pixels in both runs (the first's).
+ink is on average over its strokes, the strokes being the darkest of its box in each run, as many
+pixels as they cover in the first (writing a few millimetres nearer its wall is a pixel or two over).
 """
 import json, sys
 from pathlib import Path
@@ -32,8 +33,9 @@ def measure(luma, first, f):
             continue
         was, now = first[y0:y1, x0:x1], luma[y0:y1, x0:x1]
         wall, dark = np.percentile(was, 75), np.percentile(was, 2)
-        strokes = was < (wall + dark) / 2
-        ink[i["key"]] = float(1 - now[strokes].mean() / max(np.median(now[~strokes]), 1))
+        many = int((was < (wall + dark) / 2).sum())
+        tones = np.sort(now, axis=None)
+        ink[i["key"]] = float(1 - tones[:many].mean() / max(np.median(tones[many:]), 1))
     return {"places": {k: at(p) for k, p in f["places"].items() if p}, "p1": float(np.percentile(luma, 1)), "p50": float(np.median(luma)), "p99": float(np.percentile(luma, 99)), "ink": ink}
 
 

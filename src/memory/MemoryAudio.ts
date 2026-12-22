@@ -1,3 +1,4 @@
+import { soundLag } from '../audio/AudioEngine';
 import type { AudioSink } from './MemoryPlaybackController';
 import type { Due } from './cueDispatch';
 import { cueKind, isSpot, soundOf, type AnyPlace, type CueSheet, type Sound, type VoiceCue } from './cueSheet';
@@ -142,10 +143,8 @@ export class MemoryAudio implements AudioSink {
   }
 
   /**
-   * How far ahead of the picture the sound is sent: its own way to the ear (the context's
-   * buffering and the output's latency, where the browser reports them: 0.09 s in a headless
-   * Chromium, 0.15–0.3 s through earbuds), less the picture's own way to the screen (about a frame
-   * and a half), never more than 0.3 s. Read once, when the first sound is scheduled, and kept for
+   * How far ahead of the picture the sound is sent: as far as it would be heard behind it
+   * (`soundLag`), never more than 0.3 s. Read once, when the first sound is scheduled, and kept for
    * the whole memory (a lead that changed half-way would part its cut from its evening).
    */
   private lead = 0;
@@ -153,10 +152,7 @@ export class MemoryAudio implements AudioSink {
   private readLead(): void {
     if (this.leadRead) return;
     this.leadRead = true;
-    const c = this.host.ctx as BaseAudioContext & { baseLatency?: number; outputLatency?: number };
-    const finite = (x: number | undefined) => (x !== undefined && Number.isFinite(x) ? x : 0);
-    const way = finite(c.baseLatency) + finite(c.outputLatency);
-    this.lead = Math.max(0, Math.min(0.3, way - 0.025));
+    this.lead = Math.min(0.3, soundLag(this.host.ctx));
   }
 
   /**

@@ -31,7 +31,8 @@ const VERTEX = /* glsl */ `
     vAdds = vec3(set == 0, set == 1, set == 2) / float(SAMPLES);
     // Each sample nearer than the one before, and flat: where its boxes overlap it counts once.
     float z = 1.0 - 2.0 * (float(s) + 0.5) / float(3 * SAMPLES);
-    gl_Position = vec4((q - uAt) / (SPAN * 0.5), z, 1.0);
+    // (Where a foot stands every sample falls in the same place: each a little aside, or its edge is a stair.)
+    gl_Position = vec4((q - uAt) / (SPAN * 0.5) + (h - 0.5) * 3.0 / float(SIZE), z, 1.0);
   }
 `;
 const FRAGMENT = /* glsl */ `
@@ -44,7 +45,7 @@ const FRAGMENT = /* glsl */ `
  * each point (r: the key, from the drifting light over it; g: the skylight's panel; b: the light
  * that comes from all round). Its bars and boards are laid flat on the floor from many points
  * across each source and added up, so a shadow is as sharp as its height makes it. Three small
- * sets of boxes, drawn once and kept until the light or the chair moves.
+ * sets of boxes, drawn once and kept until the light over it or the chair moves (`update`).
  */
 export class ChairShade {
   readonly target: THREE.WebGLRenderTarget;
@@ -58,13 +59,15 @@ export class ChairShade {
   private readonly wide = { value: 0 };
   private readonly chair = new THREE.Matrix4();
   private readonly was = new THREE.Color();
+  /** The chair's place (x, z) and turn when it was last drawn. */
+  private readonly stood = new THREE.Vector3(Infinity, 0, 0);
 
   /** `boxes`: the chair's parts, each a unit cube carried to its place in the chair. */
   constructor(boxes: THREE.Matrix4[], quality: 'low' | 'medium' | 'high') {
     const samples = quality === 'low' ? 32 : 64;
     this.target = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
     this.material = new THREE.ShaderMaterial({
-      defines: { BOXES: boxes.length, SAMPLES: samples, SPAN, HEIGHT: (ROOM.height - 0.02).toFixed(3), PANEL_X: PANEL.x.toFixed(3), PANEL_Z: PANEL.z.toFixed(3) },
+      defines: { BOXES: boxes.length, SAMPLES: samples, SPAN, SIZE, HEIGHT: (ROOM.height - 0.02).toFixed(3), PANEL_X: PANEL.x.toFixed(3), PANEL_Z: PANEL.z.toFixed(3) },
       uniforms: { uBoxes: { value: boxes }, uChair: { value: this.chair }, uKey: { value: this.key }, uWide: this.wide, uAt: { value: this.at } },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
@@ -85,13 +88,25 @@ export class ChairShade {
     this.scene.add(mesh);
   }
 
-  /** How wide a light it was last drawn for (m). */
-  get keyWidth() {
-    return this.wide.value;
+  /**
+   * Draw it again if what it shows has changed: the light over the chair, at `key` (world) and
+   * `wide` metres across, or the chair. (Where that light points, and how wide a beam, are nothing
+   * to it; and while the light is `away`, held by a memory, its part of this isn't used.)
+   */
+  update(renderer: THREE.WebGLRenderer, key: THREE.Vector3, wide: number, away: boolean, chair: THREE.Object3D) {
+    const { x, z } = chair.position, turn = chair.rotation.y;
+    const moved = Math.abs(x - this.stood.x) > 0.001 || Math.abs(z - this.stood.y) > 0.001 || Math.abs(turn - this.stood.z) > 0.002;
+    if (!moved && (away || (wide === this.wide.value && key.distanceTo(this.key) < 0.005))) return;
+    this.stood.set(x, z, turn);
+    this.draw(renderer, key, wide, chair);
   }
 
-  /** Draw it again, for the light over the chair at `key` (world), `wide` metres across, and the chair where it stands. */
-  draw(renderer: THREE.WebGLRenderer, key: THREE.Vector3, wide: number, chair: THREE.Object3D) {
+  /** Draw it next time, whatever moved (the GL context came back without it). */
+  invalidate() {
+    this.stood.set(Infinity, 0, 0);
+  }
+
+  private draw(renderer: THREE.WebGLRenderer, key: THREE.Vector3, wide: number, chair: THREE.Object3D) {
     chair.updateMatrixWorld();
     this.key.copy(key);
     this.wide.value = wide;

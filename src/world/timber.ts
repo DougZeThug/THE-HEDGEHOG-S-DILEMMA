@@ -130,7 +130,7 @@ function endGrain(skin: Skin, rim: number, n: number, y: number, at: [number, nu
   for (const s of [1, 0.55])
     for (let i = 0; i < n; i++) {
       const x = skin.pos[(rim + i) * 3] * s, z = skin.pos[(rim + i) * 3 + 2] * s;
-      skin.add([x, y + DOME * (1 - s * s), z], [at[0] + x * PER_M, at[1] + z * PER_M], s === 1 ? 0.5 : 0);
+      skin.add([x, y + DOME * (1 - s * s), z], [at[0] + x * PER_M, at[1] + z * PER_M], s === 1 ? 0.2 : 0);
     }
   skin.join(face, face + n, n);
   const mid = skin.count;
@@ -171,7 +171,7 @@ export function timber(o: Timber): THREE.BufferGeometry {
     for (let k = 1; k <= steps; k++) {
       const q = (k / steps) * (Math.PI / 2);
       ring(len / 2 + OVER * Math.sin(q), 1, OVER * (1 - Math.cos(q)));
-      skin.worn(n, 0.5 * Math.sin(q));
+      skin.worn(n, 0.2 * Math.sin(q));
       skin.join(last + (k - 1) * n, last + k * n, n);
     }
     endGrain(skin, last + steps * n, n, len / 2 + OVER, [END_GRAIN.u + END_GRAIN.w * (0.3 + 0.4 * noise.fbm(3.1, 7.7, 2)), END_GRAIN.v + END_GRAIN.h * (0.3 + 0.4 * noise.fbm(9.3, 1.1, 2))]);
@@ -286,7 +286,7 @@ export function seatGeometry(top: number): THREE.BufferGeometry {
   const under = 0.0025, low = top - thick;
   const rings: SeatRing[] = [
     ...[0.12, 0.25, 0.38, 0.5, 0.62, 0.73, 0.83, 0.92, 1].map((s) => ({ y: top, inset: OVER, s, dish })),
-    ...[1, 2, 3, 4].map((k) => (k / 4) * (Math.PI / 2)).map((t) => ({ y: top - OVER * (1 - Math.cos(t)), inset: OVER * (1 - Math.sin(t)), wear: Math.sin(2 * t), dish })),
+    ...[1, 2, 3, 4].map((k) => (k / 4) * (Math.PI / 2)).map((t) => ({ y: top - OVER * (1 - Math.cos(t)), inset: OVER * (1 - Math.sin(t)), wear: Math.max(Math.sin(2 * t), 0.6 * Math.sin(t)), dish })),
     { y: top - OVER, inset: 0, side: OVER },
     { y: low + under, inset: 0, side: thick - under },
     { y: low, inset: under, wear: 0.3, side: thick },

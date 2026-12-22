@@ -86,8 +86,9 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
         // The glue line, faint.
         const joint = Math.abs(y - seatH * 0.55);
         if (joint < 1) shade *= 0.72;
-        // Edges darker and rougher: dust and old finish where nobody sits or holds.
-        const ex = Math.min(x, seatW - x) / seatW, ey = Math.min(y, seatH - y) / seatH;
+        // Edges darker and rougher: dust and old finish where nobody sits or holds. Not the front
+        // one, which every pair of legs has gone over.
+        const ex = Math.min(x, seatW - x) / seatW, ey = y / seatH;
         const edge = 1 - Math.min(1, Math.min(ex / 0.12, ey / 0.16));
         shade *= 1 - 0.2 * edge;
         // Polished where people sat: smoother at the middle, so the key leaves a sheen there.
@@ -133,7 +134,7 @@ export function woodMaps(seed = 7): { map: THREE.CanvasTexture; rough: THREE.Can
 /**
  * The wood cut across, in its own corner of the atlas: the log's years as shallow arcs about a
  * heart some way off the piece, open pores, a dry check or two running out from it. Darker than the
- * faces, as end grain is (it drinks the oil), and rough.
+ * faces, as end grain is (it drinks the oil), but only a little: a dark end in a pale rim is a tube. And rough.
  */
 function endGrain(img: ImageData, rimg: ImageData, noise: ReturnType<typeof makeNoise>) {
   const { width: W, height: H } = img;
@@ -146,7 +147,7 @@ function endGrain(img: ImageData, rimg: ImageData, noise: ReturnType<typeof make
       const years = (r + 0.004 * (noise.fbm(mx * 40, my * 40, 2) - 0.5)) / 0.0036;
       const year = Math.pow(0.5 + 0.5 * Math.sin(years * Math.PI * 2), 2);
       const ray = noise.noise(a * 160, r * 60), check = noise.noise(a * 34, 3.3);
-      let k = 0.62 - 0.16 * year + 0.1 * (ray - 0.5) + 0.12 * (noise.fbm(mx * 900, my * 900, 2) - 0.5);
+      let k = 0.8 - 0.08 * year + 0.1 * (ray - 0.5) + 0.12 * (noise.fbm(mx * 900, my * 900, 2) - 0.5);
       if (check > 0.93) k *= 0.62;
       const i = (y * W + x) * 4;
       for (let c = 0; c < 3; c++) img.data[i + c] = [156, 120, 95][c] * k;

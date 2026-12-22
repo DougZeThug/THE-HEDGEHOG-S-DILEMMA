@@ -58,21 +58,43 @@ Points 2 and 3 of the proposal went in as written, with one change: the posts ar
 
 ## The same twenty frames (after)
 
-Three rounds. The first was too dark away from the pool (the floor by the door 88 → 64, the far ceiling 105 → 91). The second gave the walls the reflectance of white plaster (0.78, from 0.65) and turned the bounce down, which brought every wall and corner back to within five of where the artist had them. The third put dark behind the room's joints.
+Four rounds; the numbers here are the last one's. The first was too dark away from the pool (the floor by the door 88 → 64, the far ceiling 105 → 91). The second gave the walls the reflectance of white plaster (0.78, from 0.65) and turned the bounce down, which brought every wall and corner back to within five of where the artist had them. The third put dark behind the room's joints. The fourth is the finished room's own review, below: calmer plaster and floor, a lighter shade under the chair.
 
 | View | Before | After |
 |---|---|---|
 | 01, 02 | Blue-grey ceiling; one flat slab of shadow | The ceiling is the room's own white, lit from below. The shadow starts at the feet and softens away from them. Reading wall 173 → 178, its corner 118 → 117, pool 220 → 217. |
-| 03, 04 | The pool lights nothing | The wall behind the chair is lit from low down; corners as they were (135 → 133). The floor beyond the pool is darker than it was (88 → 72): that was the fill. |
+| 03, 04 | The pool lights nothing | The wall behind the chair is lit from low down; corners as they were (135 → 133). The floor beyond the pool is darker than it was (88 → 75): that was the fill. |
 | 05, 06, 07 | Flat brown skirting; orange plastic post caps | A grey skirting that falls off with its wall; walnut posts, rings showing at their ends. |
 | 08 | A second hot spot beside the opening | One, round the opening. |
 | 09, 13, 15 | Cracks round the seat; a step in the posts' grain; every leg the same | None. Rings run the length of each bar and no two are the same piece. |
 | 10, 14, 20 | The feet touch nothing; the seat is black underneath (14) | Legs and stretchers each have their shade; the floor lights the seat from below (35). |
 | 12 | One blur for the seat and the stretchers | Two. |
-| 16, 18 | A smooth blur with a vector shape on it | Trowel and sand; ink a little uneven, its edges following the plaster. |
+| 16, 18 | A smooth blur with a vector shape on it | The trowel's drag and a little sand (local contrast 1.9 → 2.4 in 18); ink a little uneven, its edges following the plaster. |
 | 17 | No relief in raking light | The near wall shows it, gone by the far end. |
 | 19 | | The corner line is still ruled: it is one of the artist's crisp junctions, and stays. |
 
-**What must not change, measured:** first light and the chair-alone image within one step of luma everywhere but the shade under the chair (29 → 26). In the dims the walls are within three. The first recoil dips the wall by 30 (29 before); the second dips the pool by 16 (17), after its `key` was cut from 0.4 to 0.3, because less of the light under the chair is now fill. Memory VII's shadow on the wall 228 → 224; the floor under it is darker (95 → 80). Ink contrast over all 37 lines in view: median 0.264 → 0.256, and none that could be read before cannot be now.
+**What must not change, measured:** first light and the chair-alone image within one step of luma everywhere but the shade under the chair (29 → 26). In the dims the walls are within three. The first recoil dips the wall by 30 (29 before); the second dips the pool by 16 (17), after its `key` was cut from 0.4 to 0.3, because less of the light under the chair is now fill. Memory VII's shadow on the wall 228 → 225; the floor under it is darker (95 → 81). Ink contrast, 241 readings of 37 lines: median 0.264 → 0.261 (0.237 → 0.234 on the phone), and none that could be read before cannot be now.
 
-**Found on the way:** white pixels along the chair's edges and the line of the ceiling in nearly every frame, most visible as a row of dots in the opening's dark. The chair's were colours read from outside its faces; the ceiling's were the near-white background between two surfaces that don't quite meet. 373 in the 36 frames before, 19 after.
+**Found on the way:** white pixels along the chair's edges and the line of the ceiling in nearly every frame, most visible as a row of dots in the opening's dark. The chair's were colours read from outside its faces; the ceiling's were the near-white background between two surfaces that don't quite meet. 373 in the 36 frames before, 27 after.
+
+## The finished room, reviewed
+
+`qa-accessibility` tested the build; the cinematic director, technical artist and sound designer judged the frames and the code. Nothing was broken: no page errors, no shader compiled after entering, no jump in the light, a lost GL context comes back pixel for pixel. The verdict on the image was that it tells the same story, only truer, but that two of its surfaces overshot.
+
+| Finding | Done |
+|---|---|
+| Plaster close to is sponged, not trowelled: blotches with no lit side (cinematic, P1) | Most of it was not relief at all but the light held back in its hollows (5% a step of height). **That is now 1.5%, the coarsest sand is halved, the slopes are 0.06 on the wall you read and 0.085 on the others.** What is left has a lit side. |
+| The relief reaches 4 to 5.5 m on sharper screens, because it faded by the size of a pixel (technical artist, P1) | **It also fades by distance, 1.3 to 2.2 m**, whatever the screen. |
+| It repeats every 56 cm, and is seen to (QA, P1: 0.82 like itself at that offset) | **Each part of a surface reads the tile from somewhere else.** 0.28 at any offset now, and that is the walls' older scan, which was 0.55. |
+| The floor is wet and combed near the chair, and gravel under Memory VII's low light (all three, P1) | **Slope 0.09 → 0.035, less again while a memory holds the key; and the skylight's sheen lies on the floor without the relief.** Memory VII's floor is as smooth as with no relief at all. |
+| The chair's shadow is one heavy slab (cinematic, P1) | **`contact` 0.9 → 0.83**: the shade by its front edge 115 → about 132, its core at rest 97 → 115 (106 before any of this). |
+| Dark teeth round the feet; post ends like tubes; a black line along the seat's front edge (P2) | Each sample of the shade a little aside; end grain 0.62 → 0.8 with half the rings; no dust on the front edge, which every pair of legs has gone over. |
+| The floor beyond the pool (P2) | The painted darkening, which now doubled the real one, cut by 40%: 72 → 75. |
+| The chair's shade is redrawn when nothing in it changed (technical artist P1, QA P2) | It keeps its own account of the light over the chair, and of the chair. |
+| The pencil's take rests inside a word the hand doesn't (sound, P1) | **Always the first take, from 0.54 s**, whose rests fall where the hand's do. No loop. |
+| Two ideas of how late a sound is heard; the pencil scratches on when a hidden tab comes back (P2) | One (`soundLag`); and it stops with the page. |
+| The writing is still 6 mm off the wall (QA, P2) | **1 to 1.6 mm.** |
+
+**Left alone:** Memory VII's chair, close under its low light, is nearly white with no grain (cinematic, P2). It was before this change too, and that memory has been approved as it is.
+
+**Only the artist can say:** whether the pencil sounds like that hand (and whether graphite suits "stay", which is written in pen); whether voices behind their words feel right; how the plaster looks at reading distance on a real phone, and whether that phone keeps up.

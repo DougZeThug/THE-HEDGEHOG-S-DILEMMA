@@ -1,7 +1,7 @@
 import { cancelSpeech, type AudioEngine } from './AudioEngine';
 import type { VoiceStyle } from '../content/types';
 import { Rng, hashString } from '../core/rng';
-import { follow, gate, type HandStroke } from './pencil';
+import { follow, gate, STEADY, type HandStroke } from './pencil';
 import { chooseSource, preloadStages, type Source } from './selection';
 import dialogue from '../content/dialogue.json';
 
@@ -310,10 +310,10 @@ export class Voices {
     return out;
   }
 
-  /** One of a household sound's recordings, and the gain that brings it to `gain`. */
-  private async pickSound(kind: SfxKind, gain: number): Promise<{ buf: AudioBuffer | null; gain: number }> {
+  /** One of a household sound's recordings (any, or the take asked for), and the gain that brings it to `gain`. */
+  private async pickSound(kind: SfxKind, gain: number, take?: number): Promise<{ buf: AudioBuffer | null; gain: number }> {
     const files = this.manifest[`sfx:${kind}`] ?? [];
-    const file = files.length ? files[this.rng.int(0, files.length - 1)] : '';
+    const file = files.length ? files[take ?? this.rng.int(0, files.length - 1)] : '';
     const buf = file ? await this.loadBuffer(file) : null;
     return { buf, gain: gain * this.a.intensityGain(0.45) * (this.norm.get(file) ?? 1) };
   }
@@ -338,16 +338,17 @@ export class Voices {
     // (Set before the recording is asked for: if that is slow the sound begins late, never out of step.)
     const clock = c.currentTime - performance.now() / 1000 - this.a.latency;
     await this.slot(false, async () => {
-      const s = await this.pickSound('graphite', gain);
+      const s = await this.pickSound('graphite', gain, STEADY.take);
       const t = c.currentTime + 0.005, end = last.end + clock + 0.1;
       if (!s.buf || end <= t) return { duration: 0 };
       const src = c.createBufferSource();
       src.buffer = s.buf;
-      src.loop = end - t > s.buf.duration;
       const pen = c.createGain();
       gate(pen.gain, strokes, clock, t);
-      src.connect(pen).connect(this.chain({ place: { from: strokes[0].from, along: { strokes, clock } }, gain: s.gain * 0.9 }, 0.45, end - t, true));
-      src.start(t);
+      src.connect(pen).connect(this.chain({ place: { from: strokes[0].from, along: { strokes, clock } }, gain: s.gain * 0.9, tag: 'pencil' }, 0.45, end - t, true));
+      // (Late, it is taken up where it would have got to.)
+      const from = strokes[0].start + clock;
+      src.start(Math.max(t, from), STEADY.from + Math.max(0, t - from));
       src.stop(end);
       return { duration: end - t };
     }, { duration: 0 });

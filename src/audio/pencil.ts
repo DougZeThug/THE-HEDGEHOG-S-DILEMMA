@@ -11,6 +11,12 @@ export interface HandStroke {
   to: [number, number, number];
 }
 
+/**
+ * The recording that suits it: the first is the steadiest of the three (the others rest inside a
+ * word, and the hand is seen not to), and from here (s) its few rests fall where the hand's do.
+ */
+export const STEADY = { take: 0, from: 0.54 };
+
 /** A hand going from one word straight to the next doesn't leave the wall for long enough to be heard (s). */
 const LIFT = 0.25;
 /** How quickly the pencil is heard to touch, to lift, and to stop (s). */

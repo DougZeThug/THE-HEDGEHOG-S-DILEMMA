@@ -562,8 +562,8 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const lcy = cy - 0.4 * PX_PER_M;
   const vg = g.createRadialGradient(cx, lcy, 0.8 * PX_PER_M, cx, lcy, 3.6 * PX_PER_M);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(0.45, 'rgba(118,118,118,0.12)');
-  vg.addColorStop(1, 'rgba(118,118,118,0.22)');
+  vg.addColorStop(0.45, 'rgba(118,118,118,0.07)');
+  vg.addColorStop(1, 'rgba(118,118,118,0.13)');
   g.fillStyle = vg;
   g.fillRect(0, 0, W, H);
   // And toward where the visitor comes in, the floor nearer them is in the dim: they look into
@@ -573,7 +573,7 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   front.addColorStop(1, 'rgba(110,110,110,0.5)');
   g.fillStyle = front;
   g.fillRect(0, 0, W, H);
-  corners(g, W, H, { top: 0.45, bottom: 0.45, left: 0.45, right: 0.45 }, '96,92,86');
+  corners(g, W, H, { top: 0.27, bottom: 0.27, left: 0.27, right: 0.27 }, '96,92,86');
 
   return { map: toTex(c, true), bump: toTex(bc, false), rough: toTex(rc, false) };
 }

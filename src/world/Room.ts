@@ -164,14 +164,15 @@ export class Room {
       group.name = s;
       group.add(mesh);
       const writing = new THREE.Group();
-      writing.position.z = 0.004;
+      // (On the wall: a millimetre, with what each piece adds, is as near as a depth buffer can tell.)
+      writing.position.z = 0.0006;
       group.add(writing);
       if (!isFloor && !isCeil) {
         this.addSkirting(group, size.w, size.h);
         // Weathering over the plaster, under the writing; its strength is the look's.
         const wm = inTheRoom(new THREE.MeshStandardMaterial({ color: 0x6a6259, roughness: 0.95, alphaMap: weatheringMap(s, size.w, size.h, seeds[s] + 500), transparent: true, depthWrite: false, opacity: 0 }));
         const weather = new THREE.Mesh(new THREE.PlaneGeometry(size.w, size.h), wm);
-        weather.position.z = 0.002;
+        weather.position.z = 0.0005;
         weather.receiveShadow = true;
         group.add(weather);
         this.stretched.push(weather);

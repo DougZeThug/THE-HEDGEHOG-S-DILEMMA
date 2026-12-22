@@ -490,7 +490,7 @@ export class WallText {
   private position(it: TextItem) {
     const pl = it.placement;
     const l = this.room.local(pl.surface, pl.u, pl.v);
-    it.mesh.position.set(l.x, l.y, 0.002 + (hashString(it.key) % 7) * 0.0002);
+    it.mesh.position.set(l.x, l.y, 0.0004 + (hashString(it.key) % 7) * 0.0001);
     it.mesh.rotation.z = pl.rot;
     this.room.world(pl.surface, pl.u, pl.v, it.centre);
     this.room.normal(pl.surface, it.normal);
@@ -945,7 +945,7 @@ export class WallText {
     if (sh.kind === 'strike') {
       const p = sh.of;
       const l = this.room.local(p.surface, p.u, p.v);
-      ln.mesh.position.set(l.x, l.y - p.h * 0.05, 0.006);
+      ln.mesh.position.set(l.x, l.y - p.h * 0.05, 0.0014);
       ln.mesh.scale.set(p.w * 0.95, Math.max(0.012, p.h * 0.1), 1);
       ln.mesh.rotation.z = p.rot + 0.02;
       return;
@@ -959,7 +959,7 @@ export class WallText {
     const s0 = shrink(sh.a);
     const L = Math.max(0.05, len - s0 - shrink(sh.b));
     const mid = a.clone().add(n.clone().multiplyScalar(s0 + L / 2));
-    ln.mesh.position.set(mid.x, mid.y, 0.005);
+    ln.mesh.position.set(mid.x, mid.y, 0.0012);
     ln.mesh.scale.set(L, 0.022, 1);
     ln.mesh.rotation.z = Math.atan2(n.y, n.x);
   }
