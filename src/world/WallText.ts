@@ -3,6 +3,7 @@ import type { Phrase, Surface, Hand, Size } from '../content/types';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
 import type { Room } from './Room';
 import { layoutPhrases, surfaceSize, drawingSpots, drawingBeside, tilt, isWall, type Placement, type Rect, type SurfaceLayout } from './layout';
+import type { HandStroke } from '../audio/pencil';
 import { HANDS, measureText, wordPosition, textTexture, pencilLineTexture, inkTexture, type TextBake } from './textures';
 import { DRAWINGS, DRAWING_BY_ID, type DrawingDef } from '../content/drawings';
 import { bakeDrawing, bakedSize } from './sketch';
@@ -11,6 +12,7 @@ import { approach, clamp, smoothstep } from '../core/math';
 import { hashString } from '../core/rng';
 import type { Environment } from '../state/Director';
 import { must, present } from '../core/must';
+import { inTheRoom } from './surfaceLight';
 
 /**
  * Writing on the walls. Every piece of writing is a textured plane lying on its surface, lit
@@ -37,6 +39,8 @@ uniform float uOpacity;
 uniform float uEmphasis;
 uniform float uSeed;
 uniform float uAspect;
+uniform float uTooth;
+uniform vec2 uInk;
 float hhHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float hhNoise(vec2 p){
   vec2 i = floor(p), f = fract(p);
@@ -52,8 +56,12 @@ float hhR = 0.0;
   // Alpha is the ink; red is when the hand reaches it.
   // A fixed, softer level for a shadow (uLod ≥ 0), so it doesn't sharpen as you come close.
   // (The top of the words is further from the floor: its shadow is softer.)
-  vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv);
+  // It goes on over the wall's own relief: a line gives a little on every slope, and its edge with it.
+  vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv + grain.xy * uInk);
   hhR = hhTx.r;
+  // Graphite and wax ride on the high grains and miss the pores; ink runs down between them.
+  hhTx.a *= 1.0 + uTooth * clamp(grain.z, -1.5, 1.5);
+  if (uTooth > 0.0) hhTx.a *= mix(0.55, 1.0, smoothstep(-2.4, -1.2, grain.z));
   // Drawings' fine lines would mip away on a phone: hold their ink as they get small.
   if (uThin > 0.0) hhTx.a = min(1.0, hhTx.a * (1.0 + uThin * clamp(log2(fwidth(vMapUv.x) * float(textureSize(map, 0).x)), 0.0, 2.0)));
   if (hhTx.a < 0.004) discard;
@@ -83,7 +91,20 @@ diffuseColor.rgb *= 1.0 - 0.45 * uEmphasis;`;
 
 type Ink = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 
-function makeTextMaterial(tex: THREE.Texture, hand: Hand, aspect: number, seed: number, duration: number) {
+/** How far a line gives on a slope of the plaster's usual size (m). */
+const GIVE = 0.0008;
+
+/**
+ * How a hand takes to the plaster: pencil and wax leave more on its high grains (over 0), ink runs
+ * a little into its hollows (under 0). None on faint writing, which has none to lose.
+ */
+function toothOf(hand: Hand): number {
+  if (hand === 'faint') return 0;
+  return HANDS[hand].grain > 0.3 ? 0.16 : -0.025;
+}
+
+/** `w`, `h`: the piece's size on the wall (m). */
+function makeTextMaterial(tex: THREE.Texture, hand: Hand, w: number, h: number, seed: number, duration: number) {
   const st = HANDS[hand];
   const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(st.ink),
@@ -105,7 +126,9 @@ function makeTextMaterial(tex: THREE.Texture, hand: Hand, aspect: number, seed: 
     uOpacity: { value: st.opacity },
     uEmphasis: { value: 0 },
     uSeed: { value: (seed % 1000) / 37 },
-    uAspect: { value: aspect },
+    uAspect: { value: w / h },
+    uTooth: { value: toothOf(hand) },
+    uInk: { value: new THREE.Vector2(GIVE / w, GIVE / h) },
     /** A fixed mip level for a shadow of the writing; -1 (the usual sampling) everywhere else. */
     uLod: { value: -1 },
     /** Drawings only: how much fine lines are held as they get small (0 for writing). */
@@ -117,11 +140,16 @@ function makeTextMaterial(tex: THREE.Texture, hand: Hand, aspect: number, seed: 
      */
     uGap: { value: new THREE.Vector3(-1, -1, 0) },
   };
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader.replace('#include <map_fragment>', FRAG_MAP);
-  };
-  mat.customProgramCacheKey = () => 'hh-text4';
+  inTheRoom(mat, {
+    relief: true,
+    also: {
+      name: 'text',
+      patch: (shader) => {
+        Object.assign(shader.uniforms, uniforms);
+        shader.fragmentShader = FRAG_HEAD + shader.fragmentShader.replace('#include <map_fragment>', FRAG_MAP);
+      },
+    },
+  });
   return { mat, uniforms };
 }
 
@@ -441,7 +469,7 @@ export class WallText {
   }
 
   private make(key: string, text: string, purpose: Purpose, hand: Hand, size: Size, placement: Placement, bake: TextBake = textTexture(text, hand, size, key)): TextItem {
-    const { mat, uniforms } = makeTextMaterial(bake.tex, hand, bake.w / bake.h, hashString(key), bake.duration);
+    const { mat, uniforms } = makeTextMaterial(bake.tex, hand, bake.w, bake.h, hashString(key), bake.duration);
     const mesh = new THREE.Mesh(this.geo, mat);
     mesh.scale.set(bake.w, bake.h, 1);
     mesh.renderOrder = 2;
@@ -498,13 +526,13 @@ export class WallText {
    * A hand writes this (again, if it was there: it is gone at once and written anew). On its own,
    * or — with `speech` (the recording's character timing for this exact text) and `audioStart`
    * (wall-clock time the recording starts) — following the voice. `upto` stops after that many
-   * words: a sentence nobody finished; `instant`: as far as it goes, at once (a skipped opening).
-   * Returns the wall-clock time the hand will be done.
+   * words: a sentence nobody finished; `instant`: as far as it goes, at once (a skipped opening);
+   * `after`: how long before the hand begins (s). Returns the wall-clock time the hand will be done.
    */
-  writeOn(id: string, o: { speech?: [number, number][]; audioStart?: number; upto?: number | undefined; instant?: boolean } = {}): number {
+  writeOn(id: string, o: { speech?: [number, number][]; audioStart?: number; upto?: number | undefined; instant?: boolean; after?: number } = {}): number {
     const it = this.ensure(id);
     if (!it) return 0;
-    const start = wallClock();
+    const start = wallClock() + (o.after ?? 0);
     const cap = o.upto !== undefined && o.upto < it.words.length ? it.words[Math.max(0, o.upto - 1)][1] : it.duration;
     // Reduced motion: no stroke-by-stroke animation; the writing is simply there, word by word, quickly.
     let segments: Segment[] | null = null;
@@ -514,6 +542,24 @@ export class WallText {
     it.vis = it.target = 1;
     it.mesh.visible = true;
     return segments ? segments[segments.length - 1][1] : start + cap;
+  }
+
+  /** The words the hand is writing or about to, in order: when each is written (wall clock), and from where to where (world). */
+  handPath(id: string): HandStroke[] {
+    const it = this.items.get(id);
+    const plan = it?.plan;
+    if (!it || !plan) return [];
+    const pl = it.placement;
+    const out: HandStroke[] = [];
+    for (const [k, [i0, i1]] of wordRanges(it.text).entries()) {
+      const [h0, h1] = it.words[k];
+      if (h0 >= plan.cap) break;
+      const [start, end] = plan.segments?.[k] ?? [plan.start + h0, plan.start + h1];
+      const at = wordPosition(it.text, i0, i1 - i0, it.hand, it.size);
+      const u = pl.u - pl.w / 2 + at.x, v = pl.v + pl.h / 2 - ((at.line + 0.5) * pl.h) / at.lines;
+      out.push({ start, end, from: this.room.world(pl.surface, u, v).toArray(), to: this.room.world(pl.surface, u + at.w, v).toArray() });
+    }
+    return out;
   }
 
   /** Let the hand go on with a sentence it stopped, after `pause` seconds. */
@@ -579,7 +625,7 @@ export class WallText {
     if (!p || this.airItem) return false;
     // In short lines, a narrow block that can stand beside the chair rather than across it.
     const { tex, w, h, duration } = textTexture(p.text, p.hand, p.size, o.key, 2048, 0.85);
-    const { mat, uniforms } = makeTextMaterial(tex, p.hand, w / h, hashString(o.key), duration);
+    const { mat, uniforms } = makeTextMaterial(tex, p.hand, w, h, hashString(o.key), duration);
     mat.polygonOffset = false;
     uniforms.uWrite.value = 0;
     const mesh = new THREE.Mesh(this.geo, mat);
@@ -593,7 +639,7 @@ export class WallText {
       key: o.key, mesh, uniforms, duration, vis: 1, target: 1, rate: 1, opacity: HANDS[p.hand].opacity * 0.75, centre: o.at.clone(),
       plan: { start, segments: null, floor: this.reducedMotion ? duration : 0, cap: duration },
       facing: new THREE.Vector2(o.face.x - o.at.x, o.face.z - o.at.z).normalize(), born: o.now, goesAt: o.goesAt ?? 1.4, expires: o.now + (o.ttl ?? 45),
-      shadow: o.light ? this.airShadow(mesh, o.light, tex, p.hand, w / h, o.key, duration) : null,
+      shadow: o.light ? this.airShadow(mesh, o.light, tex, p.hand, [w, h], o.key, duration) : null,
     };
     return true;
   }
@@ -603,16 +649,17 @@ export class WallText {
    * own quad projected from the light onto the floor, the same writing sampled soft. It is
    * written and rubbed out with the words. It is what says they hang in the air.
    */
-  private airShadow(text: Ink, light: THREE.Vector3, tex: THREE.Texture, hand: Hand, aspect: number, key: string, duration: number): AirShadow {
+  private airShadow(text: Ink, light: THREE.Vector3, tex: THREE.Texture, hand: Hand, [w, h]: [number, number], key: string, duration: number): AirShadow {
     // A strip in six rows, so the trapezoid the light casts doesn't fold the writing along its diagonal.
     const geo = new THREE.PlaneGeometry(1, 1, 1, 6);
     const local = Float32Array.from(geo.attributes.position.array);
     const n = geo.attributes.normal;
     for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-    const { mat, uniforms } = makeTextMaterial(tex, hand, aspect, hashString(key), duration);
+    const { mat, uniforms } = makeTextMaterial(tex, hand, w, h, hashString(key), duration);
     mat.color.set(0x000000);
     // Soft enough that no letter can be read: grey under the words, not a mirror of them.
     uniforms.uLod.value = 4;
+    uniforms.uTooth.value = 0;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 2;
     mesh.frustumCulled = false;
@@ -859,7 +906,7 @@ export class WallText {
 
   private addLine(key: string, shape: LineItem['shape'], target: number, expires: number) {
     const of = shape.kind === 'link' ? shape.a : shape.of;
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = inTheRoom(new THREE.MeshStandardMaterial({
       color: new THREE.Color('#4a4b50'),
       map: this.lineTex[hashString(key) % this.lineTex.length],
       transparent: true,
@@ -869,7 +916,7 @@ export class WallText {
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
-    });
+    }), { relief: true });
     const mesh = new THREE.Mesh(this.geo, mat);
     mesh.renderOrder = 3;
     this.room.frames[of.surface].writing.add(mesh);

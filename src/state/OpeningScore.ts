@@ -28,9 +28,8 @@ export interface Levels {
   glow: number;
   /** Key light's cone (radians): never narrower than a fixture's throw. */
   cone: number;
-  /** Ceiling panel brightness and the ceiling's stand-in bounce (Room.setLit). */
+  /** Ceiling panel brightness (Room.setLit). */
   panel: number;
-  ceiling: number;
   /** Extra darkening of the image (vignette and exposure) while the room is still dim. */
   dark: number;
   /** Room tone: the fixture's hum rises with its light; the air comes up with the walls. */
@@ -90,7 +89,7 @@ export function stageAt(s: Score, t: number): Stage {
 }
 
 /** The levels the room has once the opening is over. */
-export const ROOM_LEVELS: Levels = { title: 0, black: 0, key: 0.85, area: 1, hemi: 1, glow: 1, cone: 1.0, panel: 1, ceiling: 1, dark: 0, hum: 1, vent: 1, look: 1, walk: 1 };
+export const ROOM_LEVELS: Levels = { title: 0, black: 0, key: 0.85, area: 1, hemi: 1, glow: 1, cone: 1.0, panel: 1, dark: 0, hum: 1, vent: 1, look: 1, walk: 1 };
 
 /**
  * The score for this visit. A first visit has the title; a phone's title is a second
@@ -112,7 +111,6 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
         glow: [[T + 1.2, 0], [T + 2.4, 0.5], [T + 4.4, 1]],
         cone: [[T + 2.4, 0.7], [T + 4.4, ROOM_LEVELS.cone]],
         panel: [[T + 0.4, 0], [T + 2.4, 0.12], [T + 4.4, 1]],
-        ceiling: [[T + 2.4, 0], [T + 4.4, 1]],
         dark: [[T + 0.4, 0.3], [T + 4.4, 0]],
         hum: [[T + 0.4, 0], [T + 2.4, 0.6], [T + 4.4, 1]],
         vent: [[T + 2.4, 0], [T + 4.4, 1]],
@@ -151,7 +149,6 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
       // The fixture comes up quietly and stays below the chair until the room arrives: it is
       // the source, not the subject.
       panel: [[at(1.2), 0], [at(2.6), 0.08], [at(5.4), 0.12], [at(9.4), 1]],
-      ceiling: [[at(5.4), 0], [at(9.4), 1]],
       dark: [[at(1.2), 0.35], [at(5.4), 0.2], [at(9.4), 0]],
       hum: [[at(1.2), 0], [at(2.6), 0.35], [at(5.4), 0.6], [at(9.4), 1]],
       vent: [[at(5.4), 0], [at(9.4), 1]],

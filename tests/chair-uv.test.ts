@@ -1,28 +1,44 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { squareBar } from '../src/world/Chair';
+import { timber } from '../src/world/timber';
+import { openEdges } from './mesh';
 
-// The wood atlas wraps round each square bar: v runs w * 2.2 across every face, continuously from
-// one face to the next (a flat face has no vertex mid-face to carry a wrap).
-describe('the chair\'s square bars', () => {
-  it('v runs the same way and at the same rate across every face', () => {
-    const w = 0.03;
-    const g = squareBar(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.4, 0), w, 1);
-    const uv = g.attributes.uv, idx = g.index;
-    const at = (n: number) => (idx ? idx.getX(n) : n);
-    const count = idx ? idx.count : uv.count;
-    const pos = g.attributes.position;
-    // The wrap has to fall somewhere: on a thin rounded arris, never across a flat face.
-    let faceSweep = 0;
-    for (let i = 0; i < count; i += 3) {
-      const ids = [0, 1, 2].map((k) => at(i + k));
-      const vs = ids.map((n) => uv.getY(n));
-      const ys = ids.map((n) => pos.getY(n));
-      if (Math.max(...ys) - Math.min(...ys) < 0.01) continue; // an end of the bar
-      const xs = ids.map((n) => pos.getX(n)), zs = ids.map((n) => pos.getZ(n));
-      const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
-      if (size > 0.01) faceSweep = Math.max(faceSweep, Math.max(...vs) - Math.min(...vs));
+describe('the chair\'s timbers', () => {
+  const w = 0.03, len = 0.4;
+  const g = timber({ a: new THREE.Vector3(0, 0, 0), b: new THREE.Vector3(0, len, 0), width: w, crown: true, grain: { u: 0.3, v: 0.1 } });
+  const { position: pos, normal: nor, uv, wear } = g.attributes;
+
+  // The wood wraps round each bar at the rate it runs along it: no smear across a face, no cut in one.
+  it('carry the wood round them evenly, its seam on an arris', () => {
+    const idx = g.index;
+    if (!idx) throw new Error('indexed');
+    let sweep = 0;
+    for (let i = 0; i < idx.count; i += 3) {
+      const ids = [0, 1, 2].map((k) => idx.getX(i + k));
+      if (ids.some((n) => pos.getY(n) > len - 1e-6)) continue; // the end grain
+      const span = (get: (n: number) => number) => Math.max(...ids.map(get)) - Math.min(...ids.map(get));
+      const across = Math.hypot(span((n) => pos.getX(n)), span((n) => pos.getZ(n)));
+      if (across > 0.01) sweep = Math.max(sweep, span((n) => uv.getY(n)) / (across * 2.2));
     }
-    expect(faceSweep).toBeLessThan(w * 2.2 * 1.3);
+    expect(sweep).toBeGreaterThan(0.9);
+    expect(sweep).toBeLessThan(1.1);
+  });
+
+  it('have vertices along them for wear to be somewhere, and wear it unevenly', () => {
+    const heights = new Set(Array.from({ length: pos.count }, (_, i) => pos.getY(i).toFixed(3)));
+    expect(heights.size).toBeGreaterThan(15);
+    const worn = Array.from({ length: wear.count }, (_, i) => wear.getX(i)).filter((v) => v > 0.05);
+    expect(Math.max(...worn) - Math.min(...worn)).toBeGreaterThan(0.2);
+  });
+
+  it('face outward, and close at the end that is seen', () => {
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y > 0.01 && y < len - 0.01) expect(nor.getX(i) * pos.getX(i) + nor.getZ(i) * pos.getZ(i)).toBeGreaterThan(0);
+      if (y > len + 0.006) expect(nor.getY(i)).toBeGreaterThan(0.95);
+    }
+    // Open only where it stands on the floor.
+    const foot = Array.from({ length: pos.count }, (_, i) => pos.getY(i)).filter((y) => y < 1e-6).length;
+    expect(openEdges(g)).toBe(foot - 1);
   });
 });

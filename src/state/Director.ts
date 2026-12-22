@@ -519,7 +519,11 @@ export class Director {
     this.queue(
       delay,
       {
-        type: 'voice', kind, text, caption, position, gain: extra.gain ?? 0.8, assetId: extra.assetId, phraseId: extra.phraseId,
+        type: 'voice', kind, text, caption, gain: extra.gain ?? 0.8,
+        // What is heard through a wall as it writes itself is heard through that wall, behind the
+        // words. (Not a line come back in another reading: that is from somewhere else.)
+        position: writes && extra.phraseId && position.kind === 'beyond' && rule !== 'rehear' ? { ...position, behind: extra.phraseId } : position,
+        assetId: extra.assetId, phraseId: extra.phraseId,
         // Anticipation: the room holds its breath a moment before someone speaks.
         ...(ranked.length ? { performance: ranked[0].id, performances: ranked.map((p) => p.file), ...(position.kind !== 'beyond' ? { lead: 1.3 } : {}) } : {}),
         ...(writes ? { write: true } : {}),

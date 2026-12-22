@@ -117,10 +117,10 @@ function corners(g: CanvasRenderingContext2D, W: number, H: number, edges: { top
     g.fillStyle = grd;
     g.fillRect(0, 0, W, H);
   };
-  if (edges.bottom) band(0, H, 0, H - edges.bottom * PX_PER_M, 0.2);
-  if (edges.top) band(0, 0, 0, edges.top * PX_PER_M, edges.top < 0.2 ? 0.1 : 0.16);
-  if (edges.left) band(0, 0, edges.left * PX_PER_M, 0, 0.2);
-  if (edges.right) band(W, 0, W - edges.right * PX_PER_M, 0, 0.2);
+  if (edges.bottom) band(0, H, 0, H - edges.bottom * PX_PER_M, 0.1);
+  if (edges.top) band(0, 0, 0, edges.top * PX_PER_M, 0.08);
+  if (edges.left) band(0, 0, edges.left * PX_PER_M, 0, 0.1);
+  if (edges.right) band(W, 0, W - edges.right * PX_PER_M, 0, 0.1);
 }
 
 /** Graphite that was written and rubbed out: a grey ghost, smeared, with eraser passes through it. */
@@ -578,16 +578,15 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   return { map: toTex(c, true), bump: toTex(bc, false), rough: toTex(rc, false) };
 }
 
-/** The ceiling: a slightly cooler white, nearly featureless, with the faintest board joints. */
+/** The ceiling: the walls' own white (a cooler one read as another room's lid), nearly featureless, with the faintest board joints. */
 export function ceilingMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const W = Math.round(wM * PX_PER_M), H = Math.round(dM * PX_PER_M);
-  const { c, g, bc } = plaster(W, H, seed, [229, 232, 235], { mottle: 4, trowel: 1.5, grain: 2 }, { detail: scanDetail('plaster'), ...SCAN_AMP.ceiling });
+  const { c, g, bc } = plaster(W, H, seed, [233, 231, 228], { mottle: 4, trowel: 1.5, grain: 2 }, { detail: scanDetail('plaster'), ...SCAN_AMP.ceiling });
   for (let x = 1.2 * PX_PER_M; x < W; x += 1.2 * PX_PER_M) {
-    g.fillStyle = 'rgba(120,124,130,0.06)';
+    g.fillStyle = 'rgba(124,121,117,0.06)';
     g.fillRect(x, 0, Math.max(1, K), H);
   }
-  // (No painted spill round the skylight: the ceiling is the room's dark lid, as in the reference;
-  // its bounce is Room's emissive map, on the look.)
-  corners(g, W, H, { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }, '104,108,114');
+  // (No painted spill round the skylight: the ceiling has only what comes back up to it.)
+  corners(g, W, H, { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }, '108,105,100');
   return { map: toTex(c, true), bump: toTex(bc, false) };
 }

@@ -12,8 +12,8 @@
 import * as THREE from 'three';
 
 export interface Look {
-  /** Hemisphere fill (sky/ground bounce), as a multiple of the original. */
-  fill: number;
+  /** Light bounced round the lit room (off its floor, walls and ceiling), as a multiple of what they give back. */
+  bounce: number;
   /** The frosted panel's soft area light (what lights the walls), multiple. */
   area: number;
   /** The shadow-casting key on the chair, multiple. */
@@ -24,8 +24,6 @@ export interface Look {
   glow: number;
   /** The light's own colour: 0 the original near-white, 1 cream. */
   warmth: number;
-  /** The ceiling's stand-in bounce, strongest round the panel (Room's glow map), multiple; warms with `warmth`. */
-  ceiling: number;
   /** Tone-mapping exposure. */
   exposure: number;
   /** Vignette (radial; the Director's darkness still deepens it). */
@@ -34,14 +32,12 @@ export interface Look {
   grain: number;
   /** The plaster's relief (bump), multiple. */
   texture: number;
-  /** The chair's contact with the floor: 0 none, 1 full. */
+  /** The chair's shade on the floor in the lit room: 0 none, 1 all of it (some light always finds its way under). With the room dark, all of it. */
   contact: number;
   /** The chair's shadow: blur, multiple. */
   shadowSoft: number;
   /** Faint writing's strength, multiple (a brighter wall compresses faint graphite). */
   faint: number;
-  /** The skylight's glow in the upper room (candela-ish; 0 = none): the ceiling round it and the walls' tops. */
-  skyGlow: number;
   /** A gentle tonal S-curve in the grade (0 = none): deeper darks, fuller lights. */
   contrast: number;
   /** Weathering on the walls (streaks, damp marks, corner grime): 0 none, 1 as in the reference. */
@@ -55,7 +51,7 @@ export interface Look {
 }
 
 /** The artist's reference: the room as visitors see it. */
-export const LOOK: Look = { fill: 0.85, area: 1.5, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, ceiling: 3.5, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 1, shadowSoft: 1.6, faint: 1.2, skyGlow: 0.7, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
+export const LOOK: Look = { bounce: 1.4, area: 1.2, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 0.9, shadowSoft: 1.6, faint: 1.2, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
 
 /** Tone-mapping exposure of the unlit room (the look's exposure belongs to the lit room). */
 export const BASE_EXPOSURE = 1.05;
@@ -64,11 +60,6 @@ export const BASE_EXPOSURE = 1.05;
 const NEUTRAL_0 = new THREE.Color('#fff8ee');
 const NEUTRAL_1 = new THREE.Color('#ffe9cb');
 export const neutralFor = (warmth: number, out = new THREE.Color()) => out.copy(NEUTRAL_0).lerp(NEUTRAL_1, warmth);
-
-/** The ceiling's stand-in bounce: cool grey before, a warm grey after. */
-const CEIL_0 = new THREE.Color(0x23262a);
-const CEIL_1 = new THREE.Color(0x26221e);
-export const ceilingFor = (warmth: number, out = new THREE.Color()) => out.copy(CEIL_0).lerp(CEIL_1, warmth);
 
 /** The panel's glass: white before, a warm cream after (still the brightest thing in the room). */
 const PANEL_0 = new THREE.Color(0xffffff);

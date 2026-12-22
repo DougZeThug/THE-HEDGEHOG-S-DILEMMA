@@ -1,6 +1,7 @@
 import { cancelSpeech, type AudioEngine } from './AudioEngine';
 import type { VoiceStyle } from '../content/types';
 import { Rng, hashString } from '../core/rng';
+import { follow, gate, type HandStroke } from './pencil';
 import { chooseSource, preloadStages, type Source } from './selection';
 import dialogue from '../content/dialogue.json';
 
@@ -18,8 +19,8 @@ export type VoiceKind = VoiceStyle | 'laugh' | 'murmur' | 'breath' | 'hum';
 export type SfxKind = 'door' | 'chair-creak' | 'cup' | 'switch' | 'graphite' | 'eraser';
 export type Vec3 = [number, number, number];
 
-/** A fixed position (or a path `from`→`to` over the duration), or nowhere: inside the head, drifting. */
-export type VoicePlacement = { from: Vec3; to?: Vec3; muffled?: boolean } | { nowhere: true };
+/** A fixed position (or a path `from`→`to` over the duration, or `along` with a hand), or nowhere: inside the head, drifting. */
+export type VoicePlacement = { from: Vec3; to?: Vec3; along?: { strokes: readonly HandStroke[]; clock: number }; muffled?: boolean } | { nowhere: true };
 
 export interface PlayOptions {
   /** Recorded performance files for this phrase, best first for this moment. */
@@ -309,15 +310,47 @@ export class Voices {
     return out;
   }
 
+  /** One of a household sound's recordings, and the gain that brings it to `gain`. */
+  private async pickSound(kind: SfxKind, gain: number): Promise<{ buf: AudioBuffer | null; gain: number }> {
+    const files = this.manifest[`sfx:${kind}`] ?? [];
+    const file = files.length ? files[this.rng.int(0, files.length - 1)] : '';
+    const buf = file ? await this.loadBuffer(file) : null;
+    return { buf, gain: gain * this.a.intensityGain(0.45) * (this.norm.get(file) ?? 1) };
+  }
+
   /** A small household sound somewhere (`sfx:<kind>`): a door in another room, a cup set down, the chair. */
   async sound(kind: SfxKind, place: VoicePlacement, gain: number): Promise<number> {
-    const files = this.manifest[`sfx:${kind}`] ?? [];
     const played = await this.slot(false, async () => {
-      const file = files.length ? files[this.rng.int(0, files.length - 1)] : '';
-      const buf = file ? await this.loadBuffer(file) : null;
-      return { duration: buf ? this.playBuffer(buf, { place, gain: gain * this.a.intensityGain(0.45) * (this.norm.get(file) ?? 1) }, 0.45) : 0 };
+      const s = await this.pickSound(kind, gain);
+      return { duration: s.buf ? this.playBuffer(s.buf, { place, gain: s.gain }, 0.45) : 0 };
     }, { duration: 0 });
     return played.duration;
+  }
+
+  /**
+   * The pencil, while a hand writes these words (their times on the page's clock, as they will be
+   * seen): heard as each is written, from where the hand is, and silent while it is off the wall.
+   */
+  async pencil(strokes: readonly HandStroke[], gain: number): Promise<void> {
+    const c = this.a.ctx;
+    const last = strokes.at(-1);
+    if (!last) return;
+    // (Set before the recording is asked for: if that is slow the sound begins late, never out of step.)
+    const clock = c.currentTime - performance.now() / 1000 - this.a.latency;
+    await this.slot(false, async () => {
+      const s = await this.pickSound('graphite', gain);
+      const t = c.currentTime + 0.005, end = last.end + clock + 0.1;
+      if (!s.buf || end <= t) return { duration: 0 };
+      const src = c.createBufferSource();
+      src.buffer = s.buf;
+      src.loop = end - t > s.buf.duration;
+      const pen = c.createGain();
+      gate(pen.gain, strokes, clock, t);
+      src.connect(pen).connect(this.chain({ place: { from: strokes[0].from, along: { strokes, clock } }, gain: s.gain * 0.9 }, 0.45, end - t, true));
+      src.start(t);
+      src.stop(end);
+      return { duration: end - t };
+    }, { duration: 0 });
   }
 
   /** Cut off every sound carrying this tag, with a short fade (no click). */
@@ -407,6 +440,7 @@ export class Voices {
       // Speech stays intelligible across the room (and on a phone speaker): its place is
       // carried by direction more than by distance loss.
       const p = recording ? this.a.panner(x, y, z, 2.0, 0.6) : this.a.panner(x, y, z, 0.8, 1.15);
+      if (place.along) follow(p, place.along.strokes, place.along.clock, t);
       if (place.to) {
         const [x2, y2, z2] = place.to;
         p.positionX.setValueAtTime(x, t);

@@ -137,6 +137,11 @@ export class AudioEngine {
     return 1 - range + range * this.intensity;
   }
 
+  /** How long what is played now takes to be heard (s): next to nothing, or a quarter-second and more on wireless headphones. */
+  get latency(): number {
+    return (this.ctx as AudioContext & { outputLatency?: number }).outputLatency || this.ctx.baseLatency || 0;
+  }
+
   /** Perceptual volume curve (after the limiter), and the fixed mix level before it. */
   private applyMaster(tau: number) {
     this.ramp(this.master.gain, MIX, tau);
@@ -150,11 +155,11 @@ export class AudioEngine {
     p.setTargetAtTime(v, at, Math.max(0.01, tau / 3));
   }
 
-  /** 0 = small, dry room; 1 = large, distant. */
+  /** 0 = small, dry room; 1 = large, distant. As slow as the walls it goes with: a room isn't heard to change size. */
   setReverb(amount: number) {
     const a = clamp(amount);
-    this.ramp(this.revSmallGain.gain, 0.55 * (1 - a) + 0.1, 2);
-    this.ramp(this.revLargeGain.gain, 0.5 * a + 0.05, 2);
+    this.ramp(this.revSmallGain.gain, 0.55 * (1 - a) + 0.1, 18);
+    this.ramp(this.revLargeGain.gain, 0.5 * a + 0.05, 18);
   }
 
   /** The silences under way (the deepest holds; each is returned to as deeper ones end). */

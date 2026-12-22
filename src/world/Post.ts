@@ -80,6 +80,20 @@ const GradeShader = {
   `,
 };
 
+/**
+ * The tone curve's toe, taken off the light and not off each channel. Khronos Neutral darkens its
+ * shadows by subtracting the same amount from red, green and blue; from a dark colour that takes
+ * most of the blue and little of the red, so the walnut's shaded side came out orange (red to blue
+ * 5.6 where the wood is 1.9) and the skirting brown. Here the colour is scaled to the same
+ * luminance the curve gives it: every pixel is exactly as light as it was, and the hue is its own.
+ */
+export function keepHueInShadow(fragmentShader: string): string {
+  const curve = THREE.ShaderChunk.tonemapping_pars_fragment;
+  const own = curve.replace('color -= offset;', 'float lum = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );\n\tcolor *= max( lum - offset, 0.0 ) / max( lum, 1e-6 );');
+  if (own === curve) throw new Error('three changed its Neutral tone mapping: the toe is no longer where Post expects it');
+  return fragmentShader.replace('#include <tonemapping_pars_fragment>', own);
+}
+
 export class Post {
   readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
@@ -125,6 +139,7 @@ export class Post {
     this.composer = new EffectComposer(renderer, rt);
     this.roomPass = new RenderPass(scene, camera);
     this.outputPass = new OutputPass();
+    this.outputPass.material.fragmentShader = keepHueInShadow(this.outputPass.material.fragmentShader);
     this.composer.addPass(this.roomPass);
     this.composer.addPass(this.outputPass);
     // Built from its own material, so the uniforms keep their types (ShaderPass's are untyped).

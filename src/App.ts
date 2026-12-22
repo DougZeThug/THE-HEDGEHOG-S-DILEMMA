@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Room } from './world/Room';
 import { loadScans, releaseScans } from './world/scans';
 import { Chair } from './world/Chair';
+import { ChairShade } from './world/ChairShade';
+import { setBounce, setChairShade } from './world/surfaceLight';
 import { Lighting, shadowMapSize } from './world/Lighting';
 import { LOOK, BASE_EXPOSURE } from './world/Style';
 import { MemoryLight } from './world/MemoryLight';
@@ -172,6 +174,7 @@ export class App {
   scene = new THREE.Scene();
   room!: Room;
   chair!: Chair;
+  private shade!: ChairShade;
   lighting!: Lighting;
   text!: WallText;
   rig!: CameraRig;
@@ -267,6 +270,7 @@ export class App {
     this.setupRenderer();
     this.room = new Room(this.prefs.quality);
     this.chair = new Chair();
+    this.shade = new ChairShade(this.chair.boxes, this.prefs.quality);
     releaseScans();
     this.lighting = new Lighting(this.prefs.quality);
     this.text = new WallText(this.room, 4242);
@@ -340,7 +344,7 @@ export class App {
     // so nothing recompiles when the light comes on), then render one black frame.
     this.post.black = 1;
     this.lighting.score.key = this.lighting.score.area = this.lighting.score.hemi = this.lighting.score.glow = 0;
-    this.room.setLit(0, 0);
+    this.room.setLit(0);
     this.rig.update(0.016, this.room, this.chair.group.position);
     // Compiled for the target the scene is really drawn into (the composer's, linear, before
     // tone mapping), not the screen: three keys programs on the bound target. The memory's light
@@ -1400,13 +1404,12 @@ export class App {
         break;
       }
       case 'write': {
-        const done = this.text.writeOn(ev.phrase, { upto: ev.upto, instant: skipping });
+        // The pencil is heard while the hand writes and nobody speaks: word by word, from where the
+        // hand is. (The hand waits for the sound to come out, which on wireless headphones is a while.)
+        const heard = !skipping && ev.sound ? this.audio : null;
+        const done = this.text.writeOn(ev.phrase, { upto: ev.upto, instant: skipping, after: heard?.latency ?? 0 });
         this.writeDoneAt = done;
-        if (!skipping && ev.sound && this.voices && this.audio) {
-          const w = this.text.whereIs(ev.phrase);
-          // The pencil is heard while the hand writes and nobody speaks.
-          if (w && done - wallClock() > 0.5) void this.voices.sound('graphite', { from: [w.centre.x, w.centre.y, w.centre.z] }, 0.32);
-        }
+        if (heard && done - wallClock() > 0.5) void this.voices?.pencil(this.text.handPath(ev.phrase), 0.32);
         break;
       }
       case 'voice': {
@@ -1436,7 +1439,7 @@ export class App {
     this.post.black = lv.black;
     this.post.scoreDark = lv.dark;
     Object.assign(this.lighting.score, { key: lv.key, area: lv.area, hemi: lv.hemi, glow: lv.glow, cone: lv.cone });
-    this.room.setLit(lv.panel, lv.ceiling);
+    this.room.setLit(lv.panel);
     if (this.ambience) Object.assign(this.ambience.score, { hum: lv.hum, vent: lv.vent, outside: 0.35 + 0.65 * lv.vent });
     this.rig.enabled = lv.look > 0.5;
     this.rig.walk = lv.walk > 0.5;
@@ -1481,9 +1484,7 @@ export class App {
   private heard(played: Played): { chars: [number, number][]; start: number } | null {
     const timing = played.file ? TIMINGS[played.file] : undefined;
     if (!timing || played.startAt === undefined || !this.audio) return null;
-    const ctx = this.audio.ctx;
-    const latency = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
-    return { chars: timing.chars, start: wallClock() + (played.startAt - ctx.currentTime) + latency };
+    return { chars: timing.chars, start: wallClock() + (played.startAt - this.audio.ctx.currentTime) + this.audio.latency };
   }
 
   /** Write a piece of writing following the recording just played (or at the hand's own pace if there is none). */
@@ -1572,7 +1573,7 @@ export class App {
         // The room's light, when the Director takes it back to the chair alone: the fixture goes
         // down with it (a blazing panel over a darkening room reads as a brownout), never out.
         const m = this.lighting.roomLight;
-        this.room.setLit(0.08 + 0.92 * m ** 1.5, m);
+        this.room.setLit(0.08 + 0.92 * m ** 1.5);
         this.text.airShadowLight = this.lighting.score.key / ROOM_LEVELS.key;
         // (No hint while a memory is forming or playing, painted or heard: it waits. On a phone a
         // hint would sit where a vignette's captions are.)
@@ -1607,15 +1608,15 @@ export class App {
     this.holdChairShadow();
     this.lighting.update(dt, env, this.time, this.chair.group.position, this.chair.group.rotation.y);
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
+    if (this.lighting.shadowDirty || this.shade.keyWidth !== this.lighting.keyWidth) this.shade.draw(this.renderer, this.lighting.key.position, this.lighting.keyWidth, this.chair.group);
+    setChairShade(this.shade, 1 - (1 - this.look.contact) * this.lighting.lit, this.lighting.keyAway);
+    setBounce(this.lighting.fromKey, this.lighting.fromPanel, this.room);
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
     const room = this.lighting.lit;
     this.renderer.toneMappingExposure = BASE_EXPOSURE + (this.look.exposure - BASE_EXPOSURE) * room;
     this.text.faintBoost = 1 + (this.look.faint - 1) * room;
     this.post.contrast = this.look.contrast * room;
     this.room.setWarmth(this.lighting.warmthNow);
-    // The chair's contact with the floor is there as the light on it is: none in the dark.
-    (this.chair.contact.material as THREE.MeshBasicMaterial).opacity = this.look.contact * Math.min(1, this.lighting.keyLevel);
-    (this.chair.seatShade.material as THREE.MeshBasicMaterial).opacity = this.look.contact * Math.min(1, this.lighting.panelLevel);
     this.lightWash = 0;
     if (this.memoryKey) {
       // The light washes the words out a little (to about half their strength), then gives them back.
@@ -1767,11 +1768,11 @@ export class App {
         break;
       case 'flinch': {
         // Sound first (a 70 ms fall, held a moment, back soon), then the room's light pulls back
-        // toward the chair a quarter-second later: in over 0.9 s, held 1 s, out over 5 s.
+        // toward the chair a quarter-second after it is heard: in over 0.9 s, held 1 s, out over 5 s.
         this.audio?.silence(0.62 * cue.amount * this.gentle(0.8), 1.2, 0.07, 1.5);
         // The second time the room stays as it is and the chair's own light goes: the hurt in the chair.
         const to = cue.chair ? 1 : 1 - 0.28 * cue.amount * this.gentle(0.55);
-        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25, fall: 0.9, rise: 5, glow: this.gentle(0.5), key: cue.chair ? 0.4 * this.gentle(0.6) : 0 });
+        this.lighting.dimToChair(to, 0.9 + 1 + 5, this.time, { delay: 0.25 + Math.min(this.audio?.latency ?? 0, 0.4), fall: 0.9, rise: 5, glow: this.gentle(0.5), key: cue.chair ? 0.3 * this.gentle(0.6) : 0 });
         break;
       }
     }
@@ -1829,6 +1830,11 @@ export class App {
         return { nowhere: true };
       case 'beyond': {
         const hw = this.room.halfW, hd = this.room.halfD;
+        const words = p.behind ? this.text.whereIs(p.behind) : undefined;
+        if (words) {
+          const { x, y, z } = words.centre.addScaledVector(this.room.normal(words.surface), -2);
+          return { from: [x, y, z], muffled: true };
+        }
         const r = (hashString(String(this.time)) % 100) / 100 - 0.5;
         const pts = {
           north: [r * 4, 1.5, -hd - 2],
@@ -2565,7 +2571,7 @@ export class App {
     const sc = this.lighting.score;
     sc.area = sc.hemi = room;
     sc.cone = ROOM_LEVELS.cone - 0.3 * ease(0, 1.8);
-    this.room.setLit(0.12 + 0.88 * room, room);
+    this.room.setLit(0.12 + 0.88 * room);
     this.post.depart = t > 3.6 ? 1 : 0;
   }
 
