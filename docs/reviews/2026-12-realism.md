@@ -42,9 +42,37 @@
 | Bounce from the key | Cinematic director: in the chair-alone image and the dims the key is what is lit; its bounce would light the room it is meant to stand apart from. The second recoil dips the key and must leave the room alone. | **Weighted by how much of the room is lit, and by the key before a recoil dips it**; it fades while a memory holds the key or the light leans to the visitor. |
 | How strong the bounce is | Technical artist: true albedo flattens the corners the artist wants falling away (corner/centre 0.35, now 0.26). | **Transport albedo reduced**, set by measuring; painted corner gradients halved; scalar, so warmth stays in the light. The skylight's stand-in lamp is baked in with the ceiling left out, and removed. |
 | The chair's shadow | Cinematic director: a true 0.9 m source (12.5 cm at the seat) would hide the shadow's drift, about 6 cm. | **An effective source of 0.4 m**: about 5.5 cm at the seat, under 2 at the stretchers, crisp at the feet; sampled round the drifted key. The floor goes back to the shadow map as soon as Memory VII or the lean takes the key. |
-| The light hardening | Cinematic director: the best idea here. 0.25 m in the chair-alone image, 0.4 at rest, back to 0.25 with exposure, 0.55 with warmth, over about 20 s. | **Taken.** Edge only, never depth; frozen during dims, recoils and memories. |
-| Air | Technical artist and cinematic director: 1–2% is an effect; it lifts the dims' blacks and thins the ink; a peak at the glass is the halo already rejected twice. | **No behaviour, no peak at the glass.** Depth comes from the bounce's falloff; at most half a percent of air, only in the lit room, kept only if the comparison shows it helps. |
+| The light hardening | Cinematic director: the best idea here. The skeptic: only if a visitor could see it between the two ends. | **Taken, in part:** 0.4 m at rest, 0.2 as the room hardens, 0.56 as it warms. Side by side in view 09 the ends are plainly different, and the README has always said the light "hardens". It follows the light's warmth, so it is as slow. Edge only; the chair-alone image keeps 0.4. |
+| Warming | The skeptic: the quicker of the two should be the loss. | **12 s to warm, 4 to cool** (it was 4 both ways). |
+| Air | Technical artist and cinematic director: 1–2% is an effect; it lifts the dims' blacks and thins the ink; a peak at the glass is the halo already rejected twice. The skeptic: then none. | **None.** The room's depth is its light falling off, now that the light falls off as light does. |
 | Relief and writing | Technical artist: energy at 4–20 mm, no pores under 3 mm (they shimmer on phones), anchored to the wall as it stretches; density variation at most 12% (pen) or 25% (pencil, wax), none on faint lines. | **Taken**, and the ink measure becomes the mean over the strokes. |
+| How strong the relief is | The skeptic: gone by a metre and a half, or the walls are "beat up" again. | **It fades between 1.5 and 4 mm a pixel**; the slopes were cut twice after looking (0.14 to 0.11; 0.075 on the wall you read) and the pores from 150 to 64 a tile. |
+| The bounce solver at all | The skeptic: a tuned gradient would do, unless it is clearly better. | **Kept:** in 03, 04 and 14 the wall over the pool and the seat's underside are lit by the floor, which no gradient over a wall does. 7 KB, made offline, one texture read. |
 | The hum follows the light | Sound designer: no. The dims already duck it, and it would mute the hum while the chair is alone. | **Only its place moves.** |
 | The pencil | Sound designer: it scratches 0.74 s into the opening's authored stop, and through the hesitation after "wanted". | **Gated by the hand, and moving with it.** |
-| Voices that write | Sound designer: 36 of 64 lines written as they are heard were spoken through a different wall. | **The voice comes from where its words are being written.** |
+| Voices that write | Sound designer: 36 of 64 lines written as they are heard were spoken through a different wall. | **The voice comes from behind its own words**, still through the wall and as quiet. Not a line come back in another reading, which is from somewhere else on purpose. |
+| The recoil | Sound designer: heard first, then seen; keep that on slow headphones. | **The light waits for the sound's latency too**, at most 0.4 s of it. |
+| The reverb | Sound designer: it changed size in 0.7 s. | **18 s**, as slow as the walls. |
+
+Points 2 and 3 of the proposal went in as written, with one change: the posts are one piece with worn, slightly domed ends, so the separate caps are gone with the groove under them.
+
+## The same twenty frames (after)
+
+Three rounds. The first was too dark away from the pool (the floor by the door 88 → 64, the far ceiling 105 → 91). The second gave the walls the reflectance of white plaster (0.78, from 0.65) and turned the bounce down, which brought every wall and corner back to within five of where the artist had them. The third put dark behind the room's joints.
+
+| View | Before | After |
+|---|---|---|
+| 01, 02 | Blue-grey ceiling; one flat slab of shadow | The ceiling is the room's own white, lit from below. The shadow starts at the feet and softens away from them. Reading wall 173 → 178, its corner 118 → 117, pool 220 → 217. |
+| 03, 04 | The pool lights nothing | The wall behind the chair is lit from low down; corners as they were (135 → 133). The floor beyond the pool is darker than it was (88 → 72): that was the fill. |
+| 05, 06, 07 | Flat brown skirting; orange plastic post caps | A grey skirting that falls off with its wall; walnut posts, rings showing at their ends. |
+| 08 | A second hot spot beside the opening | One, round the opening. |
+| 09, 13, 15 | Cracks round the seat; a step in the posts' grain; every leg the same | None. Rings run the length of each bar and no two are the same piece. |
+| 10, 14, 20 | The feet touch nothing; the seat is black underneath (14) | Legs and stretchers each have their shade; the floor lights the seat from below (35). |
+| 12 | One blur for the seat and the stretchers | Two. |
+| 16, 18 | A smooth blur with a vector shape on it | Trowel and sand; ink a little uneven, its edges following the plaster. |
+| 17 | No relief in raking light | The near wall shows it, gone by the far end. |
+| 19 | | The corner line is still ruled: it is one of the artist's crisp junctions, and stays. |
+
+**What must not change, measured:** first light and the chair-alone image within one step of luma everywhere but the shade under the chair (29 → 26). In the dims the walls are within three. The first recoil dips the wall by 30 (29 before); the second dips the pool by 16 (17), after its `key` was cut from 0.4 to 0.3, because less of the light under the chair is now fill. Memory VII's shadow on the wall 228 → 224; the floor under it is darker (95 → 80). Ink contrast over all 37 lines in view: median 0.264 → 0.256, and none that could be read before cannot be now.
+
+**Found on the way:** white pixels along the chair's edges and the line of the ceiling in nearly every frame, most visible as a row of dots in the opening's dark. The chair's were colours read from outside its faces; the ceiling's were the near-white background between two surfaces that don't quite meet. 373 in the 36 frames before, 19 after.

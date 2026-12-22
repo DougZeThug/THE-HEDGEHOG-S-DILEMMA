@@ -63,8 +63,10 @@ Minimal, but authored. The emptiness is meant to look chosen, not default.
 - **Surfaces** are painted once at load (`src/world/surfaces.ts`), with the fine structure of real material scans folded in (CC0, Poly Haven; `public/textures/scan`, made by `scripts/scan-detail.py` and loaded by `src/world/scans.ts`). A scan gives only its texture: the room's colours, warmth and marks are its own, and how strongly each surface takes its scan was measured against the artist's reference. Phones take half, and without the scans the room bakes as before.
   - off-white, hand-trowelled plaster: broad gentle mottling, faint horizontal passes, a fine tooth a few centimetres across, specks, small pits and hairline scratches;
   - sealed concrete, a shade darker than the walls: cloudy, with a soft sheen where people stand by the chair, slightly smoother along the path people walk in, scuffed in arcs around the chair, duller and greyer further from it;
-  - a ceiling a little cooler than the walls, with the faintest board joints;
-  - a grey painted skirting standing 1.5 cm proud, its top catching the light; and every junction drawn as the reference draws it, a crisp line about a centimetre wide fading out by three: under the ceiling, down the corners, above the skirting, and where the skirting stands on the floor.
+  - the same plaster close to: from about a metre and a half, the trowel's drag and the sand in the coat come up in the light (`src/world/relief.ts`), on every wall and, lighter, the floor, and fade again as you step back;
+  - a ceiling of the same white as the walls, with the faintest board joints;
+  - a grey painted skirting standing 1.5 cm proud, its top catching the light; every junction drawn as the reference draws it, a crisp line about a centimetre wide fading out by three: under the ceiling, down the corners, above the skirting, and where the skirting stands on the floor.
+  - writing that belongs to the plaster: it takes the wall's own relief in the same light, pencil and wax catching on its high grains, pen settling a little into its hollows, as strong on average as before and never on the faintest lines;
   - the writer's hand: graphite dragged along under the lines on the walls and a thumb at their ends; a few smudges elsewhere, an eraser's paler halo.
 - **Physical history**, faint, but there to be found from a metre or two:
   - writing that was rubbed out: a single "you" in the empty space behind the chair, an apology lower and off to one side, and not only confessions (somewhere, a shopping list);
@@ -75,14 +77,16 @@ Minimal, but authored. The emptiness is meant to look chosen, not default.
 - **Light** comes almost entirely from one skylight north of the chair: a square opening in the ceiling, its frosted glass set back 25 cm up a well whose sides are lit by it, brightest where they meet the glass (`src/world/Room.ts`). The glass is the one near-white thing in the frame, and the well dims and cools with the room's light.
   - The floor is brightest around the chair. The wall you read is the brightest wall, washed from its top centre by the skylight's glow; the side walls, the corners and the ceiling fall away from it, the ceiling brightest round the opening.
   - The light is cream rather than white. The warmth is in the light alone, never the plaster or the grade, so when the room cools (someone too close) it cools as far as it ever did.
-  - The chair's shadow is soft-edged (a few centimetres of penumbra, the same on a phone) and stretches toward whoever arrives. Under the seat lies the panel's own shade, and its feet press small dark contacts into the floor.
+  - **Everything else is lit by what comes back** off the floor, the walls and the ceiling. That is worked out once, offline, for this room and these lights (`scripts/bounce.ts` → `src/world/bounceMap.ts`; run it again if the room, the skylight or the key's aim changes, and a test says when), and scaled by the lights as they are: it goes when the room goes back to the chair alone. The pool lights the wall behind the chair and the underside of its seat; there is no fill light.
+  - The chair's shade on the floor is worked out from the chair itself (`src/world/ChairShade.ts`): its bars and seat laid on the floor from many points across the light, so it is a line where a foot stands, two centimetres soft under a stretcher and five under the seat. It is drawn only when the light or the chair moves. It stretches toward whoever arrives.
+  - **It answers slowly.** The light takes about three times as long to warm to someone as to cool, and the chair's shadow goes with it: harder-edged as the room hardens, softer as it warms.
   - The walls carry a few faint, wide water runs and old damp, mostly on the side walls, as in the artist's reference (the look's `stains`); the plaster's tooth and the floor's mottle stay soft.
   - Where this came from, and what was left out (outlines, tonal banding, a sepia grade): `docs/reviews/2026-10-illustrated.md`. The look before it (`original`) is no longer in the room.
   - The shadow-casting source can still drift away from where the panel says it should be.
 - **The chair** is a plain hand-made ladder-back (`src/world/Chair.ts`, `src/world/wood.ts`), seat at about 44 cm, posts to about 92 cm (the proportion of the artist's reference):
-  - square legs eased at the edges, slimmer at the foot, sturdy (about 4.6 cm); back posts raked back, one a little short, running on above the top rail into rounded caps;
+  - square legs eased at the edges, slimmer at the foot, sturdy (about 4.6 cm); back posts raked back, one a little short, running on above the top rail to a worn, slightly domed end where the rings show;
   - a top rail and two slats (one set in not quite level), square stretchers, a dished, slightly trapezoidal seat overhanging the legs;
-  - oiled walnut (no lacquer, no sheen), its figure broad enough to read from across the room, with the grain and relief of two real wood scans; the seat two boards glued side by side, its top worn to amber;
+  - oiled walnut (no lacquer, no sheen), its figure broad enough to read from across the room, with the grain and relief of two real wood scans; each part cut from its own piece of the log, its rings running its length; the seat two boards glued side by side, its top worn to amber;
   - wear baked into the wood: paler across the seat's front edge, the middle of the top rail and every arris, where hands and bodies touched it; darker in the joints and at the feet.
 
 ## What the room does
@@ -223,8 +227,10 @@ src/
   core/         seeded RNG, event scheduler (spacing of major events), maths
   world/        Room (procedural plaster/floor with scanned detail, skirting, seams, the
                 skylight's well), Chair (square ladder-back, wood atlas with scanned grain),
-                scans (CC0 material detail), Style (the looks), Lighting (area light + shadow-casting
-                spot that can drift), WallText (canvas handwriting on lit planes, dissolve
+                timber (its bars and seat), ChairShade (its shade on the floor), scans (CC0 material
+                detail), relief (the plaster close to), surfaceLight (what the room's materials
+                share: bounced light, shade, relief), Style (the look), Lighting (area light +
+                shadow-casting spot that can drift), WallText (canvas handwriting on lit planes, dissolve
                 shader, annotations, links, strikes, shy/near legibility, attention),
                 layout (authored regions + deterministic packing), CameraRig, Post (grade),
                 handwriting.ts (the hand's pace; following speech), strokes.ts (stroke order)
@@ -246,7 +252,8 @@ Design rules the code follows:
 ## Sound and voices
 
 - Everything in the ambience and music is synthesised live with the Web Audio API.
-- Positional sound uses HRTF panners: the hum comes from the ceiling panel, ventilation from a high corner, voices from the chair, from a wall, from behind you, from beyond a wall (muffled), or from nowhere (drifting, unpositioned).
+- Positional sound uses HRTF panners: the hum comes from the skylight, ventilation from a high corner, voices from the chair, from a wall, from behind you, from beyond a wall (muffled), or from nowhere (drifting, unpositioned). A voice heard through a wall while its words write themselves is behind those words.
+- The pencil in the opening is the hand's (`src/audio/pencil.ts`): heard while each word is written, from where it is being written, silent when the hand lifts or stops. Sound that goes with something seen allows for how late the listener's own headphones are.
 - `public/voices/` holds **recorded textures** (laughter through a wall, breathing, humming, murmured conversation, whispers) generated once, offline, with the ElevenLabs sound-effects API via `scripts/generate-voices.mjs`. They are loudness-normalised at load time. The app makes no network calls to any service at runtime.
 - **Spoken lines** — 23 phrases have recorded, intelligible performances (38 in the room, plus 6 retired takes kept for comparison), in `public/voices/dialogue/` (see *Recorded voices* below). The room chooses which performance of a line to use from its emotional field, and plays it from a place in the room. Lines without a recording keep the earlier unintelligible textures; captions carry the words either way.
 - Where a voice comes from, in order: the recorded performance chosen for this moment → another recorded performance of the same phrase → the browser's own speech, only if the visitor turns that setting on → a recorded texture or synthesis. A recording always wins over browser speech (`src/audio/selection.ts`).
@@ -344,7 +351,7 @@ node scripts/generate-dialogue.mjs --approve=… --reject=…           # after 
 - **Recorded textures** were generated, not performed; I could check their duration and levels but not audition them. One clip that came back near-silent was discarded.
 - **Visual verification** was done in headless Chromium with software rendering (about 10 fps, so behaviour over time was checked with the engine's fast-forward and the opening on its own wall clock). Real-GPU performance, how the light-up looks on an OLED phone, and whether the handwriting *reads as a hand* at full frame rate still need a human eye.
 - **Not yet heard by the artist:** the new switch and graphite sounds (in the opening now), and two music pilots (on the audition sheet only, not in the room). Music is never in the opening or under a voice.
-- **Deferred, on purpose:** writing in the air (at most once a visit, after review), the light as a motif later in the visit, and a contact-shadow decal for the chair (see the review).
+- **Deferred, on purpose:** writing in the air (at most once a visit, after review) and the light as a motif later in the visit (see the review).
 - **Speech/microphone input** is intentionally not implemented.
 - **Remote AI interpretation** exists only as a typed interface plus a strict validator.
 
@@ -353,6 +360,7 @@ node scripts/generate-dialogue.mjs --approve=… --reject=…           # after 
 - `npm run opening` watches the opening in real time on an emulated phone, without the autoplay override: the title on black, the chair lit before the walls, the room nearly empty, the first line written over time and left unfinished, the voice's words written as heard, nothing from the Director before the hand-off, audio running after the tap, Skip, and touch afterwards. `tests/opening.test.ts` checks the score's timings, the hold and the hand-off, filling and finishing, speech-following writing on real recordings (each word never before it is heard, and the line ending within a second), stroke order, and the timing data.
 - **Specialist reviewers.** Seven reviewer agents (`.claude/agents/`, `docs/agents.md`) reviewed the brief before it was built, the Skeptic challenged them, and the decisions are recorded in `docs/reviews/2026-10-cinematic-opening.md`.
 - The unit tests (Vitest) cover pacing (tests/pacing.test.ts: five playtest personas against the targets — something seen or heard in the first 10 s, a perceptible answer within 30 s, a recorded voice within 90 s, no perceptible gap over 25 s in the first 90 s, no more than one development every 7 s, phases that differ by behaviour; engagement signals; rhythm states), and the visitor model (stillness, approach/withdraw hysteresis, reading), the emotional field (non-monotonic closeness, relief after withdrawal, hush), the phrase selector, the scheduler, deterministic and divergent experiences for scripted visitors (still, hesitant, close, wandering, warm), contributions (always written, never answered within a minute, at most one gesture), the interpreter and its validator, the corpus, wall layout, each authored situation (followed and ignored paths, absences, what generic rules must not do while a situation holds a channel), contamination (lines start out of place, migrate gradually beside what belongs, vary between visits; the held line reaching the empty wall), recorded voices (direction matches the corpus; idempotent, budgeted generation; rate-limit, invalid-voice, quota and invalid-audio handling with a simulated API; transcript checks; manifest compatibility; playback priority; context-based performance choice; no credentials anywhere and no API calls from the browser), and encounters (the three meetings with "I wanted you to stay.", what counts as a new meeting, default arcs, variants that depend on the visit, pacing).
+- `node tests/playtest/viewpoints.mjs` renders the room from twenty fixed viewpoints with its clock stopped, and `python3 tests/playtest/viewpoints.py <a> <b>` lays two runs side by side with the light at named places and every line's contrast (`docs/reviews/2026-12-realism.md`).
 - `npm run perf` (`tests/playtest/perf.mjs`) measures, on desktop and an emulated phone:
   - startup (ready to enter, the score running, the hand-off);
   - long tasks;

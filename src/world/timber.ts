@@ -82,28 +82,72 @@ function smoothNormals(pos: number[], index: number[]): Float32Array {
   return out;
 }
 
-function build(pos: number[], uv: number[], wear: number[], index: number[]): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(smoothNormals(pos, index), 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('wear', new THREE.Float32BufferAttribute(wear, 1));
-  g.setIndex(index);
-  return g;
+/** A closed skin as it is made: its vertices, where each is on the wood and how worn it is, and its triangles. */
+class Skin {
+  readonly pos: number[] = [];
+  readonly index: number[] = [];
+  private readonly uv: number[] = [];
+  private readonly wear: number[] = [];
+
+  get count() {
+    return this.wear.length;
+  }
+
+  /** Adds a vertex: its place (m), its place on the wood, and how worn it is there. */
+  add(at: readonly [number, number, number], wood: readonly [number, number], wear: number) {
+    this.pos.push(...at);
+    this.uv.push(...wood);
+    this.wear.push(wear);
+  }
+
+  /** The last `n` vertices worn this much. */
+  worn(n: number, wear: number) {
+    this.wear.fill(wear, -n);
+  }
+
+  /** Joins two rings of `n` vertices, the second further along. */
+  join(a: number, b: number, n: number) {
+    for (let i = 0; i < n - 1; i++) this.index.push(a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1);
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(smoothNormals(this.pos, this.index), 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('wear', new THREE.Float32BufferAttribute(this.wear, 1));
+    g.setIndex(this.index);
+    return g;
+  }
 }
 
-/** Joins two rings of `n` vertices, the second further along. */
-function skin(index: number[], a: number, b: number, n: number) {
-  for (let i = 0; i < n - 1; i++) index.push(a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1);
+/** How far an end that is seen is rounded over by hands (m), and how much it is domed. */
+const OVER = 0.0055, DOME = 0.0015;
+
+/** The end grain that closes a crown: the rim's ring drawn in to the middle, very slightly domed. */
+function endGrain(skin: Skin, rim: number, n: number, y: number, at: [number, number]) {
+  const face = skin.count;
+  for (const s of [1, 0.55])
+    for (let i = 0; i < n; i++) {
+      const x = skin.pos[(rim + i) * 3] * s, z = skin.pos[(rim + i) * 3 + 2] * s;
+      skin.add([x, y + DOME * (1 - s * s), z], [at[0] + x * PER_M, at[1] + z * PER_M], s === 1 ? 0.5 : 0);
+    }
+  skin.join(face, face + n, n);
+  const mid = skin.count;
+  skin.add([0, y + DOME, 0], at, 0);
+  for (let i = 0; i < n - 1; i++) skin.index.push(face + n + i, mid, face + n + i + 1);
 }
+
+const PLAIN = { taper: 1, ease: 0.0035, bow: 0, crown: false, grain: { u: 0, v: 0 } as Cut, hand: 0 };
 
 /** A bar from a to b, its length along the grain. */
 export function timber(o: Timber): THREE.BufferGeometry {
-  const { a, b, width, depth = width, taper = 1, ease = 0.0035, bow = 0, crown = false, grain = { u: 0, v: 0 }, hand = 0 } = o;
+  const { a, b, width, depth = width } = o;
+  const { taper, ease, bow, crown, grain, hand } = { ...PLAIN, ...o };
   const len = a.distanceTo(b);
   const noise = makeNoise(Math.round(grain.u * 997 + grain.v * 7919) + 3);
   const rings = Math.max(2, Math.ceil(len / RING));
-  const pos: number[] = [], uv: number[] = [], wear: number[] = [], index: number[] = [];
+  const skin = new Skin();
   const n = outline(width / 2, depth / 2, ease).length;
   const dir = grain.flip ? -1 : 1;
   // `inset` draws the outline in as a crown closes over.
@@ -114,43 +158,25 @@ export function timber(o: Timber): THREE.BufferGeometry {
     const dx = swell(9), dz = swell(13) + bow * (1 - (2 * t - 1) ** 2);
     // (Worn in places, not along the whole edge: hands and knocks are never even.)
     const uneven = 0.4 + 1.1 * noise.fbm(t * len * 14, 21, 2);
-    for (const p of outline(hw, hd, Math.max(0.0005, ease - inset * 0.3))) {
-      pos.push(p.x + dx, y, p.z + dz);
-      uv.push(grain.u + dir * t * len * PER_M, grain.v + p.s * PER_M);
-      wear.push(Math.min(1, p.arris * uneven));
-    }
+    for (const p of outline(hw, hd, Math.max(0.0005, ease - inset * 0.3)))
+      skin.add([p.x + dx, y, p.z + dz], [grain.u + dir * t * len * PER_M, grain.v + p.s * PER_M], Math.min(1, p.arris * uneven));
   };
   for (let r = 0; r <= rings; r++) {
     ring((r / rings) * len - len / 2, r / rings, 0);
-    if (r) skin(index, (r - 1) * n, r * n, n);
+    if (r) skin.join((r - 1) * n, r * n, n);
   }
   if (crown) {
-    // The end: rounded over by hands, then very slightly domed, its end grain dark.
-    const over = 0.0055, last = rings * n;
-    const steps = 3;
+    // The end: rounded over by hands, its end grain dark.
+    const last = rings * n, steps = 3;
     for (let k = 1; k <= steps; k++) {
       const q = (k / steps) * (Math.PI / 2);
-      ring(len / 2 + over * Math.sin(q), 1, over * (1 - Math.cos(q)));
-      for (let i = 0; i < n; i++) wear[wear.length - 1 - i] = 0.5 * Math.sin(q);
-      skin(index, last + (k - 1) * n, last + k * n, n);
+      ring(len / 2 + OVER * Math.sin(q), 1, OVER * (1 - Math.cos(q)));
+      skin.worn(n, 0.5 * Math.sin(q));
+      skin.join(last + (k - 1) * n, last + k * n, n);
     }
-    const rim = last + steps * n, face = pos.length / 3;
-    const cx = END_GRAIN.u + END_GRAIN.w * (0.3 + 0.4 * noise.fbm(3.1, 7.7, 2)), cy = END_GRAIN.v + END_GRAIN.h * (0.3 + 0.4 * noise.fbm(9.3, 1.1, 2));
-    for (const s of [1, 0.55])
-      for (let i = 0; i < n; i++) {
-        const x = pos[(rim + i) * 3] * s, z = pos[(rim + i) * 3 + 2] * s;
-        pos.push(x, len / 2 + over + 0.0015 * (1 - s * s), z);
-        uv.push(cx + x * PER_M, cy + z * PER_M);
-        wear.push(s === 1 ? 0.5 : 0);
-      }
-    skin(index, face, face + n, n);
-    const mid = pos.length / 3;
-    pos.push(0, len / 2 + over + 0.0015, 0);
-    uv.push(cx, cy);
-    wear.push(0);
-    for (let i = 0; i < n - 1; i++) index.push(face + n + i, mid, face + n + i + 1);
+    endGrain(skin, last + steps * n, n, len / 2 + OVER, [END_GRAIN.u + END_GRAIN.w * (0.3 + 0.4 * noise.fbm(3.1, 7.7, 2)), END_GRAIN.v + END_GRAIN.h * (0.3 + 0.4 * noise.fbm(9.3, 1.1, 2))]);
   }
-  return build(pos, uv, wear, index).applyMatrix4(placeOf(a, b));
+  return skin.build().applyMatrix4(placeOf(a, b));
 }
 
 /** A bar's own axes: y along it from a to b, x its width (its height, for one that lies across), z its depth. */
@@ -176,15 +202,19 @@ export function seatBoxes(top: number): THREE.Matrix4[] {
 /** The seat's plan (m): a little wider at the front, its corners rounded; and its thickness. */
 const SEAT = { back: 0.355, front: 0.395, depth: 0.35, thick: 0.032, corner: 0.042, dish: 0.006 };
 
-/**
- * The seat: two boards, dished where people sat, softened at every edge. One skin: rings from the
- * middle of the top out over the arris, down the edge and in under it, so nothing can open between
- * them. Its front and back edges are the boards' long grain, its sides their ends.
- */
-export function seatGeometry(top: number): THREE.BufferGeometry {
-  const { back, front, depth, thick, corner, dish } = SEAT;
-  // Round the plan from the middle of the left-front corner: each point, its outward direction and which edge it is on.
-  const plan: { x: number; z: number; nx: number; nz: number; end: boolean }[] = [];
+/** A point round the seat's plan: where, which way is out, and whether it is on an end of the boards. */
+interface PlanPoint {
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+  end: boolean;
+}
+
+/** Round the seat's plan, from the middle of its left-front corner. */
+function seatPlan(): PlanPoint[] {
+  const { back, front, depth, corner } = SEAT;
+  const plan: PlanPoint[] = [];
   const hx = (z: number) => (back + (front - back) * (z / depth + 0.5)) / 2;
   const C = 8, E = 10;
   const quarter = [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]] as const;
@@ -210,65 +240,72 @@ export function seatGeometry(top: number): THREE.BufferGeometry {
     });
     plan.splice(next, 0, ...between);
   }
+  return plan;
+}
+
+/** Where a point of the seat's top (or its underside) is on the wood. */
+const boards = (x: number, z: number): [number, number] =>
+  [0.8 * THREE.MathUtils.clamp(x / SEAT.front + 0.5, 0.004, 0.996), SEAT_V0 + (1 - SEAT_V0) * THREE.MathUtils.clamp(0.5 - z / SEAT.depth, 0.006, 0.994)];
+
+/** A ring of the seat's plan: at height `y`, drawn in by `inset` (m) or scaled by `s`; `side`: how far down its edge (m; left out on the flat). */
+interface SeatRing {
+  y: number;
+  inset: number;
+  s?: number;
+  wear?: number;
+  side?: number;
+  /** Let down into the dish by this much in the middle (m). */
+  dish?: number;
+}
+
+/**
+ * The seat: two boards, dished where people sat, softened at every edge. One skin: rings from the
+ * middle of the top out over the arris, down the edge and in under it, so nothing can open between
+ * them. Its front and back edges are the boards' long grain, its sides their ends.
+ */
+export function seatGeometry(top: number): THREE.BufferGeometry {
+  const { depth, thick, dish } = SEAT;
+  const plan = seatPlan();
   const n = plan.length;
-  const pos: number[] = [], uv: number[] = [], wear: number[] = [], index: number[] = [];
-  const topUv = (x: number, z: number) => [0.8 * THREE.MathUtils.clamp(x / front + 0.5, 0.004, 0.996), SEAT_V0 + (1 - SEAT_V0) * THREE.MathUtils.clamp(0.5 - z / depth, 0.006, 0.994)];
-  /** A ring of the plan drawn in by `inset` (m) or scaled by `s`, at height y. */
-  const ring = (y: number, inset: number, s: number, w: number, side: number | null): number => {
-    const start = pos.length / 3;
+  const skin = new Skin();
+  const ring = ({ y, inset, s = 1, wear = 0, side, dish: d = 0 }: SeatRing) => {
     let along = 0;
     for (const [i, p] of plan.entries()) {
       const x = (p.x - p.nx * inset) * s, z = (p.z - p.nz * inset) * s;
-      pos.push(x, y - (side === null && y > top - thick / 2 ? dish * (1 - sm(0.2, 0.97, s)) : 0), z);
-      if (side === null) uv.push(...topUv(x, z));
-      else if (p.end) uv.push(END_GRAIN.u + 0.02 + side * PER_M, END_GRAIN.v + END_GRAIN.h * (0.5 + 0.98 * (z / depth)));
-      else {
+      let wood = boards(x, z);
+      if (side !== undefined && p.end) wood = [END_GRAIN.u + 0.02 + side * PER_M, END_GRAIN.v + END_GRAIN.h * (0.5 + 0.98 * (z / depth))];
+      else if (side !== undefined) {
         if (i) along += Math.hypot(p.x - plan[i - 1].x, p.z - plan[i - 1].z);
-        uv.push(0.13 + along * PER_M, (p.nz > 0 ? 0.06 : 0.31) + side * PER_M);
+        wood = [0.13 + along * PER_M, (p.nz > 0 ? 0.06 : 0.31) + side * PER_M];
       }
-      wear.push(w);
+      skin.add([x, y - d * (1 - sm(0.2, 0.97, s)), z], wood, wear);
     }
-    return start;
-  };
-  const loop = (a: number, b: number) => {
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      index.push(a + i, b + i, a + j, a + j, b + i, b + j);
-    }
+    return skin.count - n;
   };
   // The top, from its middle out; over the arris; down the edge (its own wood); under and in.
-  const over = 0.0055, under = 0.0025, low = top - thick;
-  const middle = pos.length / 3;
-  pos.push(0, top - dish, 0);
-  uv.push(...topUv(0, 0));
-  wear.push(0);
+  const under = 0.0025, low = top - thick;
+  const rings: SeatRing[] = [
+    ...[0.12, 0.25, 0.38, 0.5, 0.62, 0.73, 0.83, 0.92, 1].map((s) => ({ y: top, inset: OVER, s, dish })),
+    ...[1, 2, 3, 4].map((k) => (k / 4) * (Math.PI / 2)).map((t) => ({ y: top - OVER * (1 - Math.cos(t)), inset: OVER * (1 - Math.sin(t)), wear: Math.sin(2 * t), dish })),
+    { y: top - OVER, inset: 0, side: OVER },
+    { y: low + under, inset: 0, side: thick - under },
+    { y: low, inset: under, wear: 0.3, side: thick },
+    ...[1, 0.6, 0.25].map((s) => ({ y: low, inset: under, s })),
+  ];
+  skin.add([0, top - dish, 0], boards(0, 0), 0);
   let last = -1;
-  for (const s of [0.12, 0.25, 0.38, 0.5, 0.62, 0.73, 0.83, 0.92, 1]) {
-    const r = ring(top, over, s, 0, null);
-    if (last < 0) for (let i = 0; i < n; i++) index.push(middle, r + ((i + 1) % n), r + i);
-    else loop(r, last);
-    last = r;
+  for (const [i, r] of rings.entries()) {
+    const at = ring(r);
+    // (Where the wood changes, a ring lies on the one before it.)
+    const again = r.side !== rings[i - 1]?.side && (r.side === undefined) !== (rings[i - 1]?.side === undefined);
+    for (let k = 0; k < n; k++) {
+      const next = (k + 1) % n;
+      if (last < 0) skin.index.push(0, at + next, at + k);
+      else if (!again) skin.index.push(at + k, last + k, at + next, at + next, last + k, last + next);
+    }
+    last = at;
   }
-  for (let k = 1; k <= 4; k++) {
-    const t = (k / 4) * (Math.PI / 2);
-    const r = ring(top - over * (1 - Math.cos(t)), over * (1 - Math.sin(t)), 1, Math.sin(2 * t), null);
-    loop(r, last);
-    last = r;
-  }
-  last = ring(top - over, 0, 1, 0, over);
-  const foot = ring(low + under, 0, 1, 0, thick - under);
-  loop(foot, last);
-  last = ring(low, under, 1, 0.3, thick);
-  loop(last, foot);
-  last = ring(low, under, 1, 0, null);
-  for (const s of [0.6, 0.25]) {
-    const r = ring(low, under, s, 0, null);
-    loop(r, last);
-    last = r;
-  }
-  for (let i = 0; i < n; i++) index.push(pos.length / 3, last + i, last + ((i + 1) % n));
-  pos.push(0, low, 0);
-  uv.push(...topUv(0, 0));
-  wear.push(0);
-  return build(pos, uv, wear, index);
+  for (let i = 0; i < n; i++) skin.index.push(skin.count, last + i, last + ((i + 1) % n));
+  skin.add([0, low, 0], boards(0, 0), 0);
+  return skin.build();
 }

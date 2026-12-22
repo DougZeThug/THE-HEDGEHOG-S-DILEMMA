@@ -160,30 +160,29 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+const near = (d: number, r: number) => Math.exp(-((d / r) ** 2));
+
+/** How dark the joints are here: old finish and dust gather where the stretchers go in, under the seat, where the posts come up past it and where the rails go into them. */
+function jointAt(x: number, y: number, z: number, seatTop: number): number {
+  // How near a leg's middle this is, across the chair.
+  const leg = Math.hypot(Math.abs(x) - (z > 0 ? legX(y) : postX(y)), z - (z > 0 ? legZ(y) : postZ(y)));
+  if (y < seatTop - 0.018) return (1 - sm(0.024, 0.05, leg)) * (0.24 * Math.max(near(y - 0.09, 0.017), near(y - 0.14, 0.017)) + 0.25 * near(y - (seatTop - 0.034), 0.02));
+  if (y <= seatTop + 0.002) return 0;
+  const rails = RAILS.reduce((s, [yr, half]) => s + Math.exp(-(((y - yr) / (half + 0.006)) ** 4)), 0);
+  return 0.22 * near(y - seatTop, 0.014) + 0.2 * (1 - sm(0.021, 0.04, leg)) * rails;
+}
+
 /** Paler where touched and on the edges, darker in the joints and where it meets the floor. */
 function bakeWear(g: THREE.BufferGeometry, seatTop: number) {
   const pos = g.attributes.position;
   const nor = g.attributes.normal;
   const edge = g.attributes.wear;
   const col = new Float32Array(pos.count * 3);
-  const near = (d: number, r: number) => Math.exp(-((d / r) ** 2));
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     let k = 1 + 0.35 * edge.getX(i);
-    // How near a leg's middle this is, across the chair: its joints are there.
-    const front = z > 0;
-    const leg = Math.hypot(Math.abs(x) - (front ? legX(y) : postX(y)), z - (front ? legZ(y) : postZ(y)));
-    // Joints: old finish and dust gather where the stretchers go in and under the seat, and
-    // every underside is darker (never handled, never polished).
-    if (y < seatTop - 0.018) {
-      const joint = 1 - sm(0.024, 0.05, leg);
-      k -= 0.24 * joint * Math.max(near(y - 0.09, 0.017), near(y - 0.14, 0.017));
-      k -= 0.25 * joint * near(y - (seatTop - 0.034), 0.02);
-    } else if (y > seatTop + 0.002) {
-      // The posts where they come up past the seat, and where the rails go into them.
-      k -= 0.22 * near(y - seatTop, 0.014);
-      for (const [yr, half] of RAILS) k -= 0.2 * (1 - sm(0.021, 0.04, leg)) * Math.exp(-(((y - yr) / (half + 0.006)) ** 4));
-    }
+    k -= jointAt(x, y, z, seatTop);
+    // Every underside is darker (never handled, never polished).
     if (nor.getY(i) < -0.5) k -= 0.3;
     // Upper faces answer the skylight: paler, polished by hands and use.
     if (nor.getY(i) > 0.5) k += 0.12;
@@ -195,7 +194,7 @@ function bakeWear(g: THREE.BufferGeometry, seatTop: number) {
     // Crest rail: where hands pulled the chair out, again and again.
     if (y > 0.62) k += 0.14 * near(x, 0.07);
     // The front stretcher's top, where a child's heels rested.
-    if (front && nor.getY(i) > 0.3 && Math.abs(y - 0.15) < 0.012) k += 0.2 * near(x, 0.08);
+    if (z > 0 && nor.getY(i) > 0.3 && Math.abs(y - 0.15) < 0.012) k += 0.2 * near(x, 0.08);
     // Feet: darker, from the floor.
     if (y < 0.06) k -= 0.18 * (1 - y / 0.06);
     if (y < 0.3) k -= 0.1 * (1 - y / 0.3);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 
-/** The tile's side (m) and how many texels it has. */
+/** The tile's side (m), how many texels it has, and how many to a metre. */
 export const RELIEF_M = 0.56;
-const N = 512;
+const N = 384;
+const PER_M = N / RELIEF_M;
 /** Slopes are kept to this many times their usual (rms) size; heights to 2.5 sd. */
 export const RELIEF_SLOPE = 3.5;
 export const RELIEF_HEIGHT = 2.5;
@@ -30,43 +31,56 @@ function tiling(r: Rng, cx: number, cy: number): (u: number, v: number) => numbe
  */
 export function reliefHeights(seed = 29): { slope: Float32Array; height: Float32Array } {
   const r = new Rng(seed);
+  const { fine, broad } = coat(r);
+  for (let k = 0; k < 64; k++) pore(fine, r);
+  return measured(fine, broad);
+}
+
+/** The coat as it was laid: `fine`, the sand in it, and `broad`, the trowel's passes. */
+function coat(r: Rng) {
   const bend = tiling(r, 3, 2), drag = tiling(r, 5, 22), drag2 = tiling(r, 9, 41);
   const sand = [[34, 1], [57, 0.62], [91, 0.3]].map(([c, a]) => [tiling(r, c, c), a] as const);
   const patch = tiling(r, 6, 6);
   const fine = new Float32Array(N * N), broad = new Float32Array(N * N);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const u = x / N, v = y / N, i = y * N + x;
-      // The trowel's passes lean and curve; the sand shows more where it went over once.
-      const v2 = v + 0.045 * bend(u, v);
-      broad[i] = 1.8 * drag(u, v2) + 0.8 * drag2(u, v2);
-      const open = 0.75 + 0.45 * patch(u, v);
-      for (const [f, a] of sand) fine[i] += a * open * f(u, v);
-    }
-  // Pores: where a grain of sand was dragged out, or air came up.
-  for (let k = 0; k < 64; k++) {
-    const px = r.next() * N, py = r.next() * N, w = r.range(1.8, 3.6), deep = r.range(0.4, 1.4), lean = r.range(1, 2.4);
-    for (let dy = -9; dy <= 9; dy++)
-      for (let dx = -16; dx <= 16; dx++) {
-        const d = Math.hypot(dx / lean, dy) / w;
-        if (d < 2.2) fine[(((Math.round(py) + dy) % N + N) % N) * N + (((Math.round(px) + dx) % N) + N) % N] -= deep * Math.exp(-d * d * 1.6);
-      }
+  for (let i = 0; i < N * N; i++) {
+    const u = (i % N) / N, v = Math.floor(i / N) / N;
+    // The trowel's passes lean and curve; the sand shows more where it went over once.
+    const v2 = v + 0.045 * bend(u, v);
+    broad[i] = 1.8 * drag(u, v2) + 0.8 * drag2(u, v2);
+    const open = 0.75 + 0.45 * patch(u, v);
+    for (const [f, a] of sand) fine[i] += a * open * f(u, v);
   }
-  const slope = new Float32Array(N * N * 2);
-  let s2 = 0, m = 0, h2 = 0;
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const at = (a: number, b: number) => {
-        const i = ((b + N) % N) * N + ((a + N) % N);
-        return fine[i] + broad[i];
-      };
-      const i = y * N + x;
-      slope[i * 2] = at(x + 1, y) - at(x - 1, y);
-      slope[i * 2 + 1] = at(x, y + 1) - at(x, y - 1);
-      s2 += slope[i * 2] ** 2 + slope[i * 2 + 1] ** 2;
-      m += fine[i];
-      h2 += fine[i] ** 2;
+  return { fine, broad };
+}
+
+const wrap = (i: number) => ((i % N) + N) % N;
+
+/** A pore: where a grain of sand was dragged out, or air came up. */
+function pore(fine: Float32Array, r: Rng) {
+  const px = Math.round(r.next() * N), py = Math.round(r.next() * N), w = r.range(0.002, 0.004) * PER_M, deep = r.range(0.4, 1.4), lean = r.range(1, 2.4);
+  for (let dy = -7; dy <= 7; dy++)
+    for (let dx = -12; dx <= 12; dx++) {
+      const d = Math.hypot(dx / lean, dy) / w;
+      if (d < 2.2) fine[wrap(py + dy) * N + wrap(px + dx)] -= deep * Math.exp(-d * d * 1.6);
     }
+}
+
+/** Slopes of the whole, and heights of the fine part, each in its own usual size. */
+function measured(fine: Float32Array, broad: Float32Array) {
+  const slope = new Float32Array(N * N * 2);
+  const at = (x: number, y: number) => {
+    const i = wrap(y) * N + wrap(x);
+    return fine[i] + broad[i];
+  };
+  let s2 = 0, m = 0, h2 = 0;
+  for (let i = 0; i < N * N; i++) {
+    const x = i % N, y = Math.floor(i / N);
+    slope[i * 2] = at(x + 1, y) - at(x - 1, y);
+    slope[i * 2 + 1] = at(x, y + 1) - at(x, y - 1);
+    s2 += slope[i * 2] ** 2 + slope[i * 2 + 1] ** 2;
+    m += fine[i];
+    h2 += fine[i] ** 2;
+  }
   const rms = Math.sqrt(s2 / (2 * N * N)), mean = m / (N * N), sd = Math.sqrt(h2 / (N * N) - mean ** 2);
   return { slope: slope.map((v) => v / rms), height: fine.map((v) => (v - mean) / sd) };
 }
