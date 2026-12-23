@@ -29,13 +29,14 @@ vec2 laid() {
 vec3 over( float wax, vec2 at ) {
   vec3 c = at.x > 1.0 && at.x < 2.3 ? vec3( 0.36, 0.52, 0.70 ) : at.y > 3.1 && at.x > 2.0 ? vec3( 1.0, 0.86, 0.47 )
     : at.y > 1.98 ? vec3( 0.75, 0.33, 0.26 ) : vec3( 0.81, 0.56, 0.24 );
-  float when = 0.8 * noise( at * 0.13 + 0.4 );
-  return mix( vec3( 1.0 ), c, wax * smoothstep( when, when + 0.12, uBeat ) * ( 1.0 - smoothstep( 0.0, 0.12, uOut ) ) );
+  float when = 0.8 * noise( at * 0.13 + 0.4 ) * ( 1.0 - uStill );
+  return mix( vec3( 1.0 ), c, wax * smoothstep( when, when + mix( 0.12, 1.0, uStill ), uBeat ) * ( 1.0 - smoothstep( 0.0, 0.12, uOut ) ) );
 }
 
 /** The late sun through the kitchen's window, that is out of sight on the right: four panes of it, slanted, going down. */
 float sun( vec3 p ) {
-  float t = sat( ( uTime - 3.0 ) / 19.0 ), far = 3.4 - p.x, soft = 0.03 + 0.012 * far;
+  // (With motion reduced it stays where it is.)
+  float t = mix( sat( ( uTime - 3.0 ) / 19.0 ), 0.4, uStill ), far = 3.4 - p.x, soft = 0.03 + 0.012 * far;
   vec2 q = vec2( p.z + 0.35 * far - 0.80 - 0.07 * t, p.y + 0.36 * far - ( uPic.x + 1.12 - 0.85 * t ) );
   vec2 size = vec2( 0.82, 1.35 );
   vec2 in_ = smoothstep( vec2( 0.0 ), vec2( soft * 0.4, soft ), q ) * smoothstep( vec2( 0.0 ), vec2( soft * 0.4, soft ), size - q );
@@ -52,17 +53,18 @@ vec4 turned( Place s, vec3 room ) {
   vec2 k = laid();
   vec3 on;
   if ( s.face <= FAR ) {
+    // One corner was never coloured in (behind them, on the right), nor much round it.
+    float missed = smoothstep( 4.9, 6.2, s.at.x + 1.1 * noise( s.at * 0.23 ) ) + smoothstep( 5.6, 6.6, - s.at.x + noise( s.at * 0.19 ) );
+    // Not in the picture, nor behind its words.
+    float off = max( abs( s.at.x ) - uPic.y * 0.8, abs( s.at.y - uPic.x ) - uPic.z * 0.98 );
+    missed += 1.0 - smoothstep( - 0.02, 0.24, off + 0.36 * ( noise( s.at * 0.6 ) - 0.5 ) + 0.10 * ( noise( s.at * 2.9 ) - 0.5 ) );
+    s.at.x = round_( s );
     // The table's edge meets the picture's, wherever on its wall that is.
     float y = s.at.y + ( 1.84 - uPic.x ) * smoothstep( 0.0, 1.0, s.at.y ) * smoothstep( 3.6, 2.8, s.at.y );
     vec2 q = vec2( ( s.at.x + 3.4 ) / 8.0, y / 3.6 );
     vec2 dx = dFdx( s.at ) / vec2( 8.0, 3.6 ), dy = dFdy( s.at ) / vec2( 8.0, 3.6 );
     if ( max( length( dx ), length( dy ) ) > 0.05 ) dx = dy = vec2( 0.0 );
     q.y = clamp( q.y, 0.002, 0.998 );
-    // One corner was never coloured in (behind them, on the right), nor much round it.
-    float missed = smoothstep( 4.9, 6.2, s.at.x + 1.1 * noise( s.at * 0.23 ) ) + smoothstep( 5.6, 6.6, - s.at.x + noise( s.at * 0.19 ) );
-    // Not in the picture, nor behind its words.
-    float off = max( abs( s.at.x ) - uPic.y * 0.8, abs( s.at.y - uPic.x ) - uPic.z * 0.98 );
-    missed += 1.0 - smoothstep( - 0.02, 0.24, off + 0.36 * ( noise( s.at * 0.6 ) - 0.5 ) + 0.10 * ( noise( s.at * 2.9 ) - 0.5 ) );
     vec3 when = textureGrad( uWallsWhen, q, dx, dy ).rgb;
     on = pencils( textureGrad( uWalls, q, dx, dy ), when.rg, k.x - missed, k.y - missed * 0.8 ) * over( when.b * sat( 1.0 - missed ), vec2( mod( s.at.x + 3.4, 8.0 ) - 3.4, y ) );
   } else {
@@ -79,7 +81,6 @@ vec4 turned( Place s, vec3 room ) {
     }
   }
   vec3 c = light( room * on, s.p, s.face == CEILING ? 0.0 : 1.0 );
-  inked = 0.0;
   return vec4( c, 1.0 );
 }
 

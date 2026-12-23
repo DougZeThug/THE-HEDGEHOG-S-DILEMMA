@@ -93,11 +93,15 @@ Place placeOf( vec3 ray ) {
   s.at = s.face == OWN ? s.p.xy
     : s.face == RIGHT ? vec2( uBox.y + s.p.z, s.p.y )
     : s.face == LEFT ? vec2( uBox.x - s.p.z, s.p.y )
-    : s.face == FAR ? vec2( s.p.x > 0.0 ? uBox.y + uBox.w + ( uBox.y - s.p.x ) : uBox.x - uBox.w - ( s.p.x - uBox.x ), s.p.y )
+    // (Opposite the picture the two ways round meet, where they are as long as each other.)
+    : s.face == FAR ? vec2( s.p.x > uBox.x + uBox.y ? uBox.y + uBox.w + ( uBox.y - s.p.x ) : uBox.x - uBox.w - ( s.p.x - uBox.x ), s.p.y )
     : s.p.xz;
   s.d = fromPicture( s.face, s.p, s.at );
   return s;
 }
+
+/** How far round the walls it is for an image laid along them: the wall opposite comes after the right one, so the image is only cut in a corner. */
+float round_( Place s ) { return s.face == FAR ? uBox.y + uBox.w + uBox.y - s.p.x : s.at.x; }
 
 /** How far over the room something that sets out from the picture has got (m): a walk at first, then all there is. */
 float reach( float k ) { return - 0.3 + 3.3 * k + 11.0 * k * k * k * k; }
@@ -107,6 +111,8 @@ float chairBetween( vec3 from, vec3 to ) {
   vec3 mid = vec3( ( uBox.x + uBox.y ) * 0.5, 0.45, uBox.w * 0.5 ), way = to - from;
   float t0 = dot( mid.xz - from.xz, way.xz ) / dot( way.xz, way.xz ), span = 0.55 / length( way.xz );
   float hit = 0.0;
+  // (Most of the room is nowhere near it.)
+  if ( distance( from.xz + way.xz * t0, mid.xz ) > 0.75 ) return 0.0;
   for ( int i = 0; i < 14; i ++ ) {
     float t = t0 + span * ( float( i ) / 6.5 - 1.0 );
     if ( t <= 0.0 || t >= 1.0 ) continue;
@@ -127,11 +133,29 @@ float lightOn( vec3 room ) { return lum( room ) / 0.62; }
 
 /** What each one is asked, and how its answer is put in the room. */
 export const TURN_MAIN = /* glsl */ `
-/** Set by \`turned\`: 1 where the writing is still in the colour it gave (it was made of the room as drawn). */
-float inked = 0.0;
+/** Set by \`turned\`: how much of the writing is behind something there; and 1 where the wall is dark, whatever is on it. */
+float hidden = 0.0, pale = 0.0;
 vec4 turned( Place s, vec3 room );
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room );
 #include <the-memory>
+/** The plaster under the writing, from what is bare round about. */
+vec3 plaster( vec4 drawn ) {
+  vec4 sum = vec4( drawn.rgb / mix( 1.0, 0.4, sat( 1.0 - drawn.a ) ), 1.0 ) * 1e-3;
+  float turn = 0.7, far = max( 1.0, uRes.y / 900.0 );
+  for ( int i = 0; i < 15; i ++ ) {
+    far *= 1.2; turn += 2.4;
+    vec4 c = texture2D( tDiffuse, vUv + far * vec2( cos( turn ), sin( turn ) ) / uRes );
+    sum += vec4( c.rgb, 1.0 ) * smoothstep( 0.9, 1.0, c.a ) * step( c.a, 1.01 ) / far;
+  }
+  return sum.rgb / sum.a;
+}
+/** What is written stays, over whatever its wall has become: as dark on it as it was, or pale where it is dark (never between: it would be gone). */
+vec3 written( vec3 wall, vec3 was, vec3 drawn, float ink ) {
+  float l = lum( wall ), light = smoothstep( 0.44, 0.41, l - pale * smoothstep( 0.2, 0.5, uAmount ) );
+  vec3 dark = wall * min( clamp( drawn / max( was, 0.004 ), 0.0, 1.0 ), 1.0 - 0.7 * ink * smoothstep( 0.62, 0.5, l ) );
+  vec3 chalk = wall * 0.5 + min( max( 0.34, 0.5 * l + 0.3 ), 0.95 - 0.5 * l );
+  return mix( dark, mix( wall, chalk, ink ), light );
+}
 void main() {
   vec4 drawn = texture2D( tDiffuse, vUv );
   vec4 to = uBack * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
@@ -139,17 +163,16 @@ void main() {
   // (The target's alpha is drawn with the room, and antialiased as it is: 1 the plaster, less by as
   // much ink as is over it, 2 the chair.)
   float chair = sat( drawn.a - 1.0 ), ink = sat( 1.0 - drawn.a );
-  vec4 w = turned( s, drawn.rgb );
-  // What is written stays, over whatever the wall has become: dark on it, or pale where it is dark.
-  float l = lum( w.rgb );
-  w.rgb = mix( w.rgb, mix( w.rgb * 0.5 + 0.34, w.rgb * 0.3, smoothstep( 0.25, 0.31, l ) ), ink * ( 1.0 - inked ) );
-  vec3 col = mix( drawn.rgb, w.rgb, sat( w.a ) );
+  vec3 was = ink > 0.004 ? plaster( drawn ) : drawn.rgb;
+  vec4 w = turned( s, was );
+  vec3 col = mix( was, max( w.rgb, 0.0 ), sat( w.a ) * uAmount );
+  if ( ink > 0.004 ) col = mix( written( col, was, drawn.rgb, ink ), col, hidden * uAmount );
   if ( chair > 0.0 ) {
     vec4 z = uBack * vec4( vUv * 2.0 - 1.0, texture2D( tDepth, vUv ).r * 2.0 - 1.0, 1.0 );
     vec3 p = uTurnTo * ( z.xyz / z.w );
     vec4 c = turnedChair( uEye + p, s.ray, length( p ), drawn.rgb );
-    col = mix( col, mix( drawn.rgb, c.rgb, sat( c.a ) ), chair );
+    col = mix( col, mix( drawn.rgb, max( c.rgb, 0.0 ), sat( c.a ) * uAmount ), chair );
   }
-  gl_FragColor = vec4( mix( drawn.rgb, max( col, 0.0 ), uAmount ), 1.0 );
+  gl_FragColor = vec4( col, 1.0 );
 }
 `;

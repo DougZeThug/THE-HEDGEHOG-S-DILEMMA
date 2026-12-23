@@ -71,8 +71,10 @@ interface FilmManifest {
 /** Where each film sits when it covers the screen (src/memory/living/), by memory. */
 const FILM_SPECS: Record<string, FilmSpec> = { almost: ALMOST, things: THINGS, shadows: SHADOWS, drive: DRIVE, woodland: WOODLAND_FILM_SPEC };
 
-/** How long the film's bytes may take to come (ms; most are fetched ahead, when its line is armed). */
-const FILM_FETCH_MS = 8000;
+/** How long the film's bytes may take to come, or the room's images (ms; most are fetched ahead, when its line is armed). */
+const FETCH_MS = 8000;
+const inTime = <T>(what: Promise<T>): Promise<T> =>
+  Promise.race([what, new Promise<never>((_, no) => setTimeout(() => no(new Error('not fetched in time')), FETCH_MS))]);
 
 export interface RuntimeHost {
   renderer: THREE.WebGLRenderer;
@@ -286,10 +288,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       if (!type) throw new Error('no film type this browser plays');
       // (under a deadline too: a request never answered left the memory never beginning, no still,
       // no sound: QA, 2026-10-21)
-      const blob = await Promise.race([
-        fetchBlob(`${base}${def.art}/${lm.film}${suffix}.${type}`),
-        new Promise<never>((_, no) => setTimeout(() => no(new Error('film not fetched in time')), FILM_FETCH_MS)),
-      ]);
+      const blob = await inTime(fetchBlob(`${base}${def.art}/${lm.film}${suffix}.${type}`));
       video = await loadFilm(URL.createObjectURL(blob));
       const orderR = lm.order ? await loadLayer(url(lm.order, ''), { data: true }) : null;
       if (orderR) extra.push(orderR);
@@ -327,11 +326,17 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
   // What the room turns into (without it, the room stays the room).
   const turn: Record<string, THREE.Texture> = {};
   const place = turnImages(TURNS[def.id], variant !== def.variants[0]);
-  await Promise.all(Object.entries(place).map(async ([name, file]) => {
+  let waiting = true;
+  await inTime(Promise.all(Object.entries(place).map(async ([name, file]) => {
     const l = await loadLayer(url(file), { data: !!TURNS[def.id].data?.includes(name), tile: true });
+    if (!waiting) {
+      l.bitmap.close(); // (too late: nobody waits for it any more)
+      return;
+    }
     extra.push(l);
     turn[name] = l.texture;
-  })).catch((e: unknown) => console.warn('the room could not turn into this memory', e));
+  }))).catch((e: unknown) => console.warn('the room could not turn into this memory', e));
+  waiting = false;
   try {
     await audio?.prepare();
     // Upload one a frame, so the first frame the memory is drawn doesn't stall.
@@ -398,6 +403,11 @@ export class LivingMemory {
       living: !!prepared.living,
       onState: o.onState,
     });
+  }
+
+  /** The intensity setting, changed while it plays. */
+  setGentle(gentle: boolean): void {
+    this.controller.weights.presence = weightsFor(false, gentle).presence;
   }
 
   /** `now`: the audio time its position 0 stands for (MemoryPlaybackController). */

@@ -60,3 +60,48 @@ still, weaker as they came and went.
 | Things | A glow round the picture; the chair's second outline read as a blur. | No glow on paper; the outline stands clear of the chair. The eraser's edge is cleaner. |
 | Memory VII | On a phone the two were off both sides of the screen. | Half a metre nearer each other on an upright screen. |
 | Cereal | The wall's colouring ran under the box and the curtain. | It stops short of each, as a child's does, and goes round the words. |
+
+## What testing found, and what was done
+
+`qa-accessibility`, on the finished build: interruptions, ways out, reduced motion, the gentle setting,
+contrast, flashing, loading.
+
+| Severity | Found | Done |
+|---|---|---|
+| P1 | Under the gentle setting the writing vanished in the dark rooms (0 to 22% of strokes kept 1.4:1); in Memory VII it did at full strength too (28%). | The ink is chosen for the wall as it ends up, dark or pale and never between. Now 80 to 100% in every room, at both settings; most over 95%. |
+| P1 | Behind the visitor the wall never finished: a strip of bare plaster in Almost and the woodland, the ruled line short in Things. | The two ways round meet where they are as long as each other. Images run on over that wall and are cut in a corner. |
+| P1 | Someone who walked off as a memory began, from across the room, was held in it to its end (Drive: 44 s). | Judged from where they last had the picture in view: let go in 6.4 to 6.6 s, as it was before. |
+| P1 | With motion reduced, the kitchen's pane of sun still slid down its wall, and the strokes at the laugh spread. | It stays where it is; they fade. |
+| P1 | An image that never came held a memory up for good. | 8 s, as the film has; then it plays in the plain room (measured: 8.7 s). |
+| P2 | The gentle setting, chosen while a memory played, did nothing until the next. | It does at once. |
+| P2 | A spoken caption over a dark room was at 1.1 to 1.6:1. | It has the pale backing a vignette's has. |
+| P2 | After the graphics were lost the woodland's film was black until its next frame (older than this). | The frame is sent again. |
+
+Sound already: the room always came back as it was; no memory flashes more than three times a second
+over more than 3% of the view.
+
+## Measured
+
+On this machine's software renderer (no GPU here), so only the comparison means anything:
+
+| | Before | After |
+|---|---|---|
+| Ready to go in (middle of five loads) | 7.5 s | 8.8 s: eight more programs, compiled behind the black |
+| A frame at 780 × 480, room turned: the door | 134 ms | 160 ms |
+| Almost | 110 ms | 237 ms |
+| Woodland | 164 ms | 325 ms |
+| The Drive | 126 ms | 213 ms |
+| Things | 183 ms | 374 ms |
+| Programs compiled while someone is in the room | 0 | 0 |
+
+It is one pass over the screen, and only while a memory turns the room; once the picture covers the
+view it is off. Its images take, on the GPU (full quality / low, which phones use): almost 15 / 6 MB,
+bedroom 3 / 1, cereal 25 / 10, door none, drive 12 / 4, Memory VII 1 / 0.4, Things 7 / 2.5, woodland
+59 / 23. The woodland on a phone is over the 12 MB the technical artist asked for, and is let go when
+the memory ends.
+
+## Not known yet
+
+- **How it runs on a real phone.** Nothing here has a GPU. If the woodland or Things stutter as they
+  come, the first thing to give back is the pass's resolution.
+- How it feels at full speed, with its sound: the artist's to judge.

@@ -54,6 +54,7 @@ vec3 around( vec3 p, vec3 n ) {
 vec4 turned( Place s, vec3 room ) {
   float b = bulb(), x = s.at.x - gapAt();
   vec3 paper = room / 0.55;
+  pale = dark();
   vec3 night = room * mix( vec3( 1.0 ), vec3( 0.13, 0.15, 0.215 ), dark() );
   float lit = through( s.p, s.n ) * b;
   if ( lit > 0.002 && s.face != OWN ) lit *= 1.0 - 0.92 * chairBetween( s.p + s.n * 0.01, vec3( gapAt(), 1.3, 0.0 ) );
@@ -75,7 +76,7 @@ vec4 turned( Place s, vec3 room ) {
     c += BULB * 0.30 * halo * b;
     c = mix( c, through_, blade * ( b * 0.94 + 0.02 ) );
     c = mix( c, BULB, sat( ( thread * 0.8 + edge ) * b ) );
-    inked = blade * b;
+    hidden = blade * b;
     // The picture is as dark as its wall, only not quite; its own light goes on with this.
     float in_ = 1.0 - smoothstep( - 0.16, 0.0, s.d );
     c = mix( c, max( c, room * mix( 1.0, 0.18, dark() ) ), in_ * ( 1.0 - blade ) );

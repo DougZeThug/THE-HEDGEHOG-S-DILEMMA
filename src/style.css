@@ -82,10 +82,10 @@ kbd { font-family: inherit; font-size: 0.85em; border: 1px solid #c9c7c1; border
 @media (min-aspect-ratio: 1/1) { .captions { bottom: calc(2.2vh + env(safe-area-inset-bottom, 0px)); } }
 .captions .cap { display: block; opacity: 0; transition: opacity 1.4s ease; margin-top: 0.3rem; }
 .captions .cap.on { opacity: 1; }
-/* A vignette's words sit on the same light backing as sounds (readable over the floor). A wait
-   for an answer: the unanswered line stays, quieter but still readable. Two people: their lines
-   lean apart. */
-.captions .cap.vig:not(.sound) { display: table; margin-left: auto; margin-right: auto; background: rgba(240, 238, 232, 0.86); color: rgb(30, 31, 36); padding: 0.1em 0.55em; border-radius: 0.6em; }
+/* A vignette's words, and any while a memory has turned the room into its place, sit on the same
+   light backing as sounds (readable over the floor). A wait for an answer: the unanswered line
+   stays, quieter but still readable. Two people: their lines lean apart. */
+.captions .cap.vig:not(.sound), .captions.turned .cap:not(.sound) { display: table; margin-left: auto; margin-right: auto; background: rgba(240, 238, 232, 0.86); color: rgb(30, 31, 36); padding: 0.1em 0.55em; border-radius: 0.6em; }
 .captions .cap.on.waiting { opacity: 0.85; font-style: italic; }
 /* (As specific as the backing above, or it centres them: QA, 2026-10-27; and a table, so a margin can move it.) */
 .captions .cap.side-left, .captions .cap.vig.side-left:not(.sound) { display: table; margin-left: 0; margin-right: auto; }

@@ -5,8 +5,8 @@ export interface Watching {
   /** Seconds they have been leaving it, and watching it. */
   awayFor: number;
   watched: number;
-  /** The nearest they have been to its picture since the room turned (m). */
-  nearest: number;
+  /** How far from its picture they were when they last had it in view, or nearer since (m). */
+  from: number;
 }
 
 export interface Look {
@@ -23,6 +23,8 @@ const MARGIN = (10 * Math.PI) / 180;
 /** Out of a turned room by walking off: this far from its picture, and this much farther than they were (m). */
 const FAR = 4.5;
 const WALKED = 1;
+/** As far from a picture as the room lets anyone stand (m), more or less. */
+const ACROSS = 5.8;
 
 /**
  * Whether a look or a step lets the memory go. While the room is itself, looking away from the
@@ -32,8 +34,10 @@ const WALKED = 1;
 export function letsGo(w: Watching, look: Look, dt: number, o: { early: boolean; touch: boolean }): 'look-away' | 'walk-away' | null {
   w.away = look.angle > look.half + MARGIN;
   const round = look.turned > 0.5;
-  w.nearest = round ? Math.min(w.nearest, look.dist) : Infinity;
-  const leaving = w.away && (!round || (look.dist > FAR && look.dist > w.nearest + WALKED));
+  // (Kept from before the room turned: someone already walking off isn't asked to begin again.)
+  w.from = w.away ? Math.min(w.from, look.dist) : look.dist;
+  const off = Math.max(FAR, Math.min(w.from + WALKED, Math.max(ACROSS, w.from + 0.25)));
+  const leaving = w.away && (!round || look.dist > off);
   w.awayFor = leaving ? w.awayFor + dt : 0;
   if (!leaving) w.watched += dt;
   const patience = o.touch ? 3 : 2;

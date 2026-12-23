@@ -76,7 +76,7 @@ describe('the room becomes the place a memory is of', () => {
 });
 
 describe('looking round it', () => {
-  const fresh = (): Watching => ({ away: false, awayFor: 0, watched: 0, nearest: Infinity });
+  const fresh = (): Watching => ({ away: false, awayFor: 0, watched: 0, from: Infinity });
   const look = (o: Partial<Look>): Look => ({ angle: 0, half: 0.4, dist: 3, turned: 0, ...o });
   const hold = (w: Watching, l: Look, seconds: number, o = { early: false, touch: false }) => {
     for (let t = 0; t < seconds; t += 0.1) {
@@ -107,8 +107,24 @@ describe('looking round it', () => {
   it('walking off, their back to it, still lets it go', () => {
     const w = fresh();
     hold(w, look({ dist: 3, turned: 1 }), 1);
-    expect(hold(w, look({ dist: 5, turned: 1 }), 30)).toBeNull(); // stepping back to see it
     expect(hold(w, look({ dist: 5, angle: 2.4, turned: 1 }), 9)).toMatchObject({ why: 'walk-away' });
+  });
+
+  it('stepping back to see it, then looking round from there, does not', () => {
+    const w = fresh();
+    hold(w, look({ dist: 3, turned: 1 }), 1);
+    expect(hold(w, look({ dist: 5, turned: 1 }), 30)).toBeNull();
+    expect(hold(w, look({ dist: 5, angle: 2.4, turned: 1 }), 30)).toBeNull();
+  });
+
+  it('someone who was walking off before the room turned is let go, though they began it from across the room', () => {
+    const w = fresh();
+    hold(w, look({ dist: 4 }), 1);
+    expect(hold(w, look({ dist: 4.3, angle: 2.4 }), 1, { early: true, touch: false })).toBeNull();
+    expect(hold(w, look({ dist: 5.6, angle: 2.4, turned: 1 }), 9)).toMatchObject({ why: 'walk-away' });
+    const far = fresh();
+    hold(far, look({ dist: 5.4, turned: 1 }), 1);
+    expect(hold(far, look({ dist: 5.9, angle: 2.4, turned: 1 }), 9)).toMatchObject({ why: 'walk-away' });
   });
 
   it('half turned back, it is a picture on a wall again', () => {

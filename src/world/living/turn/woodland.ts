@@ -81,6 +81,9 @@ vec3 boughs( vec2 q, vec2 up ) {
 }
 
 vec4 turned( Place s, vec3 room ) {
+  // (The picture's own colour sets out from the two of them, left of its middle: the room's follows it.)
+  float late = s.face <= FAR ? 0.9 * sat( s.at.x / 1.6 ) * smoothstep( 9.0, 6.0, s.at.x ) : 0.0;
+  s.at.x = s.face <= FAR ? round_( s ) : s.at.x;
   vec2 q = vec2( s.at.x / 12.0 + 0.5, ( s.at.y - uPic.x + 2.65 ) / 3.9 );
   bool wall = s.face <= FAR;
   vec3 c, line = vec3( 0.0 );
@@ -119,8 +122,7 @@ vec4 turned( Place s, vec3 room ) {
     marks = vec3( 0.8 * texture2D( uSprigs, vec2( s.p.x / 6.4 + 0.31, 0.012 + 0.20 * abs( fract( s.p.z / 1.5 + 0.5 ) * 2.0 - 1.0 ) ) ).r, texture2D( uMarks, s.p.xz / vec2( 6.0, 1.5 ) ).g, 1.0 );
     c = inLeafLight( c, s.p, 0.9 );
   }
-  // (The picture's own colour sets out from the two of them, left of its middle: the room's follows it.)
-  vec2 g = grown( s.d + ( wall ? 0.9 * sat( s.at.x / 1.6 ) : 0.0 ), marks.g );
+  vec2 g = grown( s.d + late, marks.g );
   // Pencil on the plaster, until the paint is there.
   vec3 plaster = room * ( 1.0 - 0.78 * marks.r * g.x );
   // (Well inside its edge it is the picture. Its edge itself, soft on the wall, is painted over
@@ -131,13 +133,12 @@ vec4 turned( Place s, vec3 room ) {
   float laid = g.y * clear_;
   // (Thin paint is paler: its first coat lets the plaster through.)
   c = mix( c * 1.25 + 0.10, c, laid );
-  // What the writing was on is gone; what is left of it is put back by the head, so far as it is painted over.
-  inked = 1.0 - laid;
+  pale = laid;
   vec3 col = mix( mix( room, plaster, clear_ ), c, laid );
   col = over.rgb + ( 1.0 - over.a ) * col;
-  inked = max( inked, over.a );
+  hidden = over.a;
   // (The empty clearing is written over by nothing: src/memory/defs.ts \`window.wash\`.)
-  if ( s.face == OWN ) inked = max( inked, uAfter * ( 1.0 - smoothstep( 0.1, 1.3, s.d ) ) );
+  if ( s.face == OWN ) hidden = max( hidden, uAfter * ( 1.0 - smoothstep( 0.1, 1.3, s.d ) ) );
   return vec4( col, 1.0 );
 }
 

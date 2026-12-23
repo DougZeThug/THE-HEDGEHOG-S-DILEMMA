@@ -299,6 +299,11 @@ export class FilmScene {
     return true;
   }
 
+  /** The graphics were lost and are back: the frame shown is sent once more. */
+  sendAgain(): void {
+    this.landed = true;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

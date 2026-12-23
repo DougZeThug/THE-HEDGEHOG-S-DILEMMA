@@ -30,8 +30,8 @@ One verb each, so no two can be taken for each other even with the picture cover
 **Again** (a revisit) has its own: the woods at dusk and nobody in them; the kitchen paler and less of
 it coloured; the sheet at sunset; the door with someone passing.
 
-**The writing stays** in all of them, over whatever its wall has become, and turns pale where that is
-dark. **Reduced motion:** it is all there at once and only fades; nothing in it travels. **Gentle:**
+**The writing stays** in all of them, over whatever its wall has become: as dark as it was, or pale
+where the wall is dark, never between the two. **Reduced motion:** it is all there at once and only fades; nothing in it travels. **Gentle:**
 0.6 of it.
 
 ## When
@@ -52,7 +52,8 @@ before the picture opens over it, and still there when they come back out (`test
 | Door | 1.5 | 4.5 | never | 18 to 22 |
 
 **Looking round.** Once the room has turned the memory is all round them, so looking anywhere in it is
-watching it: only walking off, their back to the picture, lets it go (`src/world/living/watching.ts`).
+watching it: only walking off, their back to the picture and a metre farther from it than when they
+last had it in view, lets it go (`src/world/living/watching.ts`).
 Someone looking elsewhere when the picture would take them in isn't taken: it plays on its wall, in
 the room it has made.
 
@@ -65,6 +66,10 @@ the room it has made.
   over the surfaces from the picture's edge, and whether it is plaster, ink or the chair (the target's
   alpha says which: the surfaces' materials write it). Everything is measured from the picture: along
   its wall, up from the floor, out into the room.
+- The far wall is reached from both sides, and they meet where the two ways round are as long as each
+  other. An image laid along the walls runs on past the right corner instead (`round_`), so that it is
+  cut only in a corner and nobody turning round sees a join.
+- If a memory's images can't be had in 8 s, the room stays the room and the memory plays without it.
 - Each memory adds its own two functions, `turned` and `turnedChair` (`turn/<memory>.ts`), and its own
   images. All eight programs are compiled behind the black at the start.
 - **The images are made with what made the memory's picture**, offline, with nothing bought or

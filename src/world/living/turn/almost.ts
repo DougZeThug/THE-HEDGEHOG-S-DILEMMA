@@ -67,7 +67,8 @@ vec4 turned( Place s, vec3 room ) {
   vec2 q = s.at + 0.075 * ( vec2( noise( s.at * 0.37 ), noise( s.at.yx * 0.37 + 0.5 ) ) - 0.5 ) + 0.022 * ( vec2( noise( s.at * 2.1 ), noise( s.at.yx * 2.1 + 0.5 ) ) - 0.5 );
   vec2 g = floor( q / PIECE ), one = vec2( 0.0 ), two = one;
   float a = 9.0, b = 9.0;
-  for ( int j = - 1; j <= 1; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
+  // (Once it is all there, there are no pieces.)
+  if ( uIn < 1.0 && uStill < 0.5 ) for ( int j = - 1; j <= 1; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
     vec2 id = g + vec2( i, j );
     vec2 c = ( id + 0.5 + 0.8 * ( vec2( hash2( id ), hash2( id + 71.3 ) ) - 0.5 ) ) * PIECE;
     float d = length( q - c );
@@ -76,8 +77,8 @@ vec4 turned( Place s, vec3 room ) {
   float r1 = hash2( floor( one * 97.0 ) ), r2 = hash2( floor( two * 97.0 ) );
   float d1 = fromPicture( s.face, vec3( one.x, 0.0, one.y ), one ) + 0.55 * r1, d2 = fromPicture( s.face, vec3( two.x, 0.0, two.y ), two ) + 0.55 * r2;
   // (All of it in the first two thirds; then the lamp.)
-  float k = min( twos( uIn ) * 1.42, 1.0 );
-  float here = step( d1, reach( k ) ), next = step( d2, reach( k ) );
+  float k = twos( uIn ) * 1.42, got = reach( min( k, 1.0 ) );
+  float here = step( d1, got ), next = step( d2, got );
   float wool = 1.0 - step( d1, reach( k - 5.0 / STEPS ) ), new_ = 1.0 - step( d1, reach( k - 2.0 / STEPS ) );
   if ( uStill > 0.5 ) { here = next = 1.0; wool = new_ = 0.0; }
   // A piece just put down is nudged into its place.
@@ -136,8 +137,7 @@ vec4 turned( Place s, vec3 room ) {
   }
   col = mix( above, mix( plaster, col, here * ( 1.0 - gone ) ), max( c.a, 1.0 - here ) );
   col = mix( col, above, ( 1.0 - c.a ) * lamp );
-  // (Lit by the room, what is written is in that light already.)
-  inked = 1.0 - lamp;
+  pale = lamp;
 
   // The picture has a torn edge, and behind it is what is behind it.
   if ( s.face == OWN && s.d < 0.0 ) {
@@ -146,7 +146,7 @@ vec4 turned( Place s, vec3 room ) {
     float film = max( smoothstep( 0.24, 0.42, warm ), smoothstep( 0.30, 0.18, lum( room ) ) ) * smoothstep( 0.0, - 0.05, s.d );
     film = mix( film, 1.0, smoothstep( - 0.13, - 0.17, felt ) );
     col = mix( col, room, film );
-    inked = mix( inked, 1.0, film );
+    pale *= 1.0 - film;
   }
   return vec4( col, 1.0 );
 }

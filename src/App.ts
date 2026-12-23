@@ -398,6 +398,8 @@ export class App {
       this.lighting?.invalidateShadow();
       this.shade.invalidate();
       this.renderer.shadowMap.needsUpdate = true;
+      // (And a film the frame it was at, which is otherwise sent once.)
+      this.living?.memory.prepared.living?.scene.sendAgain();
     });
   }
 
@@ -623,7 +625,7 @@ export class App {
     });
     const sm = SCENE_BY_PHRASE.get(phraseId);
     const minHold = Math.max(sm?.minHold ?? 8, prepared.voices ? voicesEnd(id, prepared.variant, prepared.voices.version) + 1 : 0);
-    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, nearest: Infinity, minHold, seenAt: sm?.seenAt,
+    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, from: Infinity, minHold, seenAt: sm?.seenAt,
       reached: 0, deep: false, why: null, leftEarly: false, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
     this.memoryClock.reset();
     // The room hushes round it (and its music stops), until it lets go. For the door the white
@@ -696,7 +698,7 @@ export class App {
       const entered = this.inside.entered || !l.memory.prepared.living?.immerse;
       // Whoever was carried in is back where they stood.
       this.inside.end();
-      this.captions.dim = false;
+      this.captions.dim = this.captions.turned = false;
       this.giveWallBack(l);
       // Its recordings are let go too (a phone keeps little decoded audio; they load again if it returns).
       const p = l.memory.prepared;
@@ -1310,6 +1312,7 @@ export class App {
       camera: this.rig.camera,
       room: this.room,
     });
+    this.captions.turned = this.turn.enabled;
     if (this.post.hidden) this.turn.enabled = false;
     this.inside.immersion.u.uTurned.value = this.turn.enabled ? into * (1 - back) * presence : 0;
   }
@@ -2468,6 +2471,7 @@ export class App {
     this.street.reducedMotion = p.reducedMotion;
     this.street.strength = this.gentle(STREET_GENTLE);
     if (p.reducedMotion) this.lighting?.cancelLean();
+    this.living?.memory.setGentle(p.intensity === 'gentle');
     if (p.muted || !p.speech) this.voices?.stopSpeech();
     if (this.post) {
       this.post.reducedMotion = p.reducedMotion;

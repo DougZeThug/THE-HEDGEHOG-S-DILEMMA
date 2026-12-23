@@ -107,6 +107,7 @@ vec4 turned( Place s, vec3 room ) {
   c = mix( c, sodium( BLACK_, on ), smoothstep( 0.0, - 0.05, s.d ) * ( 1.0 - gone ) );
   c += sat( ( room.r - max( room.g, room.b ) - 0.016 ) * 22.0 ) * vec3( 0.95, 0.12, 0.07 ) * step( s.d, - 0.1 ) * gone;
   float laid = max( one, on.y ) * ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) );
+  pale = laid;
   return vec4( mix( room, c, laid ), 1.0 );
 }
 

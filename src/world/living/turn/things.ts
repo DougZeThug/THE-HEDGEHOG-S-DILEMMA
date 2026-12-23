@@ -103,8 +103,7 @@ vec4 turned( Place s, vec3 room ) {
   if ( s.face == OWN && s.d < 0.0 ) {
     // (Less light is on the wall once it has been entered.)
     vec3 lifted = paper * smoothstep( 0.0, 0.88, lum( room ) / mix( 0.60, 0.46, step( 20.0, uTime ) ) );
-    inked = smoothstep( 0.0, - 0.22, s.d );
-    c = mix( c, mix( lifted, GRAPHITE, sat( ruled ) ), inked );
+    c = mix( c, mix( lifted, GRAPHITE, sat( ruled ) ), smoothstep( 0.0, - 0.22, s.d ) );
   }
   return vec4( mix( room, c, on * left_( s.at, s.d ) ), 1.0 );
 }
