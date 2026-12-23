@@ -22,7 +22,7 @@ east wall), kept off the walls until it is offered.
 | 5.5 | The film begins on the wall, in the gathered shade: its warm light comes up, her shadow is there; the chair's lamp gives way to it. | `scene.film`, `room.lamp` |
 | 8.5–11.7 | Carried in as the two shadows begin to come closer. The edge is a shadow's: no raggedness. | `scene.immerse`; manifest `edge: "shade"` (`Immersion` `uShade`) |
 | 11.7–30.5 | The film. On an upright phone the view follows her shadow while they are far apart and turns to where they meet, and stays there. | `src/memory/living/shadows.ts` `uprightAt` |
-| 30.5–35.5 | Out as its light goes. The chair's lamp comes back as the film's light goes: the chair's shadow stands alone on the wall again. | `room.lamp` |
+| 30.5–35.5 | Out as its light goes, most of the way in the first 2 s, so that the chair's shadow is seen to come back. The chair's lamp comes back as the film's light goes: the chair's shadow stands alone on the wall again. | `room.lamp` |
 | 34–39.5 | The shade drains back into the chair's shadow, held a breath round it, and the room's light comes back. | `window.reveal`, `layer:scene.opacity`, `roomDimOut` |
 | 39.5–43 | Last of all, the chair's shadow slides down the wall and home under the chair. | `room.shadow` |
 

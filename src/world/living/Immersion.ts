@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { clamp } from '../../core/math';
+import { ROOM } from '../layout';
 
-/** A living painting's edge, carried out of the wall: torn (hard and ragged: a film), a soft brush, or a shadow's (no raggedness, a wide fall). */
+/** The edge of a living painting carried out of the wall: torn (a film's, a hard ragged line), a soft brush, or a shade's (no raggedness, a wide fall). */
 export type Edge = 'torn' | 'soft' | 'shade';
 
 /** The immersion's uniforms, typed (a fresh set for each pass). */
@@ -17,35 +18,46 @@ function immersionUniforms() {
     uShow: { value: 0 },
     /** The painting's aspect (w / h), for an edge the same width on all sides. */
     uAspect: { value: 16 / 9 },
-    /** How wide the ragged edge is, in painting heights. */
+    /** How wide its edge is, in painting heights. */
     uEdge: { value: 0.05 },
     uSeed: { value: 0 },
-    /** 1: the edge torn, its ragged line hard (a film carried out of the wall); 0: a soft brush. */
+    /** 1: the edge torn, its ragged line hard ("Almost": a soft one read as smoke, 2026-10-21). */
     uTorn: { value: 0 },
-    /** 1: a shadow's edge (Memory VII): no raggedness, a fall twice as wide (a ragged dark slab
-     *  read as burnt paper: the reviews of 2026-11-09). */
+    /** 1: a shade's edge (Memory VII, The Drive Home): no raggedness, a wider fall (a ragged dark
+     *  slab read as burnt paper: the reviews of 2026-11-09). */
     uShade: { value: 0 },
     /** The push in: centre (painting uv) and how far (1 = none). */
     uZoom: { value: new THREE.Vector3(0.5, 0.5, 1) },
     /** The part of the painting the render target holds (x0, y0, w, h). */
     uView: { value: new THREE.Vector4(0, 0, 1, 1) },
+    /** The eye, and the screen back into the room: where on the room's surfaces each pixel is. */
+    uEye: { value: new THREE.Vector3() },
+    uBack: { value: new THREE.Matrix4() },
+    uRoom: { value: new THREE.Vector3(ROOM.halfW, ROOM.height, ROOM.halfD) },
+    /** The painting on its wall (world): its middle and its half sides. */
+    uAt: { value: new THREE.Vector3() },
+    uU: { value: new THREE.Vector3(1, 0, 0) },
+    uV: { value: new THREE.Vector3(0, 1, 0) },
+    /** How far over the room's surfaces it has come from the painting's edge (m), and how soft its front is. */
+    uFront: { value: 0 },
+    uSoft: { value: 0.3 },
   };
 }
 
 /**
- * Sinking into a living memory (docs/reviews/2026-10-woodland.md). A full-screen pass, after
- * the room is tone-mapped and before the grade (so the room and the memory share one grain and
- * vignette). It draws the memory's painting (its render target) where the painting is on the
- * screen: at first exactly over its place on the wall (the four corners of the wall's quad,
+ * Sinking into a living memory (docs/reviews/2026-10-woodland.md, docs/bleed.md). A full-screen
+ * pass, after the room is tone-mapped and before the grade (so the room and the memory share one
+ * grain and vignette). It draws the memory's painting (its render target) where the painting is on
+ * the screen: at first exactly over its place on the wall (the four corners of the wall's quad,
  * projected), then, as `immerse` rises, spreading out from there until it covers the view, and
  * back again. One continuous homography: the wall's painting becomes the world without a cut.
  *
- * Its edge is ragged and soft (the noise the wall's mask uses), or torn (hard: the film), its
- * corners rounded (no corner is ever seen: image 3 has none), wide while it grows, the wall's own
- * painting and pencil showing through it (the creative director's and the skeptic's reviews,
- * 2026-10-18). As it shows, the wall's painting (pigment in the plaster) becomes the painting's own
- * light, at its place, over a second and more; only then does it open out (cinematic and creative
- * reviews, 2026-10-17: the painting's light grows, then its frame; never a pop).
+ * As it shows, the wall's painting (pigment in the plaster) becomes the painting's own light, at its
+ * place, over a second and more; only then does it open out (cinematic and creative reviews,
+ * 2026-10-17: the painting's light grows, then its frame; never a pop). And it opens over the room,
+ * not over the screen: its front goes across the wall it is on, round the corners and on over the
+ * ceiling, the floor and the walls beside, which take its colour before its picture gets there. (It
+ * was a ragged rectangle growing on the screen: a poster held up in front of the room. Dec 2026.)
  */
 const ImmersionShader = {
   vertexShader: /* glsl */ `
@@ -55,9 +67,11 @@ const ImmersionShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse, uScene, uNoise;
     uniform mat3 uH;
-    uniform float uShow, uAspect, uEdge, uSeed, uTorn, uShade;
+    uniform float uShow, uAspect, uEdge, uSeed, uTorn, uShade, uFront, uSoft;
     uniform vec3 uZoom;
     uniform vec4 uView;
+    uniform vec3 uEye, uRoom, uAt, uU, uV;
+    uniform mat4 uBack;
     varying vec2 vUv;
     void main(){
       vec4 room = texture2D(tDiffuse, vUv);
@@ -65,26 +79,47 @@ const ImmersionShader = {
       vec3 h = uH * vec3(vUv, 1.0);
       if (h.z <= 0.0) { gl_FragColor = room; return; }
       vec2 q = h.xy / h.z;
-      // Distance in from the painting's nearest edge, in painting heights (its corners rounded as
-      // wide as the edge), made ragged.
-      float dx = min(q.x, 1.0 - q.x) * uAspect, dy = min(q.y, 1.0 - q.y);
-      float rr = uEdge * 1.2;
-      float e = (dx < rr && dy < rr) ? rr - length(vec2(rr - dx, rr - dy)) : min(dx, dy);
-      float n = texture2D(uNoise, q * vec2(uAspect, 1.0) * 1.7 + uSeed).r;
-      float n2 = texture2D(uNoise, q * vec2(uAspect, 1.0) * 6.3 - uSeed).r;
-      e += ((n - 0.5) * uEdge * 1.1 + (n2 - 0.5) * uEdge * 0.35) * (1.0 - 0.85 * uShade);
-      // (Torn: the same ragged line, its fall a fifth as wide. The film's plate is dark at its
-      // edges; mixed into white plaster over the soft brush, its grey billows read as smoke, and
-      // going back as burnt paper: the cinematic director's review of "Almost", 2026-10-21.)
-      float colour = mix(smoothstep(uEdge * 0.35, uEdge * 1.2, e), smoothstep(uEdge * 0.62, uEdge * 0.78, e), uTorn);
-      colour = mix(colour, smoothstep(0.0, uEdge * 2.0, e), uShade);
-      vec2 qc = clamp(uZoom.xy + (q - uZoom.xy) / uZoom.z, 0.0, 1.0);
+      // Where this is in the room (a box), and how far that is from the painting's edge (m, less
+      // inside it): round the corners it goes on over the ceiling and the walls beside, unbroken.
+      vec4 far = uBack * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+      vec3 ray = normalize(far.xyz / far.w - uEye);
+      vec3 tt = (mix(vec3(-uRoom.x, 0.0, -uRoom.z), uRoom, step(0.0, ray)) - uEye) / (ray + vec3(1e-6) * (step(0.0, ray) * 2.0 - 1.0));
+      vec3 rel = uEye + ray * min(tt.x, min(tt.y, tt.z)) - uAt;
+      float hw = length(uU), hh = length(uV);
+      vec3 U = uU / hw, V = uV / hh;
+      vec2 m = vec2(dot(rel, U), dot(rel, V));
+      float off = abs(dot(rel, cross(U, V)));
+      // (Its corners rounded by 40 cm: a square one was seen as it went back.)
+      vec2 e = abs(m) - vec2(hw, hh) + 0.4;
+      float d = length(vec3(max(e, 0.0), off)) + min(max(e.x, e.y), 0.0) - 0.4;
+      float ragged = min(1.0, uSoft * 2.0) * (1.0 - 0.85 * uShade);
+      // (Further than it can have come yet.)
+      if (d > uFront + uSoft + 0.5 * ragged) { gl_FragColor = room; return; }
+      // (The plaster's own unevenness goes round the corner as the front does, and less of it.)
+      m += sign(m) * (tt.y < min(tt.x, tt.z) ? vec2(0.0, off) : vec2(off, 0.0));
+      ragged *= 1.0 - 0.5 * smoothstep(0.0, 0.6, off);
+      float n = texture2D(uNoise, m * 0.55 + uSeed).r, n2 = texture2D(uNoise, m * 2.3 - uSeed).r, n3 = texture2D(uNoise, m * 7.0 + uSeed).r;
+      d += ((n - 0.5) * 0.7 + (n2 - 0.5) * 0.16 + (n3 - 0.5) * 0.04) * ragged;
+      float a = uShow * (1.0 - smoothstep(uFront - uSoft, uFront + uSoft, d));
+      // The picture, as far as its own edge.
+      vec2 qc = clamp(uZoom.xy + (clamp(q, 0.0, 1.0) - uZoom.xy) / uZoom.z, 0.0, 1.0);
       vec3 p = texture2D(uScene, (qc - uView.xy) / uView.zw).rgb;
-      // The painting's own light over the room (the wall's painting under it, at its place, until
-      // it opens out), its edge into the wall's painting and pencil. Opaque: while it covers the
-      // view the room isn't drawn, and its buffer's alpha (zero after a resize reallocates it) let
-      // the page's paper through, the screen near-white (QA, 2026-10-18).
-      gl_FragColor = vec4(mix(room.rgb, p, colour * uShow), 1.0);
+      vec2 inside = 0.5 - abs(q - 0.5);
+      float s = min(inside.x * uAspect, inside.y) - ((1.0 - n2) * 0.5 + (1.0 - n3) * 0.25) * uEdge * (1.0 - uShade);
+      float there = mix(smoothstep(0.0, uEdge, s), smoothstep(uEdge * 0.2, uEdge * 0.32, s), uTorn);
+      // Past it the room is still the room, and takes the colour of what is next to it, as plaster
+      // takes a stain: its corners, its grain and its writing stay. (The picture itself carried on
+      // out there, however blurred, was a television's glow: the skeptic's review.)
+      vec2 near_ = clamp((clamp(q, 0.14, 0.86) - uView.xy) / uView.zw, 0.06, 0.94);
+      // (And the further out, the more it is all of its colours: one carried on by itself was a beam.)
+      vec3 dye = mix(textureLod(uScene, near_, 6.5).rgb, textureLod(uScene, vec2(0.5), 12.0).rgb, 0.45 + 0.45 * smoothstep(-0.1, 0.8, d));
+      // (A shade is all of what is there; a colour lets the plaster through.)
+      p = mix(mix(room.rgb * min(0.15 + dye / 0.7, vec3(1.2)), dye, 0.5 * uShade), p, there);
+      // Mixed as densities, as pigment goes in, not a sheet laid over it. (Opaque: while it covers
+      // the view the room isn't drawn, and its buffer's alpha, zero after a resize, let the page's
+      // paper through: QA, 2026-10-18.)
+      vec3 col = exp(mix(log(room.rgb + 0.02), log(p + 0.02), a)) - 0.02;
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
     }
   `,
 };
@@ -117,8 +152,9 @@ export class Immersion {
   /**
    * One frame. `wall`: the painting's corners on the screen (screen uv; 00, 10, 11, 01), or null
    * if the wall's quad is behind the eye. `immerse` 0..1. `aspect`: the screen's (w / h).
+   * `place`: the painting's place in the room; `front`: how far from its edge it has come (m).
    */
-  set(o: { scene: THREE.Texture; wall: THREE.Vector2[] | null; immerse: number; show: number; aspect: number; paint: number; focus: [number, number]; scale?: number; zoom: THREE.Vector3; view: THREE.Vector4; seed: number; edge: Edge }): void {
+  set(o: { scene: THREE.Texture; wall: THREE.Vector2[] | null; immerse: number; show: number; aspect: number; paint: number; focus: [number, number]; scale?: number; zoom: THREE.Vector3; view: THREE.Vector4; seed: number; edge: Edge; camera: THREE.PerspectiveCamera; place: THREE.Object3D; room: { halfW: number; halfD: number }; front: number }): void {
     const u = this.u;
     if (o.show <= 0 || (!o.wall && o.immerse <= 0)) {
       this.off();
@@ -140,11 +176,21 @@ export class Immersion {
     const full = coverQuad(o.aspect, o.paint, o.focus, 1.06 * (o.scale ?? 1));
     const from = o.wall ?? full.map((p) => p.clone().sub(new THREE.Vector2(0.5, 0.5)).multiplyScalar(0.3).add(new THREE.Vector2(0.5, 0.5)));
     for (let i = 0; i < 4; i++) this.quad[i].copy(from[i]).lerp(full[i], k);
-    // The ragged edge is a wide brush while it grows (its corners never seen), and narrows into
-    // the overscan as it settles (never a strip of plaster left at the screen's edge once inside).
+    // Its edge is a wide brush while it grows (its corners never seen), and narrows into the
+    // overscan as it settles (never a strip of plaster left at the screen's edge once inside).
     u.uEdge.value = 0.18 - 0.168 * k;
     const h = squareToQuad(this.quad);
     u.uH.value.copy(h.invert());
+    const c = o.camera;
+    c.getWorldPosition(u.uEye.value);
+    u.uBack.value.copy(c.matrixWorld).multiply(c.projectionMatrixInverse);
+    u.uRoom.value.set(o.room.halfW, ROOM.height, o.room.halfD);
+    const w = o.place.matrixWorld;
+    u.uAt.value.setFromMatrixPosition(w);
+    u.uU.value.setFromMatrixColumn(w, 0).multiplyScalar(0.5);
+    u.uV.value.setFromMatrixColumn(w, 1).multiplyScalar(0.5);
+    u.uFront.value = o.front;
+    u.uSoft.value = 0.22 + 0.3 * k + (o.edge === 'shade' ? 0.18 : 0);
   }
 
   /** The painting's corners on the screen now (for the window's crossfade, tests and captures). */

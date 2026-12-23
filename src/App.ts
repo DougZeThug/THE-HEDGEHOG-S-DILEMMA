@@ -8,10 +8,11 @@ import { setChairShade, setRoomLight } from './world/surfaceLight';
 import { Lighting } from './world/Lighting';
 import { LOOK, BASE_EXPOSURE } from './world/Style';
 import { MemoryLight } from './world/MemoryLight';
-import { StreetLight, STREET_GENTLE } from './world/StreetLight';
+import { SODIUM, StreetLight, STREET_GENTLE } from './world/StreetLight';
 import { MemoryWindow } from './world/MemoryWindow';
 import { Immersion, UPRIGHT } from './world/living/Immersion';
 import { Inside } from './world/living/Inside';
+import { Bleed, FILMED, onWall, PAINTED, presenceOf } from './world/living/Bleed';
 import { washInputs, washOf } from './world/living/wash';
 import { warmFilm } from './memory/living/filmMaterial';
 import { MemoryClock } from './memory/clock';
@@ -213,6 +214,8 @@ export class App {
   readonly street = new StreetLight();
   /** A living memory in the plaster (src/memory): neutral and on the wall from boot, so it is compiled with the room. */
   readonly memoryWindow = new MemoryWindow();
+  /** What a memory playing on a wall does to the room's light. */
+  private readonly bleed = new Bleed();
   /** The living memory playing now (at most one), and the writing it formed round. */
   private living: Living | null = null;
   /** Going into a living memory and back (src/world/living/Inside.ts). */
@@ -362,6 +365,7 @@ export class App {
     this.renderer.setRenderTarget(null);
     // A living memory's painting and the way into it: compiled now, kept (never compiled again).
     warmFilm(this.renderer);
+    this.bleed.warm(this.renderer);
     immersion.pass.enabled = true;
     this.post.render();
     immersion.off();
@@ -641,6 +645,8 @@ export class App {
   /** A memory's wall as it was: its window and streetlights gone, its writing given back. */
   private giveWallBack(l: Living) {
     this.memoryWindow.release();
+    this.bleed.off();
+    this.lighting.giveWay = 0;
     this.street.release();
     for (const k of l.washed) this.text.wash(k, 0);
     this.living = null;
@@ -1185,9 +1191,11 @@ export class App {
   /** A living memory's frame on its wall, its streetlights, the light that comes to the visitor, its painting, its sun in the room. */
   private showLiving(l: Living, f: LivingFrame, dt: number) {
     this.memoryWindow.update(f.final);
-    this.memoryWindow.setBand(this.street.update(f.final['room.street'] ?? 0));
+    const band = this.street.update(f.final['room.street'] ?? 0);
+    this.memoryWindow.setBand(band);
     this.leanToVisitor(l, f.final['room.lean'] ?? 0);
     this.drawLiving(l, f, dt);
+    this.lightRoom(l, f, band, dt);
     this.bleedMemory(l, f);
   }
 
@@ -1234,7 +1242,7 @@ export class App {
       approach: f.final['scene.approach'] ?? 0,
       edge: pl.edge,
       scale: upright ? pl.spec.cover.uprightScale ?? 1 : 1,
-    }, { aspect, scene: pl.scene.target.texture, group: l.anchor.group });
+    }, { aspect, scene: pl.scene.target.texture, group: l.anchor.group, room: this.room });
     // The window was placed before the spread changed: place it again for this frame.
     this.memoryWindow.update(f.final);
     // Inside the painting the white room's hum goes further down (it is not in the clearing), and
@@ -1265,6 +1273,24 @@ export class App {
     const coda = l.memory.prepared.def.coda;
     if (coda && dt > 0 && f.position >= coda.at) this.writeCoda(l);
     if (go) this.endLivingMemory('interrupt');
+  }
+
+  /** What it does to the room it plays in (living/Bleed.ts): its light on every surface, and the room's own giving way to it. */
+  private lightRoom(l: Living, f: LivingFrame, band: ReturnType<StreetLight['update']>, dt: number) {
+    const { living, def } = l.memory.prepared;
+    const spill = { ...(living ? FILMED : PAINTED), ...def.spill };
+    const amount = presenceOf(f.final, living ? this.inside.light : null) * this.gentle(0.6);
+    const dark = living ? onWall(f.final) * this.gentle(0.6) : 0;
+    const rect = this.memoryWindow.rect;
+    this.lighting.giveWay = spill.give * Math.min(1, amount);
+    this.bleed.update(this.renderer, {
+      scene: living?.scene.target.texture ?? null,
+      view: this.inside.view,
+      own: living ? null : this.memoryWindow.light,
+      lamp: band && { colour: SODIUM, amount: band.amount, at: (band.x - rect.cx) / rect.w + 0.5, half: band.half / rect.w },
+      group: l.anchor.group,
+      rect, amount, dark, spill,
+    }, dt);
   }
 
   /** What changes later, told to a screen reader when it happens (not before: the cut is not given away). */

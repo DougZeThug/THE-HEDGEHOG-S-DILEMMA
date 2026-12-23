@@ -116,7 +116,9 @@ const FRAG = /* glsl */ `
       vec2 o = texture2D(uOrder, P).rg;
       sketchMask = clamp((uSketch / 1.25 - o.r) / 0.012 + 0.5, 0.0, 1.0);
       float g = o.g + (n2 - 0.5) * 0.05;
-      colourMask = smoothstep(g - 0.08, g + 0.08, uReveal / 1.25);
+      // (A shade gathers and goes as a pool does, with no line to it.)
+      float wide = uFeather > 0.0 ? 0.3 : 0.08, come = mix(uReveal / 1.25, uReveal / 1.25 * 1.6 - 0.3, step(1e-4, uFeather));
+      colourMask = smoothstep(g - wide, g + wide, come);
     }
     // Opened across the plaster, the whole of it is found (its edge is the quad's ragged edge;
     // one drawn in order has its order for an edge).
@@ -396,6 +398,11 @@ export class MemoryWindow {
   /** Where the painting is on its wall now (centre and size, in its writing group's metres). */
   get rect(): { cx: number; cy: number; w: number; h: number } {
     return this.living ? this.painting : { cx: this.mesh.position.x, cy: this.mesh.position.y, w: this.mesh.scale.x, h: this.mesh.scale.y };
+  }
+
+  /** The memory's own light now (linear, its strength in it). */
+  get light(): THREE.Vector3 {
+    return this.kelvinRgb;
   }
 
   /** The tiling noise its mask uses (shared: the living scene and the immersion use it too). */

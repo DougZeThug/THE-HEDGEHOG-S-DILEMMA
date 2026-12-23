@@ -56,6 +56,16 @@ function approachCurve(a: number): number {
   return Math.pow(smooth(0, 1, a), 1.3);
 }
 
+/**
+ * How far over the room's surfaces the painting has come from its own edge (m; less than nothing:
+ * still inside it) when it is `e` (0..1) of the way in. It is up to its edge once it is its own
+ * light there (0.7), over the wall and the ceiling by 0.9, and over all of the room at the end,
+ * whichever way they are looking: once in, the room behind it isn't drawn.
+ */
+export function frontOf(e: number): number {
+  return -0.45 + 0.4 * smooth(0.3, 0.7, e) + 3.4 * Math.pow(smooth(0.5, 1, e), 1.5) + 12 * smooth(0.9, 0.998, e);
+}
+
 const LEAVE = 0.52; // radians of a new turn that let it go (30°)
 const YIELD = 0.14; // a glance (under 8°) changes nothing
 // How fast the way in may catch up after a look away held it (of the whole way, a second: about
@@ -66,6 +76,8 @@ const HELD = 0.35;
 export class Inside {
   /** How far in it is now (after any yielding), 0..1. */
   eff = 0;
+  /** How far the painting is its own light on the wall (0..1). */
+  light = 0;
   /** The view's part of the painting (painting uv): what the living scene must draw. */
   readonly view = new THREE.Vector4(0, 0, 1, 1);
   /** Where the way back ends (where they last stood by themselves, as they looked when taken in). */
@@ -162,7 +174,7 @@ export class Inside {
    * One frame. Returns 'leave' when the visitor has let it go (the caller releases the memory as
    * an interruption).
    */
-  step(dt: number, f: InsideFrame, o: { aspect: number; scene: THREE.Texture; group: THREE.Object3D }): 'leave' | null {
+  step(dt: number, f: InsideFrame, o: { aspect: number; scene: THREE.Texture; group: THREE.Object3D; room: { halfW: number; halfD: number } }): 'leave' | null {
     this.scale = f.scale ?? 1;
     let out: 'leave' | null = null;
     if (!this.decided && f.immerse > 0) {
@@ -321,7 +333,12 @@ export class Inside {
       view: this.view,
       seed: this.seed,
       edge: f.edge ?? 'torn',
+      camera: this.rig.camera,
+      place: this.proxy,
+      room: o.room,
+      front: reduced ? 99 : frontOf(e),
     });
+    this.light = show;
     // What the scene must draw: the painting's part on the screen (all of it on the wall).
     if (this.immersion.pass.enabled && show > 0.5) visiblePart(this.immersion.screenToPainting, this.zoom, this.view);
     else this.view.set(0, 0, 1, 1);
@@ -377,7 +394,7 @@ export class Inside {
   end(): void {
     if (this.from && !this.handedBack) this.rig.place(this.from.x, this.from.z, this.from.yaw, this.from.pitch);
     this.from = null;
-    this.eff = 0;
+    this.eff = this.light = 0;
     this.immersion.off();
     this.post.immersed = 0;
     this.post.roomHidden = false;

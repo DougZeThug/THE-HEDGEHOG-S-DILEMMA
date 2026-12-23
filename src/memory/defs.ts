@@ -2,6 +2,7 @@ import type { CueSheet } from './cueSheet';
 import type { SheetSeed } from './timeline';
 import type { Sway } from './behaviours';
 import type { Marker, Sections } from './types';
+import type { Spill } from '../world/living/Bleed';
 
 /**
  * The living memories' playable definitions (docs/memories.md): what each one's authored
@@ -48,6 +49,8 @@ export interface MemoryDef {
   opensFrom?: string;
   /** The white room's own light goes down to this while it plays (the door: evening). */
   roomDim?: number;
+  /** What it does to the light of the room it plays in, where that is not as usual (docs/bleed.md). */
+  spill?: Partial<Spill>;
   /** How long that dim holds once it goes (seconds from `exit`, its last four rising): 4. */
   roomDimOut?: number;
   /**
@@ -378,6 +381,8 @@ export const DOOR: MemoryDef = {
   hush: 0.75,
   opensFrom: 'ghost-door',
   roomDim: 0.55,
+  // (The light is the gap's, not the drawing's: what is round the door on its own wall stays evening.)
+  spill: { light: 1.1, glow: 0.08 },
   describe: (v) => v === 'passing'
     ? 'The drawn door fills with evening: the landing light through the gap, and a shadow crossing it as someone passes.'
     : 'The drawn door fills with evening: the landing light through the gap; someone comes to the door and stops, their shadow in the light. Nobody comes in.',
@@ -928,6 +933,8 @@ export const THINGS: MemoryDef = {
   tail: 2,
   hush: 0.7,
   drone: false,
+  // (White paper on a white wall: little for the room to take, and going it leaves nothing lit.)
+  spill: { light: 0.7, give: 0.15 },
   living: true,
   describe: () => 'A charcoal drawing comes onto the wall: a goodbye.',
   // (Only what is seen, in order, at least 3.5 s apart, never what it means.)
@@ -1012,7 +1019,7 @@ export const SHADOWS: MemoryDef = {
         'room.shadow': [[0.3, 0], [4.0, 1], [S.exit + 9.0, 1], [S.exit + 12.5, 0]],
         'room.lamp': [[0, 1], [SHADOWS_AT, 1], [SHADOWS_AT + 3, 0.15], [SHADOWS_AT + SHADOWS_BEATS.dark - 0.5, 0.15], [S.exit + 0.5, 1]],
         'scene.approach': [[1.0, 0, 'linear'], [11.5, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [8.5, 0, 'linear'], [10.3, 0.68, 'linear'], [11.7, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
+        'scene.immerse': [[0, 0, 'hold'], [8.5, 0, 'linear'], [10.3, 0.68, 'linear'], [11.7, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 1, 0.72, 'linear'], [S.exit + 1.8, 0.55, 'linear'], [S.exit + 5, 0]],
         // Its first frame (the dim wall) while the shade gathers, then as a clock does, then its last.
         'scene.film': [[0, 0, 'hold'], [SHADOWS_AT, 0, 'linear'], [SHADOWS_AT + SHADOWS_SECONDS, SHADOWS_SECONDS, 'hold']],
       },
@@ -1045,6 +1052,8 @@ export const SHADOWS: MemoryDef = {
   hush: 0.7,
   drone: false,
   roomDim: 0.6,
+  // (Its lamp is the room's own key: it lights the room already.)
+  spill: { light: 0, give: 0 },
   roomDimOut: 9,
   living: true,
   describe: () => "The chair's shadow climbs the wall, and shade gathers round it.",
@@ -1112,7 +1121,8 @@ export const DRIVE: MemoryDef = {
       tracks: {
         // The dusk's reach, on order.py's clocks (tests/memory-defs.test.ts): no pencil, so the two are one.
         'window.sketch': [[0.6, 0, 'linear'], [3.0, 1]],
-        'window.reveal': [[0.6, 0, 'linear'], [3.0, 1]],
+        // (Going, the dark draws in from its edges to where the tail lamps are.)
+        'window.reveal': [[0.6, 0, 'linear'], [3.0, 1], [S.exit + 1, 1, 'linear'], [S.exit + 3, 0.62, 'linear'], [S.residue, 0.15]],
         // What the passing light leaves found (the order map's B): a little more as each crosses.
         'window.found': [[0, 0, 'hold'], [P[0][0] + 0.6, 0, 'linear'], [P[0][1], 0.3, 'hold'], [P[1][0] + 0.6, 0.3, 'linear'], [P[1][1], 0.62, 'hold'], [P[2][0] + 0.6, 0.62, 'linear'], [P[2][1], 1]],
         // Not yet found, the picture is the dark of a car at night.
@@ -1170,6 +1180,8 @@ export const DRIVE: MemoryDef = {
   hush: 0.7,
   drone: false,
   roomDim: 0.5,
+  // (A night: it takes the light round it. What it gives is the streetlights'.)
+  spill: { light: 0.5, glow: 0, night: 0.38 },
   roomDimOut: 13.5,
   living: true,
   // (Said as the film begins, so it holds what is there, true under reduced motion too, where no

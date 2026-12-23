@@ -40,6 +40,12 @@ export const surfaceLight = {
   uShadeOn: { value: 1 },
   /** How far the key has left its place over the chair (0..1): its shadow is then the shadow map's. */
   uKeyAway: { value: 0 },
+  /** What a memory playing on a wall does to the light (living/Bleed.ts): its picture in patches, its middle and its half sides; and how much light it gives, how much of that comes through the plaster round it, and how much it takes. */
+  uMemory: { value: null as THREE.Texture | null },
+  uMemAt: { value: new THREE.Vector3() },
+  uMemU: { value: new THREE.Vector3(1, 0, 0) },
+  uMemV: { value: new THREE.Vector3(0, 1, 0) },
+  uMemHow: { value: new THREE.Vector3() },
 };
 
 export function setChairShade(shade: ChairShade, strength: number, keyAway: number) {
@@ -80,6 +86,41 @@ uniform vec3 uFromKey, uFromPanel, uRoom;
 uniform sampler2D uShade;
 uniform vec2 uShadeAt;
 uniform float uShadeSpan, uShadeOn, uKeyAway;
+uniform sampler2D uMemory;
+uniform vec3 uMemAt, uMemU, uMemV, uMemHow;
+/**
+ * What a memory playing on a wall does to the light here (living/Bleed.ts): what each patch of its
+ * picture sends (a small lamp that faces into the room), what soaks out of it into the plaster next
+ * to it, on its own wall and round the corner, and, for a night, what it takes from the light that
+ * was here.
+ */
+void memoryLight( vec3 n, inout vec3 irradiance, inout vec3 direct ) {
+  if ( uMemHow.x + uMemHow.z <= 0.0 ) return;
+  vec3 out_ = normalize( cross( uMemU, uMemV ) ), rel = vRoom - uMemAt, sum = vec3( 0.0 );
+  float hw = length( uMemU ), hh = length( uMemV ), area = hw * hh * 0.5, facing = dot( n, out_ ), took = 0.0;
+  // (Its own wall is beside every patch, never in front of one.)
+  if ( facing < 0.999 ) for ( int j = 0; j < 2; j ++ ) for ( int i = 0; i < 4; i ++ ) {
+    vec3 to = uMemU * ( ( float( i ) + 0.5 ) * 0.5 - 1.0 ) + uMemV * ( float( j ) - 0.5 ) - rel;
+    float r2 = max( dot( to, to ), 1e-4 );
+    to /= sqrt( r2 );
+    float w = max( dot( n, to ), 0.0 ) * max( - dot( out_, to ), 0.0 ) * area / ( 3.14159265 * r2 + area );
+    sum += texelFetch( uMemory, ivec2( i, j ), 0 ).rgb * w;
+    took += w;
+  }
+  // How far from its edge (m, less inside it), its corners rounded by half a metre.
+  vec2 q = vec2( dot( rel, uMemU ) / ( hw * hw ), dot( rel, uMemV ) / ( hh * hh ) );
+  vec2 e = ( abs( q ) - 1.0 ) * vec2( hw, hh ) + 0.5;
+  float d = length( vec3( max( e, 0.0 ), dot( rel, out_ ) ) ) + min( max( e.x, e.y ), 0.0 ) - 0.5;
+  float next = max( 0.0, 0.6 + 0.4 * facing );
+  float glow = next * ( 1.0 - smoothstep( -0.5, 0.9, d ) );
+  // (Further out it is the light of more of the picture, so its colours run together.)
+  vec2 near_ = q * 0.5 / ( 1.0 + 3.0 * max( d, 0.0 ) ) + 0.5;
+  sum += texture2D( uMemory, clamp( near_, vec2( 0.125, 0.25 ), vec2( 0.875, 0.75 ) ) ).rgb * glow * uMemHow.y;
+  took += next * ( 1.0 - smoothstep( -0.2, 1.4, d ) );
+  float kept = 1.0 - uMemHow.z * min( 1.0, took );
+  irradiance = irradiance * kept + sum * uMemHow.x * 3.14159265;
+  direct *= kept;
+}
 `;
 
 /**
@@ -219,7 +260,9 @@ function floorLights(): string {
   }
   ReflectedLight unshaded;
   ${s}
-  irradiance = ( irradiance + roomBounce() ) * ( 1.0 - chairShade.b );
+  irradiance += roomBounce();
+  memoryLight( normalize( vFacing ), irradiance, reflectedLight.directDiffuse );
+  irradiance *= 1.0 - chairShade.b;
   `;
 }
 
@@ -254,7 +297,7 @@ export function inTheRoom<M extends THREE.MeshStandardMaterial>(mat: M, { floor 
     shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
       .replace('void main() {', `${chair ? ON_CHAIR : ON_SURFACE}${relief ? reliefOf(floor) : ''}\nvoid main() {${relief ? '\nvec3 grain = roomGrain();' : ''}`)
       .replace('#include <normal_fragment_maps>', relief ? RELIEF_NORMAL : '#include <normal_fragment_maps>')
-      .replace('#include <lights_fragment_begin>', `${floor ? floorLights() : `${chair ? chairLights(chair.seat) : '#include <lights_fragment_begin>'}\nirradiance += roomBounce(${chair ? ' normal ' : ''});`}${relief ? '\n// (Less light finds its way down into a pore.)\nirradiance *= 1.0 + 0.015 * grain.z;' : ''}`)
+      .replace('#include <lights_fragment_begin>', `${floor ? floorLights() : `${chair ? chairLights(chair.seat) : '#include <lights_fragment_begin>'}\nirradiance += roomBounce(${chair ? ' normal ' : ''});\nmemoryLight( ${chair ? 'inverseTransformDirection( normal, viewMatrix )' : 'normalize( vFacing )'}, irradiance, reflectedLight.directDiffuse );`}${relief ? '\n// (Less light finds its way down into a pore.)\nirradiance *= 1.0 + 0.015 * grain.z;' : ''}`)
       .replace('#include <lights_pars_begin>', SOFT_EDGE)
       .replace('#include <map_fragment>', floor ? '#include <map_fragment>\n// (Grains of what the concrete was mixed with, for as far off as they can be seen.)\ndiffuseColor.rgb *= 1.0 + 0.1 * fleck;' : '#include <map_fragment>');
     if (chair) {

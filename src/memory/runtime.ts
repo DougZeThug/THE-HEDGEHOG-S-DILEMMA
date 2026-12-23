@@ -61,7 +61,7 @@ interface FilmManifest {
    * Its edge when carried out of the wall: torn (felt, "Almost": the default), soft (a sheet
    * rubbed) or shade (Memory VII: no raggedness at all, a wide fall, as a shadow's edge).
    */
-  edge?: 'torn' | 'soft' | 'shade';
+  edge?: Edge;
   /** Its soft edge on the wall (m), if wider than the usual brush (Memory VII's shade: 0.5). */
   feather?: number | undefined;
 }
