@@ -176,4 +176,15 @@ describe("the chair's shadow, held by a memory", () => {
     expect(l.key.position.z).toBeGreaterThan(0.9);
     void least;
   });
+  it('is drawn and blurred at one size, whatever the quality is changed to', () => {
+    const l = new Lighting('low'), { shadow } = l.key;
+    for (const [quality, size] of [['medium', 1024], ['low', 512]] as const) {
+      // (As three leaves them once it has drawn the shadow.)
+      shadow.map = new THREE.WebGLRenderTarget(shadow.mapSize.x, shadow.mapSize.y);
+      shadow.mapPass = new THREE.WebGLRenderTarget(shadow.mapSize.x, shadow.mapSize.y);
+      l.setQuality(quality);
+      expect(shadow.mapSize.x).toBe(size);
+      expect([shadow.map, shadow.mapPass]).toEqual([null, null]);
+    }
+  });
 });

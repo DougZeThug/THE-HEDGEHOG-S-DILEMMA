@@ -4,8 +4,8 @@ import { Room } from './world/Room';
 import { loadScans, releaseScans } from './world/scans';
 import { Chair } from './world/Chair';
 import { ChairShade } from './world/ChairShade';
-import { setBounce, setChairShade } from './world/surfaceLight';
-import { Lighting, shadowMapSize } from './world/Lighting';
+import { setChairShade, setRoomLight } from './world/surfaceLight';
+import { Lighting } from './world/Lighting';
 import { LOOK, BASE_EXPOSURE } from './world/Style';
 import { MemoryLight } from './world/MemoryLight';
 import { StreetLight, STREET_GENTLE } from './world/StreetLight';
@@ -75,7 +75,7 @@ const WALK_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 
 /** The settings' checkboxes and the preference each sets. */
 const CHECKS = [['opt-mute', 'muted'], ['opt-captions', 'captions'], ['opt-speech', 'speech'], ['opt-motion', 'reducedMotion']] as const;
 /** Antialiasing samples for each quality setting. */
-const SAMPLES: Record<Prefs['quality'], number> = { low: 0, medium: 2, high: 4 };
+const SAMPLES: Record<Prefs['quality'], number> = { low: 2, medium: 4, high: 4 };
 /** How far the room goes down while the visitor is inside a living memory's painting (−26 dB). */
 const DEEP_HUSH = 0.95;
 
@@ -348,7 +348,7 @@ export class App {
     this.lighting.score.key = this.lighting.score.area = this.lighting.score.hemi = this.lighting.score.glow = 0;
     this.room.setLit(0);
     this.rig.update(0.016, this.room, this.chair.group.position);
-    // Compiled for the target the scene is really drawn into (the composer's, linear, before
+    // Compiled for the target the scene is really drawn into (the post's own, linear, before
     // tone mapping), not the screen: three keys programs on the bound target. The memory's light
     // is in the scene, unseen, so it is compiled here too.
     this.room.frames.north.writing.add(this.memoryLight.mesh);
@@ -356,7 +356,7 @@ export class App {
     // (The streetlights' quad too, lit by nothing, so its program is compiled now.)
     this.street.place(this.text.anchorOf('stay') ?? { group: this.room.frames.north.writing, minX: -3, maxX: 3, minY: -1.7, maxY: 1.7 });
     this.street.mesh.visible = true;
-    this.renderer.setRenderTarget(this.post.composer.readBuffer);
+    this.renderer.setRenderTarget(this.post.drawn);
     this.renderer.compile(this.scene, this.rig.camera);
     this.renderer.setRenderTarget(null);
     // A living memory's painting and the way into it: compiled now, kept (never compiled again).
@@ -1613,7 +1613,7 @@ export class App {
     if (this.lighting.shadowDirty) this.renderer.shadowMap.needsUpdate = true;
     this.shade.update(this.renderer, this.lighting.key.position, this.lighting.keyWidth, this.lighting.keyAway === 1, this.chair.group);
     setChairShade(this.shade, 1 - (1 - this.look.contact) * this.lighting.lit, this.lighting.keyAway);
-    setBounce(this.lighting.fromKey, this.lighting.fromPanel, this.room);
+    setRoomLight(this.lighting, this.room);
     // Exposure, like the look's light, comes and goes with the room's own light (the opening, a dim).
     const room = this.lighting.lit;
     this.renderer.toneMappingExposure = BASE_EXPOSURE + (this.look.exposure - BASE_EXPOSURE) * room;
@@ -2428,14 +2428,7 @@ export class App {
     }
     if (this.renderer && this.post) {
       this.onResize();
-      const size = shadowMapSize(p.quality);
-      const sh = this.lighting.key.shadow;
-      if (sh.mapSize.x !== size) {
-        sh.mapSize.set(size, size);
-        sh.map?.dispose();
-        sh.map = null;
-        this.lighting.invalidateShadow();
-      }
+      this.lighting.setQuality(p.quality);
       this.post.setSamples(SAMPLES[p.quality]);
     }
   }

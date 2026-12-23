@@ -57,7 +57,9 @@ function direct(p: V, n: V): Pair {
   const from: V = [PANEL.x, KEY_Y, PANEL.z], aim: V = [0, 0, -LOOK.aim];
   const to = sub(p, from), d = len(to), axis = sub(aim, from);
   const along = dot(to, axis) / (d * len(axis));
-  const key = (Math.max(0, -dot(n, to) / d) * smooth(Math.cos(LOOK.cone), 1, along)) / (d * d);
+  // (The lit room's pool: surfaceLight.ts, SOFT_EDGE.)
+  const edge = Math.cos(LOOK.spread);
+  const key = (Math.max(0, -dot(n, to) / d) * Math.max(0, (along - edge) / (1 - edge)) ** 3) / (d * d);
   return [key, n[1] < 0 ? 0 : PI * formFactor(p, n, SKYLIGHT)];
 }
 /**

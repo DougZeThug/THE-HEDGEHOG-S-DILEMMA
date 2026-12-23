@@ -4,7 +4,7 @@ import { Lighting } from '../src/world/Lighting';
 import { LOOK, neutralFor, type Look } from '../src/world/Style';
 
 /** The room before the look: every multiple 1, the light near-white. */
-const ORIGINAL: Look = { bounce: 1, area: 1, key: 1, cone: 1, glow: 1, warmth: 0, exposure: 1.05, vignette: 0.32, grain: 0.032, texture: 1, contact: 0, shadowSoft: 1.8, faint: 1, contrast: 0, stains: 0, aim: 0, panel: 1, vigLow: 0 };
+const ORIGINAL: Look = { bounce: 1, area: 1, key: 1, cone: 1, glow: 1, warmth: 0, exposure: 1.05, vignette: 0.32, grain: 0.032, texture: 1, contact: 0, shadowSoft: 1.8, faint: 1, contrast: 0, stains: 0, aim: 0, spread: 0.95, panel: 1, vigLow: 0 };
 const LOOKS = { original: ORIGINAL, reference: LOOK };
 const lookFor = (name: 'original' | 'reference') => LOOKS[name];
 import type { Environment } from '../src/state/Director';

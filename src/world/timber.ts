@@ -243,9 +243,9 @@ function seatPlan(): PlanPoint[] {
   return plan;
 }
 
-/** Where a point of the seat's top (or its underside) is on the wood. */
+/** Where a point of the seat's top (or its underside) is on the wood. (Its front edge keeps clear of the legs' half of the atlas, which is darker and would bleed into it as a line.) */
 const boards = (x: number, z: number): [number, number] =>
-  [0.8 * THREE.MathUtils.clamp(x / SEAT.front + 0.5, 0.004, 0.996), SEAT_V0 + (1 - SEAT_V0) * THREE.MathUtils.clamp(0.5 - z / SEAT.depth, 0.006, 0.994)];
+  [0.8 * THREE.MathUtils.clamp(x / SEAT.front + 0.5, 0.004, 0.996), SEAT_V0 + (1 - SEAT_V0) * (0.03 + 0.96 * (0.5 - z / SEAT.depth))];
 
 /** A ring of the seat's plan: at height `y`, drawn in by `inset` (m) or scaled by `s`; `side`: how far down its edge (m; left out on the flat). */
 interface SeatRing {
@@ -282,12 +282,17 @@ export function seatGeometry(top: number): THREE.BufferGeometry {
     }
     return skin.count - n;
   };
+  const over = (k: number) => {
+    const t = (k * Math.PI) / 8;
+    return { y: top - OVER * (1 - Math.cos(t)), inset: OVER * (1 - Math.sin(t)), wear: Math.sin(2 * t), dish };
+  };
   // The top, from its middle out; over the arris; down the edge (its own wood); under and in.
   const under = 0.0025, low = top - thick;
   const rings: SeatRing[] = [
     ...[0.12, 0.25, 0.38, 0.5, 0.62, 0.73, 0.83, 0.92, 1].map((s) => ({ y: top, inset: OVER, s, dish })),
-    ...[1, 2, 3, 4].map((k) => (k / 4) * (Math.PI / 2)).map((t) => ({ y: top - OVER * (1 - Math.cos(t)), inset: OVER * (1 - Math.sin(t)), wear: Math.max(Math.sin(2 * t), 0.6 * Math.sin(t)), dish })),
-    { y: top - OVER, inset: 0, side: OVER },
+    // (Worn through on the arris itself: there the top's darker wood is as pale as the edge's, and goes over into it.)
+    ...[1, 2].map((k) => over(k)),
+    ...[2, 3, 4].map((k) => ({ ...over(k), wear: 0, side: (OVER * Math.PI * (k - 2)) / 8 })),
     { y: low + under, inset: 0, side: thick - under },
     { y: low, inset: under, wear: 0.3, side: thick },
     ...[1, 0.6, 0.25].map((s) => ({ y: low, inset: under, s })),

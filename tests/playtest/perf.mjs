@@ -91,9 +91,9 @@ const gpu = (page) =>
         if (a.__recent.length > 30) a.__recent.shift();
       };
     }
-    // The composer's targets too: two RGBA16F colour buffers, and MSAA storage when sampling.
+    // The targets too: RGBA16F colour buffers, and MSAA storage when sampling.
     const comp = a.post.composer;
-    for (const rt of [comp.renderTarget1, comp.renderTarget2]) {
+    for (const rt of [comp.renderTarget1, comp.renderTarget2, ...(a.post.drawn ? [a.post.drawn] : [])]) {
       const px = rt.width * rt.height;
       texBytes += px * 8 * Math.max(1, rt.samples || 0);
     }

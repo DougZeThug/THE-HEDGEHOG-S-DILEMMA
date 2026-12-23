@@ -74,7 +74,7 @@ function wellGeometry(): THREE.BufferGeometry {
     const corner = (r: number, t: number, y: number) =>
       alongX ? [t * r, y, dz * r] : [dx * r, y, t * r];
     const g0 = corner(a, -1, h), g1 = corner(a, 1, h), c0 = corner(b, -1, 0), c1 = corner(b, 1, 0);
-    const top = 0.95 * k, low = 0.3 * k;
+    const top = 0.95 * k, low = 0.5 * k;
     for (const [p, v] of [[g0, top], [g1, top], [c1, low], [g0, top], [c1, low], [c0, low]] as [number[], number][]) {
       pos.push(...p);
       col.push(v, v, v);
@@ -86,12 +86,12 @@ function wellGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** The opening's lip: three square loops (feather, edge, feather), alpha 0 → 0.85 → 0. */
+/** The opening's lip: three square loops, darkest at the edge itself and gone two centimetres out from it. */
 function lipGeometry(): THREE.BufferGeometry {
   const loops = [
-    [OPENING / 2 - 0.008, 0],
-    [OPENING / 2, 0.85],
-    [OPENING / 2 + 0.012, 0],
+    [OPENING / 2, 0.7],
+    [OPENING / 2 + 0.006, 0.55],
+    [OPENING / 2 + 0.018, 0],
   ] as const;
   const pos: number[] = [], col: number[] = [];
   const corner = (r: number, k: number) => [[-r, -r], [r, -r], [r, r], [-r, r]][k % 4];
@@ -263,7 +263,8 @@ export class Room {
    */
   setLit(panel: number) {
     this.panelLit = panel;
-    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = PANEL_GLOW * this.panelGlow * panel;
+    // (White is white: brighter than this only turns the edges it is seen past into a staircase.)
+    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.min(PANEL_GLOW * this.panelGlow * panel, 1.6);
     (this.well.material as THREE.MeshBasicMaterial).color.copy(this.wellColour).multiplyScalar(this.panelGlow * panel);
   }
 
@@ -275,7 +276,7 @@ export class Room {
    * its top catches the light as a lit edge.
    */
   private addSkirting(group: THREE.Group, w: number, h: number) {
-    const trim = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xaba69e, roughness: 0.6 }));
+    const trim = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xbfbab1, roughness: 0.6 }), { relief: true });
     const sk = new THREE.Mesh(new THREE.BoxGeometry(w, SKIRT, 0.015), trim);
     sk.position.set(0, -h / 2 + SKIRT / 2, 0.0075);
     sk.receiveShadow = true;
@@ -287,6 +288,7 @@ export class Room {
     // The board's rounded top edge catches the light: a lit lip a few millimetres deep.
     const lit = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.005), Room.lipMaterial);
     lit.position.set(0, -h / 2 + SKIRT - 0.0025, 0.0152);
+    lit.receiveShadow = true;
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('top'));
     top.position.set(0, h / 2 - SEAM / 2, 0.0015);
     group.add(lit, sk, above, contact, top);

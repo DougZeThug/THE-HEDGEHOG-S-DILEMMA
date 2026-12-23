@@ -44,6 +44,8 @@ export interface Look {
   stains: number;
   /** How far behind the chair the key is aimed (m), so its pool spreads toward the wall behind, as in the reference. */
   aim: number;
+  /** How wide the pool is by the time it has faded to nothing (rad off the light's axis): the lit room's; the chair alone has the cone. */
+  spread: number;
   /** The skylight's glass: brightness, multiple (it should be the one near-white thing in the frame). */
   panel: number;
   /** The vignette's shape: 0 centred on the frame, 1 centred lower and sparing the highlights (the dark top comes from the unlit ceiling, not the lens). */
@@ -51,7 +53,7 @@ export interface Look {
 }
 
 /** The artist's reference: the room as visitors see it. */
-export const LOOK: Look = { bounce: 1.27, area: 1.2, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 0.83, shadowSoft: 1.6, faint: 1.2, contrast: 0.15, stains: 1, aim: 0.55, panel: 1.35, vigLow: 1 };
+export const LOOK: Look = { bounce: 1.27, area: 1.2, key: 1.1, cone: 0.6, glow: 0.6, warmth: 1, exposure: 1.15, vignette: 0.2, grain: 0.015, texture: 1.15, contact: 0.79, shadowSoft: 1.6, faint: 1.2, contrast: 0.15, stains: 1, aim: 0.55, spread: 0.88, panel: 1.35, vigLow: 1 };
 
 /** Tone-mapping exposure of the unlit room (the look's exposure belongs to the lit room). */
 export const BASE_EXPOSURE = 1.05;

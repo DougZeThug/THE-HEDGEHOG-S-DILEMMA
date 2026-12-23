@@ -9,7 +9,8 @@
 // between two runs is a difference in the room.
 //
 // Env: ONLY=01-reference,14-under-seat (some views), STATES=1 (also the room's range, and the
-// images that must not change), PROFILE=phone (an emulated iPhone, low quality), JOBS (pages at once, 3).
+// images that must not change), PROFILE=phone (an emulated iPhone, low quality), DPR (device pixels
+// to a CSS one: 1, a phone's 1.5), JOBS (pages at once, 3).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium, devices } from 'playwright';
 
@@ -17,6 +18,7 @@ const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output/viewpoints/run';
 const PHONE = process.env.PROFILE === 'phone';
 const JOBS = Number(process.env.JOBS ?? 3);
+const DPR = Number(process.env.DPR ?? (PHONE ? 1.5 : 1));
 mkdirSync(OUT, { recursive: true });
 
 /** [name, eye (m), looked at (m)]: the whole room, the chair, then the surfaces close to. */
@@ -87,7 +89,7 @@ const browser = await chromium.launch({
 const errors = [];
 
 async function openRoom() {
-  const ctx = await browser.newContext(PHONE ? { ...devices['iPhone 13'], deviceScaleFactor: 1.5 } : { viewport: { width: 1280, height: 800 } });
+  const ctx = await browser.newContext(PHONE ? { ...devices['iPhone 13'], deviceScaleFactor: DPR } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: DPR });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

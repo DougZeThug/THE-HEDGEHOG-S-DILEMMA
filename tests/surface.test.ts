@@ -16,7 +16,7 @@ function patched(part: Part) {
 
 describe('how the room’s surfaces take its light', () => {
   it('every kind of surface is lit by the bounced light; only the floor takes the chair’s shade, only plaster has relief', () => {
-    const wall = patched({ relief: true }), floor = patched({ floor: true, relief: true }), chair = patched({ chair: true });
+    const wall = patched({ relief: true }), floor = patched({ floor: true, relief: true }), chair = patched({ chair: { seat: 0.44 } });
     for (const s of [wall, floor, chair]) {
       expect(s.fragmentShader).toMatch(/irradiance[^;]*roomBounce\(/);
       expect(s.vertexShader).toContain('vRoom = ');
@@ -25,11 +25,13 @@ describe('how the room’s surfaces take its light', () => {
     expect(wall.fragmentShader).not.toContain('chairShade');
     expect(wall.fragmentShader).toContain('roomGrain()');
     expect(chair.fragmentShader).not.toContain('roomGrain');
+    // The key's pool has no lamp's edge on any of them.
+    for (const s of [wall, floor, chair]) expect(s.fragmentShader).toContain('uSpread.y )');
     expect(new Set([wall.key, floor.key, chair.key]).size).toBe(3);
   });
 
   it('the chair’s colour and grain are read inside its faces (no specks along its edges)', () => {
-    const { vertexShader, fragmentShader } = patched({ chair: true });
+    const { vertexShader, fragmentShader } = patched({ chair: { seat: 0.44 } });
     for (const s of [vertexShader, fragmentShader]) expect(s).toMatch(/centroid varying vec3 vColor/);
     expect(patched({}).fragmentShader).not.toContain('centroid');
   });

@@ -57,7 +57,7 @@ float hhR = 0.0;
   // A fixed, softer level for a shadow (uLod ≥ 0), so it doesn't sharpen as you come close.
   // (The top of the words is further from the floor: its shadow is softer.)
   // It goes on over the wall's own relief: a line gives a little on every slope, and its edge with it.
-  vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv + grain.xy * uInk);
+  vec4 hhTx = uLod >= 0.0 ? textureLod(map, vMapUv, uLod + vMapUv.y) : texture2D(map, vMapUv + clamp(grain.xy, -1.5, 1.5) * uInk);
   hhR = hhTx.r;
   // Graphite and wax ride on the high grains and miss the pores; ink runs down between them.
   hhTx.a *= 1.0 + uTooth * clamp(grain.z, -1.5, 1.5);
@@ -92,7 +92,7 @@ diffuseColor.rgb *= 1.0 - 0.45 * uEmphasis;`;
 type Ink = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 
 /** How far a line gives on a slope of the plaster's usual size (m). */
-const GIVE = 0.0008;
+const GIVE = 0.0005;
 
 /**
  * How a hand takes to the plaster: pencil and wax leave more on its high grains (over 0), ink runs

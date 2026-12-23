@@ -14,10 +14,12 @@ const HEMI = 1.15;
 export const KEY_Y = ROOM.height - 0.06;
 export const AREA_REST = AREA * LOOK.area;
 export const SKY_GLOW = 0.75;
+/** How much of the key's cream the skylight's own light goes without. */
+const SKY_WHITE = 0.25;
 
 /** VSM blur radius, in texels of a 512 map (the radius scales with the map, so the penumbra doesn't). */
 const SHADOW_RADIUS = 5;
-export const shadowMapSize = (quality: 'low' | 'medium' | 'high') => (quality === 'low' ? 512 : 1024);
+const shadowMapSize = (quality: 'low' | 'medium' | 'high') => (quality === 'low' ? 512 : 1024);
 
 /** What may change before the shadow is redrawn: key and target (m), cone (rad), chair (m, rad), blur, map. */
 const SIG_TOL = [0.003, 0.003, 0.003, 0.003, 0.003, 0.003, 0.002, 0.002, 0.003, 0.01, 0.5];
@@ -76,7 +78,7 @@ export class Lighting {
   private readonly neutral = new THREE.Color();
   private readonly col = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
-  private readonly bounced = new THREE.Color();
+  private readonly sky = new THREE.Color();
   /**
    * The opening score's hold on each light (1 = as the room has it). The key light can start
    * narrower, so at first only the chair and the floor under it are lit — never narrower than
@@ -210,6 +212,11 @@ export class Lighting {
     return clamp(this.score.area) * this.mood;
   }
 
+  /** How far the key's pool is without a lamp's edge (0..1): with the room lit, and the light in its place. */
+  get edgeless() {
+    return this.lit * (1 - this.keyAway);
+  }
+
   /** Leave a faint warmth at a floor point (world x, z) that fades over `seconds`. */
   leaveResidue(x: number, z: number, amount: number, seconds: number, now: number) {
     this.residue.position.set(x, 0.22, z);
@@ -280,10 +287,18 @@ export class Lighting {
     // room hardening) the cream goes first: by lightWarmth -0.6 the light is exactly as cool as it
     // was before the look, so a warmer room has lost none of its range.
     this.warmthNow = L.warmth * lit * clamp(1 + w / 0.6);
-    const col = this.col.copy(neutralFor(this.warmthNow, this.neutral));
-    if (w > 0) col.lerp(WARM, w * 0.75);
-    else col.lerp(COOL, -w * 0.85);
-    if (this.nightHeld > 1e-3) col.lerp(NIGHT, 0.6 * this.nightHeld);
+    const tint = (out: THREE.Color, warmth: number) => {
+      out.copy(neutralFor(warmth, this.neutral));
+      if (w > 0) out.lerp(WARM, w * 0.75);
+      else out.lerp(COOL, -w * 0.85);
+      if (this.nightHeld > 1e-3) out.lerp(NIGHT, 0.6 * this.nightHeld);
+      return out;
+    };
+    const col = tint(this.col, this.warmthNow);
+    // The glass lets in the whole sky; the key is what comes of the sun through it. So the room at
+    // large rests a shade less cream than the pool, and a corner isn't only the pool gone dark.
+    // (Only at rest: what the Director and the memories do to the light they do to all of it.)
+    const sky = tint(this.sky, this.warmthNow * (1 - SKY_WHITE * (1 - clamp(w))));
 
     const I = c.intensity * (1 + c.extraCold * 0.15);
     // The key on the chair: weighted by the opening only (a dim never touches the key; a recoil's `key` dips it, keyKept).
@@ -292,7 +307,7 @@ export class Lighting {
     // The room's own light: weighted by the dim (the area light's own level is already zero while
     // the opening holds it dark, so its ramp keeps the opening's curve).
     const asLit = (m: number, by: number) => 1 + (m - 1) * by;
-    this.area.color.copy(col);
+    this.area.color.copy(sky);
     this.area.intensity = AREA * I * sc.area * mood * asLit(L.area, mood);
     this.key.color.copy(col);
     this.key.intensity = KEY * I * (1 + c.extraCold * 0.4) * sc.key * as(L.key) * this.keyKept;
@@ -302,9 +317,8 @@ export class Lighting {
     // The bounced light belongs to the lit room and goes down with it: in a dim the key still lights
     // the chair, but the room is let go. (A recoil in the chair takes the key's light from the chair
     // and leaves the room as it is: `keyKept` is not in it.)
-    const bounced = this.bounced.copy(col).lerp(this.white, 0.2);
-    this.fromKey.copy(bounced).multiplyScalar(L.bounce * KEY * I * sc.key * L.key * lit);
-    this.fromPanel.copy(bounced).multiplyScalar(L.bounce * AREA * I * L.area * lit);
+    this.fromKey.copy(col).lerp(this.white, 0.2).multiplyScalar(L.bounce * KEY * I * sc.key * L.key * lit);
+    this.fromPanel.copy(sky).lerp(this.white, 0.2).multiplyScalar(L.bounce * AREA * I * L.area * lit);
     this.glow.intensity = (0.1 + c.glow * 0.7 + c.extraWarm * 1.2) * sc.glow * as(L.glow) * this.glowKept;
 
     // The shadow drifts: the key light orbits the chair a little, the visible panel does not.
@@ -423,6 +437,20 @@ export class Lighting {
   /** How much of the room's usual panel (area) light there is now (1 = as the room has it). */
   get panelLevel() {
     return Math.min(1, this.score.area * this.mood);
+  }
+
+  /**
+   * The key's shadow at another size. Three makes the map again when it is gone, and the target it
+   * is blurred through only with it: left at its old size, that one laid a comb across the shadow.
+   */
+  setQuality(quality: 'low' | 'medium' | 'high') {
+    const size = shadowMapSize(quality), { shadow } = this.key;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.mapPass?.dispose();
+    shadow.map = shadow.mapPass = null;
+    this.invalidateShadow();
   }
 
   /** Draw the shadow map again next frame, whatever moved (quality changed, GL context restored). */

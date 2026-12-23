@@ -3,7 +3,7 @@ import { smoothstep as sm } from '../core/math';
 import { Rng } from '../core/rng';
 import { timber, seatGeometry, boxOf, seatBoxes, type Cut, type Timber } from './timber';
 import { inTheRoom } from './surfaceLight';
-import { woodMaps } from './wood';
+import { woodFibre, woodMaps } from './wood';
 
 /**
  * A plain hand-made ladder-back chair, modelled at a child's chair's measurements (seat 34 cm,
@@ -35,6 +35,7 @@ export class Chair {
   baseYaw = 0.22;
 
   constructor() {
+    const seatTop = 0.345;
     const { map, rough, normal } = woodMaps(7);
     // Oiled, not lacquered: no clearcoat, and no sheen (a cloth lobe; it made the seat velvet).
     // The grain's relief from the scans (wood.ts), when they loaded.
@@ -46,10 +47,9 @@ export class Chair {
       vertexColors: true,
       normalMap: normal,
       normalScale: new THREE.Vector2(0.5, 0.5),
-    }), { chair: true });
+    }), { chair: { seat: seatTop * CHAIR_SCALE }, also: woodFibre() });
 
     const parts: THREE.BufferGeometry[] = [];
-    const seatTop = 0.345;
     parts.push(seatGeometry(seatTop));
     this.boxes.push(...seatBoxes(seatTop));
     const fit = (t: Timber, place = new THREE.Matrix4()) => {
@@ -180,12 +180,14 @@ function bakeWear(g: THREE.BufferGeometry, seatTop: number) {
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    let k = 1 + 0.35 * edge.getX(i);
+    // (The posts' ends take no polish, and a pale rim round one is a tube's.)
+    const end = y > 0.74;
+    let k = end ? 0.94 - 0.18 * edge.getX(i) : 1 + 0.35 * edge.getX(i);
     k -= jointAt(x, y, z, seatTop);
     // Every underside is darker (never handled, never polished).
     if (nor.getY(i) < -0.5) k -= 0.3;
     // Upper faces answer the skylight: paler, polished by hands and use.
-    if (nor.getY(i) > 0.5) k += 0.12;
+    if (nor.getY(i) > 0.5 && !end) k += 0.12;
     // Seat: worn pale across the front edge and in the middle where someone sat.
     if (Math.abs(y - seatTop) < 0.03 && Math.abs(z) < 0.18) {
       k += 0.16 * near(z - 0.15, 0.035) * Math.exp(-((x / 0.17) ** 4));

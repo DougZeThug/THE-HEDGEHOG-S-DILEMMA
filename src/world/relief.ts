@@ -27,7 +27,8 @@ function tiling(r: Rng, cx: number, cy: number): (u: number, v: number) => numbe
  * the floor, on top of the relief they are baked with, which is too coarse to be close to. Nothing
  * in it is smaller than about 4 mm, which a phone would show as glitter.
  *
- * rg: its slope along u and v; b: its height, coarse unevenness left out (what a pencil catches on).
+ * rg: its slope along u and v; b: its height, coarse unevenness left out (what a pencil catches on);
+ * a: the grains in it (what a floor shows).
  */
 export function reliefHeights(seed = 29): { slope: Float32Array; height: Float32Array } {
   const r = new Rng(seed);
@@ -38,15 +39,15 @@ export function reliefHeights(seed = 29): { slope: Float32Array; height: Float32
 
 /** The coat as it was laid: `fine`, the sand in it, and `broad`, the trowel's passes. */
 function coat(r: Rng) {
-  const bend = tiling(r, 3, 2), drag = tiling(r, 5, 22), drag2 = tiling(r, 9, 41);
+  const bend = tiling(r, 3, 2), drag = tiling(r, 6, 15), drag2 = tiling(r, 13, 29);
   const sand = [[34, 0.5], [57, 0.62], [91, 0.3]].map(([c, a]) => [tiling(r, c, c), a] as const);
   const patch = tiling(r, 6, 6);
   const fine = new Float32Array(N * N), broad = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
     const u = (i % N) / N, v = Math.floor(i / N) / N;
     // The trowel's passes lean and curve; the sand shows more where it went over once.
-    const v2 = v + 0.045 * bend(u, v);
-    broad[i] = 1.8 * drag(u, v2) + 0.8 * drag2(u, v2);
+    const v2 = v + 0.09 * bend(u, v);
+    broad[i] = 1.2 * drag(u, v2) + 0.6 * drag2(u, v2);
     const open = 0.75 + 0.45 * patch(u, v);
     for (const [f, a] of sand) fine[i] += a * open * f(u, v);
   }
@@ -85,11 +86,22 @@ function measured(fine: Float32Array, broad: Float32Array) {
   return { slope: slope.map((v) => v / rms), height: fine.map((v) => (v - mean) / sd) };
 }
 
+/** The grains in it: sparse, three to six millimetres, darker than what holds them (-1..0). */
+function grains(r: Rng): Float32Array {
+  const out = new Float32Array(N * N);
+  for (let k = 0; k < 1400; k++) {
+    const x = r.next() * N, y = r.next() * N, half = r.range(1, 2), tone = -r.range(0.25, 1);
+    for (let j = Math.floor(y - 3); j <= y + 3; j++)
+      for (let i = Math.floor(x - 3); i <= x + 3; i++) out[wrap(j) * N + wrap(i)] += tone * Math.exp(-((i - x) ** 2 + (j - y) ** 2) / half ** 2);
+  }
+  return out;
+}
+
 export function reliefTexture(): THREE.DataTexture {
-  const { slope, height } = reliefHeights();
+  const { slope, height } = reliefHeights(), fleck = grains(new Rng(57));
   const byte = (v: number, max: number) => Math.round(255 * THREE.MathUtils.clamp(v / max / 2 + 0.5, 0, 1));
   const data = new Uint8Array(N * N * 4);
-  for (let i = 0; i < N * N; i++) data.set([byte(slope[i * 2], RELIEF_SLOPE), byte(slope[i * 2 + 1], RELIEF_SLOPE), byte(height[i], RELIEF_HEIGHT), 255], i * 4);
+  for (let i = 0; i < N * N; i++) data.set([byte(slope[i * 2], RELIEF_SLOPE), byte(slope[i * 2 + 1], RELIEF_SLOPE), byte(height[i], RELIEF_HEIGHT), byte(fleck[i], 1)], i * 4);
   const t = new THREE.DataTexture(data, N, N);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
