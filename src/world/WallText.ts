@@ -95,6 +95,18 @@ type Ink = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 const GIVE = 0.0005;
 
 /**
+ * Ink lies over the plaster as anything drawn there does; and takes as much away from the target's
+ * alpha, which is how what the room turns into knows it is there, and leaves it (living/RoomTurn.ts).
+ */
+const INK = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+} as const;
+
+/**
  * How a hand takes to the plaster: pencil and wax leave more on its high grains (over 0), ink runs
  * a little into its hollows (under 0). None on faint writing, which has none to lose.
  */
@@ -110,6 +122,7 @@ function makeTextMaterial(tex: THREE.Texture, hand: Hand, w: number, h: number, 
     color: new THREE.Color(st.ink),
     map: tex,
     transparent: true,
+    ...INK,
     depthWrite: false,
     roughness: hand === 'marker' || hand === 'pen' ? 0.7 : 0.95,
     metalness: 0,
@@ -929,6 +942,7 @@ export class WallText {
       color: new THREE.Color('#4a4b50'),
       map: this.lineTex[hashString(key) % this.lineTex.length],
       transparent: true,
+      ...INK,
       depthWrite: false,
       opacity: 0,
       roughness: 1,

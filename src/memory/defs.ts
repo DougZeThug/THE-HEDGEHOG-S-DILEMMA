@@ -156,6 +156,11 @@ export const CEREAL: MemoryDef = {
         'layer:curtain.opacity': [[0, 1]],
         'layer:table.opacity': [[0, 1]],
         'layer:things.opacity': [[0, 1]],
+        // The whole kitchen coloured in, out of the drawing (docs/entrances.md): its lines, then its
+        // colours; at the laugh, over the lines; and the colours lifted off again, the lines last.
+        'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
+        'turn.beat': later ? [[0, 0]] : [[10.5, 0, 'linear'], [11.6, 1]],
+        'turn.out': [[22, 0, 'linear'], [28, 1]],
       },
       markers: [
         { label: 'active', position: CEREAL_SECTIONS.active },
@@ -255,6 +260,10 @@ export const BEDROOM: MemoryDef = {
         'layer:room.opacity': [[0, 1]],
         'layer:curtain.opacity': [[0, 1]],
         'layer:bed.opacity': [[0, 1]],
+        // Under the sheet: drawn up over the room, once lifted as the curtain is, and drawn off.
+        'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
+        'turn.beat': dusk ? [[12, 0, 'linear'], [15.2, 1]] : [[10.4, 0, 'linear'], [13.4, 1]],
+        'turn.out': [[27, 0, 'linear'], [31.5, 1]],
       },
       markers: [
         { label: 'active', position: BEDROOM_SECTIONS.active },
@@ -342,6 +351,11 @@ export const DOOR: MemoryDef = {
         'layer:pencil.opacity': [[0, 0.9]],
         'layer:room.opacity': [[0, 1]],
         'layer:door.opacity': [[0, 1]],
+        // The room dark, and a door in it open a little: its light dims when they stop outside,
+        // and stays dim (passing: it dims, and comes back). The light goes first, then the dark.
+        'turn.in': [[1.5, 0, 'linear'], [4.5, 1]],
+        'turn.beat': passing ? [[7.6, 0], [8.3, 1], [8.6, 1], [9.4, 0]] : [[8.7, 0], [9.8, 1]],
+        'turn.out': passing ? [[16, 0, 'linear'], [20, 1]] : [[18, 0, 'linear'], [22, 1]],
       },
       markers: [
         { label: 'active', position: DOOR_SECTIONS.active },
@@ -405,7 +419,7 @@ export const DOOR: MemoryDef = {
  *   5.4–9.5   2 crossing in: the drawing whole, the colour comes, from between the two of them
  *             outward as one light wash, the room's writing going to a trace just ahead of it;
  *             its light comes up (7.1–8.3), and the same move carries them on, square to it; it
- *             opens out until it is all there is (8.2–9.8). The film holds its first frame through
+ *             opens out until it is all there is (8.9–10.6). The film holds its first frame through
  *             all of it: what the wall resolves into is the opening shot itself. As it opens, a
  *             piano, already playing (8.5): someone at an upright, for nobody, a plain tune going
  *             round in its own time (scripts/woodland-score/)
@@ -509,6 +523,9 @@ export const WOODLAND: MemoryDef = {
           'light.warmth': [[0, 2800], [16, 2300]],
           'light.intensity': [[0, 0], [4, 0.35], [16, 0.2], [21, 0]],
           'light.roomSpill': [[0, 0]],
+          // The clearing at dusk, all round, for as long as its picture is there.
+          'turn.in': [[1.5, 0, 'linear'], [3.4, 0.5, 'linear'], [6.4, 1]],
+          'turn.out': [[S.exit, 0, 'linear'], [S.residue, 1]],
           'layer:scene.opacity': [[0, 1]],
           'layer:sketch.opacity': [[0, 0.9]],
           'layer:sketch-after.opacity': [[0, 0]],
@@ -565,6 +582,11 @@ export const WOODLAND: MemoryDef = {
         // smears); low while inside; it goes last.
         'light.intensity': [[0, 0], [1.4, 0], [2.6, 0.5], [6, 0.45], [10.5, 0.3], [S.exit, 0.2], [S.exit + 4, 0.3], [S.residue, 0]],
         'light.roomSpill': [[0, 0]],
+        // The room grows into the clearing (docs/entrances.md): the pencil with the wall's (0.5: all
+        // of it), then the paint with its colour, all there before the picture opens (8.9) and still
+        // there, at dusk, when they come back out; it drains, and its pencil goes with the wall's.
+        'turn.in': [[2.0, 0, 'linear'], [4.8, 0.5, 'hold'], [5.8, 0.5, 'linear'], [7.9, 1]],
+        'turn.out': [[43.0, 0, 'linear'], [45.8, 1]],
         'layer:scene.opacity': [[0, 1]],
         'layer:sketch.opacity': [[0, 0.9, 'hold'], [CUT, 0]],
         'layer:sketch-after.opacity': [[0, 0, 'hold'], [CUT, 1]],
@@ -575,11 +597,11 @@ export const WOODLAND: MemoryDef = {
         'layer:light-after.opacity': [[0, 0, 'hold'], [CUT, 1]],
         // The way in, one move (shaped in Inside.ts): from the cicada, slowly; the body only until
         // they are taken in (~6.2 s); the painting's own light up over it 7.1–8.3, then opening out
-        // to all there is over its own straight 1.6 s, 8.2–9.8 (cinematic review, 2026-10-18: it
-        // was the threshold's briefest phase); still by 10.5. Back: steadily (never a jolt), the
+        // to all there is over its own straight 1.7 s, 8.9–10.6 (cinematic review, 2026-10-18: it
+        // was the threshold's briefest phase); still by 11.2. Back: steadily (never a jolt), the
         // plaster re-forming as they are carried back.
-        'scene.approach': [[1.2, 0, 'linear'], [10.5, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [6.2, 0, 'linear'], [8.2, 0.68, 'linear'], [9.8, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
+        'scene.approach': [[1.2, 0, 'linear'], [11.2, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
+        'scene.immerse': [[0, 0, 'hold'], [6.2, 0, 'linear'], [7.6, 0.62, 'linear'], [8.9, 0.68, 'linear'], [10.6, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
         // The film's own time: its first frame (the opening wide) through the way in, then as a
         // clock does, its four shots at their own speed, then its last frame (the empty clearing at
         // dusk) held as it goes back to the wall. One clock: never looped, never restarted.
@@ -753,6 +775,9 @@ export const ALMOST: MemoryDef = {
         'light.warmth': [[0, 2700]],
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
+        // The room is the film's set, put together by hand (docs/entrances.md); its paper slides down strip by strip.
+        'turn.in': [[2.0, 0, 'linear'], [6.6, 1]],
+        'turn.out': [[S.exit + 5, 0, 'linear'], [S.exit + 8, 1]],
         'layer:scene.opacity': [[0, 1], [S.exit + 4, 1], [S.exit + 6, 0]],
         // The wool sinks as the colour comes (the film is felt, not a drawing over it), comes back
         // up as the colour goes, and goes into the plaster after it.
@@ -880,6 +905,9 @@ export const THINGS: MemoryDef = {
         'light.warmth': [[0, 2700]],
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
+        // The room is the page (docs/entrances.md), ruled as the wall draws; six strokes of the eraser at the end.
+        'turn.in': [[1.5, 0, 'linear'], [7.5, 1]],
+        'turn.out': [[S.exit + 5, 0, 'linear'], [S.exit + 8, 1]],
         // Back on the wall, the drawing goes to a trace of itself, then into the plaster.
         // (At 0.14 it was gone to the eye a second after the words came back: the cinematic director.)
         'layer:scene.opacity': [[0, 1], [S.exit + 4, 1], [S.exit + 6, 0.4], [S.end - 1, 0.28], [S.end, 0]],
@@ -1012,6 +1040,9 @@ export const SHADOWS: MemoryDef = {
         'light.warmth': [[0, 2700]],
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
+        // The two of them stand in the room (docs/entrances.md); gone before the chair's shadow goes home.
+        'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
+        'turn.out': [[S.exit + 2, 0, 'linear'], [S.exit + 7.5, 1]],
         // Its darkness comes all together, as dusk does (a front of full shade read as damp: the
         // reviews of 2026-11-09), and lifts so as it goes back into the chair's shadow.
         'layer:scene.opacity': [[0.8, 0], [7.0, 1], [S.exit + 3.5, 1], [S.exit + 5.0, 0.7], [S.exit + 6.5, 0.7], [S.exit + 9.0, 0]],
@@ -1146,6 +1177,10 @@ export const DRIVE: MemoryDef = {
         'room.night': [[0, 0], [3.0, 1], [S.residue - 0.5, 1], [57.5, 0]],
         // As the relay stops, the room's light comes to the visitor first (App takes it from here).
         'room.lean': [[0, 0, 'hold'], [57.4, 0, 'linear'], [57.6, 1]],
+        // The inside of the car (docs/entrances.md): a third more of it left by each streetlight as it
+        // crosses; its windows' lights thin out, and it goes, with the night, after the tail lamps.
+        'turn.in': [[DRIVE_PASSES[0][0], 0, 'linear'], [DRIVE_PASSES[0][1], 1 / 3, 'hold'], [DRIVE_PASSES[1][0], 1 / 3, 'linear'], [DRIVE_PASSES[1][1], 2 / 3, 'hold'], [DRIVE_PASSES[2][0], 2 / 3, 'linear'], [DRIVE_PASSES[2][1], 1]],
+        'turn.out': [[S.exit + 4.5, 0, 'linear'], [S.exit + 9, 1]],
         'scene.approach': [[1.0, 0, 'linear'], [13.0, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
         'scene.immerse': [[0, 0, 'hold'], [10.9, 0, 'linear'], [12.4, 0.68, 'linear'], [13.6, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 4.5, 0]],
         // Its first frame (the two of them, in the dark) while the faces are found, then as a clock does.

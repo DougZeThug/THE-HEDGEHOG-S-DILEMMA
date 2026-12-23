@@ -12,7 +12,9 @@ import { SODIUM, StreetLight, STREET_GENTLE } from './world/StreetLight';
 import { MemoryWindow } from './world/MemoryWindow';
 import { Immersion, UPRIGHT } from './world/living/Immersion';
 import { Inside } from './world/living/Inside';
+import { letsGo, type Watching } from './world/living/watching';
 import { Bleed, FILMED, onWall, PAINTED, presenceOf } from './world/living/Bleed';
+import { RoomTurn } from './world/living/RoomTurn';
 import { washInputs, washOf } from './world/living/wash';
 import { warmFilm } from './memory/living/filmMaterial';
 import { MemoryClock } from './memory/clock';
@@ -100,7 +102,7 @@ interface Held {
 }
 
 /** A living memory playing (at most one), and the writing it formed round. */
-interface Living extends Held {
+interface Living extends Held, Watching {
   memory: LivingMemory;
   id: string;
   key: string;
@@ -110,18 +112,15 @@ interface Living extends Held {
   held: boolean;
   /** The room's light has come to the visitor at its end (The Drive Home: `room.lean`). */
   leaned: boolean;
-  /** Seconds looking away from it, and watching it; why it was let go. */
-  awayFor: number;
-  watched: number;
   minHold: number;
   seenAt?: number | undefined;
   reached: number;
   deep: boolean;
+  /** Why it was let go. */
   why: string | null;
   /** Let go early (a film's `leave`): the film held on the frame it cut to, to the end. */
   leftEarly: boolean;
-  /** Looking away from it now (last attention check); how many of its later descriptions are told. */
-  away: boolean;
+  /** How many of its later descriptions are told. */
   told: number;
   /** The room's writing its painting has washed out (given back when it goes). */
   washed: Set<string>;
@@ -216,6 +215,8 @@ export class App {
   readonly memoryWindow = new MemoryWindow();
   /** What a memory playing on a wall does to the room's light. */
   private readonly bleed = new Bleed();
+  /** What the room turns into while one plays (src/world/living/RoomTurn.ts). */
+  private turn!: RoomTurn;
   /** The living memory playing now (at most one), and the writing it formed round. */
   private living: Living | null = null;
   /** Going into a living memory and back (src/world/living/Inside.ts). */
@@ -334,7 +335,8 @@ export class App {
 
     this.post = new Post(this.renderer, this.scene, this.rig.camera, SAMPLES[this.prefs.quality]);
     const immersion = new Immersion(this.memoryWindow.noise);
-    this.post.addOverlay(immersion.pass);
+    this.turn = new RoomTurn(this.post.drawn, this.memoryWindow.noise);
+    this.post.addOverlays(this.turn, immersion.pass);
     this.inside = new Inside(this.rig, this.memoryWindow, immersion, this.post);
     this.lighting.look = this.look;
     this.room.setLook(this.look);
@@ -366,6 +368,7 @@ export class App {
     // A living memory's painting and the way into it: compiled now, kept (never compiled again).
     warmFilm(this.renderer);
     this.bleed.warm(this.renderer);
+    this.turn.warm(this.renderer);
     immersion.pass.enabled = true;
     this.post.render();
     immersion.off();
@@ -620,7 +623,7 @@ export class App {
     });
     const sm = SCENE_BY_PHRASE.get(phraseId);
     const minHold = Math.max(sm?.minHold ?? 8, prepared.voices ? voicesEnd(id, prepared.variant, prepared.voices.version) + 1 : 0);
-    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, minHold, seenAt: sm?.seenAt,
+    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, nearest: Infinity, minHold, seenAt: sm?.seenAt,
       reached: 0, deep: false, why: null, leftEarly: false, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
     this.memoryClock.reset();
     // The room hushes round it (and its music stops), until it lets go. For the door the white
@@ -646,6 +649,8 @@ export class App {
   private giveWallBack(l: Living) {
     this.memoryWindow.release();
     this.bleed.off();
+    this.turn.off();
+    this.inside.immersion.u.uTurned.value = 0;
     this.lighting.giveWay = 0;
     this.street.release();
     for (const k of l.washed) this.text.wash(k, 0);
@@ -1110,6 +1115,7 @@ export class App {
    * over it). Looking away lets it go after its minimum hold (2 s, or 3 s on a touch screen,
    * looking back cancels it); walking off lets it go; stepping back to see it whole, or coming
    * closer, never does. Looked away from for 6 s before anyone saw it: it withdraws, unspent.
+   * Once the room has turned into its place, they may look anywhere in it (`letsGo`).
    */
   private judgeMemoryAttention(l: Living, dt: number) {
     const c = l.memory.controller;
@@ -1120,23 +1126,11 @@ export class App {
     const to = centre.clone().sub(cam.position);
     const dist = to.length();
     const fwd = cam.getWorldDirection(new THREE.Vector3());
-    const half = Math.atan2(mesh.scale.x / 2, Math.max(0.1, dist));
-    const away = fwd.angleTo(to) > half + THREE.MathUtils.degToRad(10);
-    l.away = away;
+    const f = c.frame?.final;
+    const look = { angle: fwd.angleTo(to), half: Math.atan2(mesh.scale.x / 2, Math.max(0.1, dist)), dist, turned: l.memory.prepared.turn && f ? (f['turn.in'] ?? 0) * (1 - (f['turn.out'] ?? 0)) : 0 };
     // Inside it, it is all there is: watched, never looked away from (leaving is a turn: Inside.ts).
-    if (this.inside.eff > 0.02) {
-      l.awayFor = 0;
-      l.watched += dt;
-      return;
-    }
-    l.awayFor = away ? l.awayFor + dt : 0;
-    if (!away) l.watched += dt;
-    if (c.t < l.minHold) {
-      if (l.awayFor > 6) this.endLivingMemory('look-away');
-      return;
-    }
-    if (l.awayFor > (this.touch ? 3 : 2)) this.endLivingMemory('look-away');
-    else if (away && dist > 4.5) this.endLivingMemory('walk-away');
+    const why = letsGo(l, this.inside.eff > 0.02 ? { ...look, angle: 0 } : look, dt, { early: c.t < l.minHold, touch: this.touch });
+    if (why) this.endLivingMemory(why);
   }
 
   /**
@@ -1196,6 +1190,7 @@ export class App {
     this.leanToVisitor(l, f.final['room.lean'] ?? 0);
     this.drawLiving(l, f, dt);
     this.lightRoom(l, f, band, dt);
+    this.turnRoom(l, f);
     this.bleedMemory(l, f);
   }
 
@@ -1291,6 +1286,32 @@ export class App {
       group: l.anchor.group,
       rect, amount, dark, spill,
     }, dt);
+  }
+
+  /** The room turned into the memory's own place (docs/entrances.md), its picture's rectangle still its own. */
+  private turnRoom(l: Living, f: LivingFrame) {
+    const { turn, def, variant } = l.memory.prepared;
+    if (!turn) return;
+    const { presence } = l.memory.controller.weights, reduced = this.prefs.reducedMotion;
+    const into = f.final['turn.in'] ?? 0, back = f.final['turn.out'] ?? 0;
+    this.turn.set({
+      id: def.id,
+      images: turn,
+      // (With motion reduced it is all there at once, and only fades: nothing travels.)
+      turn: reduced && into > 0 ? 1 : into,
+      back: reduced && back < 1 ? 0 : back,
+      amount: presence * (reduced ? into * (1 - back) : 1),
+      beat: f.final['turn.beat'] ?? 0,
+      after: variant === def.variants[0] ? f.final['scene.after'] ?? 0 : 1,
+      time: f.position,
+      reduced,
+      group: l.anchor.group,
+      rect: this.memoryWindow.rect,
+      camera: this.rig.camera,
+      room: this.room,
+    });
+    if (this.post.hidden) this.turn.enabled = false;
+    this.inside.immersion.u.uTurned.value = this.turn.enabled ? into * (1 - back) * presence : 0;
   }
 
   /** What changes later, told to a screen reader when it happens (not before: the cut is not given away). */

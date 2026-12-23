@@ -9,6 +9,9 @@ opening over the screen: the ceiling and the corner were covered, not reached. N
 wall is a light in the room, and it opens over the room's own surfaces. Nothing was added to look at.
 The decisions, what reviewers found and the numbers: `docs/reviews/2026-12-bleed.md`.
 
+Since then the room also turns into each memory's own place before its picture opens:
+`docs/entrances.md`. What is below still lights the room and opens the picture.
+
 ## What a visitor sees
 
 | When | What happens | Where |

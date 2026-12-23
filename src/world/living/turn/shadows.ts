@@ -1,0 +1,53 @@
+import type { Turn } from './head';
+
+/**
+ * Memory VII: the two people stand in the room. The film has them at its edges, near and out of
+ * focus, cut off by its frame; here the rest of them is there, down the wall and out over the
+ * floor, as large as anyone, in the film's own dusk. They thicken where they are, and never move.
+ */
+export const SHADOWS_TURN: Turn = {
+  images: { uTwo: 'room/two' },
+  data: ['uTwo'],
+  glsl: /* glsl */ `
+uniform sampler2D uTwo;
+
+const vec3 DUSK = vec3( 0.40, 0.405, 0.425 );
+
+/** How much of what is behind them they hide, on the wall and on the floor in front of it. */
+float two( Place s ) {
+  if ( s.face == CEILING || s.face == FAR ) return 0.0;
+  // (Along the side walls, in a narrower view, they are only what is left of them at the corner.)
+  vec2 q = s.face == FLOOR ? vec2( s.p.x, - s.p.z * 0.75 ) : s.at;
+  // (On a screen held upright, a little nearer each other: one of them alone was someone watching.)
+  q.x += sign( q.x ) * 0.45 * ( 1.0 - smoothstep( 0.8, 1.1, uRes.x / uRes.y ) );
+  float away = s.face == FLOOR ? s.p.z : 0.0;
+  vec2 uv = vec2( ( q.x + 3.6 ) / 7.2, ( q.y - uPic.x + 1.7 ) / 3.6 );
+  float a = textureLod( uTwo, clamp( uv, 0.004, 0.996 ), 0.0 ).r;
+  // Over the floor, softer and softer toward whoever is looking.
+  if ( s.face == FLOOR ) {
+    float w = 0.02 + 0.045 * away, y = clamp( uv.y, 0.004, 0.996 );
+    a = 0.0;
+    for ( int i = - 3; i <= 3; i ++ ) a += textureLod( uTwo, vec2( clamp( uv.x + float( i ) * w * 0.33, 0.004, 0.996 ), y ), 2.0 ).r / 7.0;
+    a *= 1.0 - smoothstep( 1.0, 4.4, away );
+  }
+  return a;
+}
+
+vec4 turned( Place s, vec3 room ) {
+  float dusk = smoothstep( 0.0, 0.7, uIn ) * ( 1.0 - smoothstep( 0.35, 1.0, uOut ) );
+  float there = smoothstep( 0.25, 1.0, uIn ) * ( 1.0 - smoothstep( 0.0, 0.35, uOut ) );
+  // The film's pool of light stays about the picture; away from it the dusk is deeper.
+  float pool = smoothstep( 1.9, - 0.7, s.d );
+  vec3 c = room * mix( vec3( 1.0 ), DUSK / 0.62 * ( 0.62 + 0.75 * pool ), dusk );
+  // They thicken all over at once. (The film has them where these are: the same two.)
+  float a = two( s ) * there;
+  c = mix( c, vec3( 0.150, 0.153, 0.166 ), a * 0.9 );
+  return vec4( c, 1.0 );
+}
+
+vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room ) {
+  float dusk = smoothstep( 0.0, 0.7, uIn ) * ( 1.0 - smoothstep( 0.35, 1.0, uOut ) );
+  return vec4( room * mix( vec3( 1.0 ), DUSK / 0.62, dusk ), 1.0 );
+}
+`,
+};

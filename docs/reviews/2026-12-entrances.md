@@ -1,0 +1,62 @@
+# Review: a different room for each memory (December 2026)
+
+**The brief** (the artist, 2026-12-23): "is each memories entry unique for example woods seeping out
+of the wall for the woodlands scene, as if the whole room has become woods, i want them to be highly
+distinct and a visual treat".
+
+**The answer to the question:** no, not as it was. All eight came the same way (a picture lighting its
+wall, then opening over it: `docs/bleed.md`), tuned for each. What was built instead, and how:
+`docs/entrances.md`.
+
+**Read as:** the whole room, not the wall; eight different places, not one effect in eight colours;
+and something to look at. The rule against decoration (2026-12-22) is about the room when nothing
+plays in it, and it holds there: before and after a memory not a thing in the room is different.
+
+**What must not change:** every film, painting, sound and line; the chair's shadow in Memory VII; the
+Drive's streetlights; Almost's torn edge.
+
+## What the reviewers said of the proposal, and the decisions
+
+`creative-director`, `cinematic-director` and `technical-artist` reviewed the first proposal and a
+prototype of the woodland; then the `skeptic` their conclusions.
+
+| Question | Positions | Decision |
+|---|---|---|
+| Attention | The skeptic (P0): the memory left when they looked away from its picture, so nobody could look round a room made to be looked at. | **Once the room has turned, looking anywhere in it is watching.** Only walking off, their back to it, lets it go. |
+| When | Cinematic director (P0): the room was half turned when the picture covered it. | **All of it is there before the picture opens, and still there when they come back out**, for all eight (tested). The woodland's picture opens 0.7 to 0.8 s later than it did; its film and sound start when they did. |
+| What is drawn, and where | The skeptic: patterns worked out in a shader look worked out in a shader, whatever they are of. | **The shader decides when, never what.** Each room is images made with the tools that made that memory's picture. |
+| Cereal | First: rings of milk over the floor. Creative director: nobody remembers milk; they remember the kitchen. | **The kitchen, coloured in**, as its drawing is. |
+| The Drive | First: a road under the feet. Cinematic director: they sat still, in a car. | **The inside of the car.** The floor doesn't move. |
+| Memory VII | First: shadows of the two that glide in. Then: their shadows' own shadows. The skeptic: the film already has the two of them, cut off by its frame. | **The rest of those two, and nothing else.** No new shadows; they never move. |
+| The Door | First: feet under the door. Creative director: "someone stops outside" is all anyone ever knew. | **No figure.** The light dims. |
+| Almost | First: a room of felt, stitched. The skeptic: the film isn't set in felt; it was photographed on a built set, and that is what is under it. | **The set, five times its size**, and it holds dead still. |
+| Things | First: the second chair turns to face them. Creative director: that is an answer, and nobody gave one. | **A fainter outline beside the chair**, not quite turned the same way. It doesn't move. |
+| The writing | All: it is theirs, or the room's; a memory doesn't take it. | **It stays over everything**, pale where its wall is dark. |
+
+## What changed while it was built
+
+- **A front of white, or of paint, read as smoke** (as it had in October). The page comes to all of the
+  plaster nearly at once, and what travels is the line.
+- **Hatching came out as white scratches.** A small image keeps its colours at half its size, so one
+  channel's strokes showed up in the next. It is one grey image now, turned over for its second pass.
+- **The picture's edge.** Over a changed room each picture showed as a rectangle. Each now ends as its
+  room does: the wool's edge is torn, the drawing is on the same paper, the woods grow over the
+  painting's edge, the film in the car is dark where the car is.
+- **Repeats.** The woodland's trees and flowers came round again too soon to pass for woods: quilted
+  from smaller pieces at two sizes, with a cost for using a piece twice.
+
+## What the reviewers said of the finished rooms, and what was done
+
+`creative-director` and `cinematic-director`, on frames of all eight coming, full and going, on a
+desktop and a phone. Both: eight different places, none to be taken for another; at their best held
+still, weaker as they came and went.
+
+| Room | What they saw | What was done |
+|---|---|---|
+| Almost | Black shards round a hole, like something blown apart; it went in a staircase. | Torn pieces, laid in the white room's own light; the lamp comes on when the set is up. Each strip is let go at its own moment; the window and the fridge are taken whole. |
+| Woodland | The paint came in chips. The pencil was trunks only. | Softer dabs, thin before they are full; leafy sprigs over the walls and ceiling, as in the artist's drawing. |
+| The Drive | On a phone, not enough of a car: a dark wall. | The dash and the roof's ribs come up to the picture, so an upright screen has both. The streetlights' bands join across the wall, the ceiling and the floor. |
+| Bedroom | The sheet left in scraps. | One cloth, one hem. |
+| Things | A glow round the picture; the chair's second outline read as a blur. | No glow on paper; the outline stands clear of the chair. The eraser's edge is cleaner. |
+| Memory VII | On a phone the two were off both sides of the screen. | Half a metre nearer each other on an upright screen. |
+| Cereal | The wall's colouring ran under the box and the curtain. | It stops short of each, as a child's does, and goes round the words. |

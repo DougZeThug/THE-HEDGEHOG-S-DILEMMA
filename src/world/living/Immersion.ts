@@ -40,6 +40,8 @@ function immersionUniforms() {
     uV: { value: new THREE.Vector3(0, 1, 0) },
     /** How far over the room's surfaces it has come from the painting's edge (m), and how soft its front is. */
     uFront: { value: 0 },
+    /** How far the room is something else already (RoomTurn): so far it takes no stain. */
+    uTurned: { value: 0 },
     uSoft: { value: 0.3 },
   };
 }
@@ -67,7 +69,7 @@ const ImmersionShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse, uScene, uNoise;
     uniform mat3 uH;
-    uniform float uShow, uAspect, uEdge, uSeed, uTorn, uShade, uFront, uSoft;
+    uniform float uShow, uAspect, uEdge, uSeed, uTorn, uShade, uFront, uSoft, uTurned;
     uniform vec3 uZoom;
     uniform vec4 uView;
     uniform vec3 uEye, uRoom, uAt, uU, uV;
@@ -120,9 +122,10 @@ const ImmersionShader = {
       // (And the further out, the more it is all of its colours: one carried on by itself was a beam.)
       vec3 dye = mix(textureLod(uScene, near_, 6.5).rgb, textureLod(uScene, vec2(0.5), 12.0).rgb, 0.5 + 0.5 * smoothstep(-0.1, 0.6, d));
       // (A shade is all of what is there; a colour lets the plaster through.)
-      p = mix(mix(room.rgb * min(0.3 + dye / 0.8, vec3(1.2)), dye, 0.5 * uShade), p, there);
+      // (A room that has turned already is what is next to it.)
+      p = mix(mix(room.rgb * mix(min(0.3 + dye / 0.8, vec3(1.2)), vec3(1.0), uTurned), dye, 0.5 * uShade * (1.0 - uTurned)), p, there);
       // The stain comes up as its front goes out, and has thinned away before it is back at the picture.
-      float stain = (1.0 - smoothstep(uFront - wide, uFront + wide, d)) * mix(smoothstep(-0.1, 1.3, uFront), 1.0, uShade);
+      float stain = (1.0 - smoothstep(uFront - wide, uFront + wide, d)) * mix(smoothstep(-0.1, 1.3, uFront), 1.0, uShade) * (1.0 - uTurned);
       float a = uShow * mix(stain, 1.0 - smoothstep(uFront - uSoft, uFront + uSoft, d), there);
       // Mixed as densities, as pigment goes in, not a sheet laid over it. (Opaque: while it covers
       // the view the room isn't drawn, and its buffer's alpha, zero after a resize, let the page's

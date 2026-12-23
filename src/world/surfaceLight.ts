@@ -301,6 +301,8 @@ export function inTheRoom<M extends THREE.MeshStandardMaterial>(mat: M, { floor 
       .replace('#include <lights_pars_begin>', SOFT_EDGE)
       .replace('#include <map_fragment>', floor ? '#include <map_fragment>\n// (Grains of what the concrete was mixed with, for as far off as they can be seen.)\ndiffuseColor.rgb *= 1.0 + 0.1 * fleck;' : '#include <map_fragment>');
     if (chair) {
+      // (Marked in the target's alpha, for what the room turns into: living/RoomTurn.ts.)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 2.0;');
       shader.vertexShader = keepInside(shader.vertexShader);
       shader.fragmentShader = keepInside(shader.fragmentShader);
     }

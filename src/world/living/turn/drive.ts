@@ -1,0 +1,122 @@
+import type { Turn } from './head';
+
+/**
+ * The Drive Home: the room is the inside of the car. Flat night blues and an inked line, as the film
+ * is drawn (scripts/rooms/car.py): its windows go on from the picture, round the corners, and the
+ * town goes by in them, slowly, in toward the picture. Each of the three streetlights that cross
+ * the room leaves a third more of it. The floor, the chair and they themselves keep quite still.
+ */
+export const DRIVE_TURN: Turn = {
+  images: { uCar: 'room/car', uTown: 'room/lights' },
+  data: ['uCar', 'uTown'],
+  glsl: /* glsl */ `
+uniform sampler2D uCar, uTown;
+
+const vec3 BLACK_ = vec3( 0.016, 0.024, 0.043 ), DEEP = vec3( 0.031, 0.055, 0.098 ), LAND = vec3( 0.043, 0.071, 0.125 );
+const vec3 AMBER = vec3( 0.80, 0.54, 0.28 );
+
+/** Where the streetlight is as the k-th crosses, going over the wall as a passing light does: slowly, fast, slowly. */
+float crossing( int k ) { return tan( ( 0.5 - sat( uIn * 3.0 - float( k ) ) ) * 2.75 ) * 2.9; }
+/** Whether the k-th has left what it leaves at \`x\` along the way it goes. */
+float left_( int k, float x ) {
+  float p = sat( uIn * 3.0 - float( k ) );
+  return p >= 1.0 ? 1.0 : p <= 0.0 ? 0.0 : smoothstep( - 0.01, 0.01, x - crossing( k ) );
+}
+/** The light it lays on what it crosses: cut flat, a bright piece and a dimmer one round it. */
+vec2 lampOn( vec2 q, float lean ) {
+  vec2 on = vec2( 0.0 );
+  for ( int k = 0; k < 3; k ++ ) {
+    float p = uIn * 3.0 - float( k );
+    if ( p <= 0.0 || p >= 1.0 || uStill > 0.5 ) continue;
+    float x = q.x - crossing( k ) + lean * q.y + 0.05 * ( noise( q * 0.11 ) - 0.5 );
+    on = max( on, vec2( smoothstep( 0.52, 0.50, abs( x ) ), smoothstep( 0.98, 0.95, abs( x + 0.12 ) ) ) );
+  }
+  return on;
+}
+/** The film's colours under a sodium lamp. */
+vec3 sodium( vec3 c, vec2 on ) {
+  float l = lum( c );
+  vec3 warm = mix( vec3( 0.12, 0.085, 0.07 ), AMBER, smoothstep( 0.0, 0.26, l ) );
+  return mix( mix( c, warm * 0.55, on.y ), warm, on.x );
+}
+
+/** The night outside, a long way off, so it keeps its place as they turn: land, and the town on it. */
+vec3 outside( vec3 ray, vec3 glass ) {
+  float way = atan( ray.x, - ray.z ), high = ray.y / length( ray.xz );
+  // (In toward the picture on both sides, and slower and slower as they get there.)
+  float t = uStill > 0.5 ? 9.0 : min( uTime, 44.0 ) + 4.5 * ( 1.0 - exp( - max( uTime - 44.0, 0.0 ) / 4.5 ) );
+  vec2 q = vec2( abs( way ) / 2.0944 + 0.021 * t, 0.35 + ( high + 0.03 ) / 0.60 );
+  vec2 dx = dFdx( q ), dy = dFdy( q );
+  if ( max( length( dx ), length( dy ) ) > 0.2 ) dx = dy = vec2( 0.001 );
+  vec3 town = textureGrad( uTown, vec2( q.x, clamp( q.y, 0.01, 0.99 ) ), dx, dy ).rgb;
+  float on = left_( 2, 0.0 ) * step( 0.0, q.y );
+  // (They thin out, one and then another.)
+  on *= smoothstep( 0.0, 0.08, noise( vec2( q.x * 0.9, 0.7 ) ) + 0.12 - 1.35 * smoothstep( 0.0, 0.55, uOut ) );
+  vec3 c = mix( glass, LAND, town.b );
+  c = mix( c, vec3( 0.36, 0.25, 0.18 ), town.g * on );
+  return mix( c, AMBER * 1.04, town.r * on );
+}
+
+vec4 turned( Place s, vec3 room ) {
+  bool wall = s.face <= FAR;
+  // Traced again and again, on twos.
+  float beat = floor( uTime * 8.0 ) * ( 1.0 - uStill );
+  vec2 shake = 0.012 * ( vec2( noise( s.at * 0.12 + beat * vec2( 0.37, 0.11 ) ), noise( s.at * 0.12 + beat * vec2( 0.23, 0.41 ) + 0.5 ) ) - 0.5 );
+  // (Along the way it goes, and leaning with it.)
+  float x = wall ? s.at.x + 0.22 * s.at.y : s.face == CEILING ? s.p.x + 0.22 * uBox.z + 0.34 * s.p.z : s.p.x - 0.26 * s.p.z;
+  float one = left_( 0, x ), two = left_( 1, x );
+  vec3 c, first;
+  vec2 on;
+  if ( wall ) {
+    // The dash comes just under the picture, however high on its wall that is.
+    float foot = uPic.x - uPic.z, lift = foot - 1.57;
+    vec2 at = s.at + shake - vec2( 0.0, lift * ( 1.0 - smoothstep( foot, uBox.z + 0.4, s.at.y ) ) );
+    float u = s.face == FAR ? 9.2 - abs( s.p.x - ( uBox.x + uBox.y ) * 0.5 ) : min( abs( at.x ), 6.58 );
+    vec2 q = vec2( clamp( u, 0.01, 9.19 ) / 9.2, clamp( at.y, 0.01, 3.59 ) / 3.6 );
+    vec2 dx = dFdx( s.at ) / vec2( 9.2, 3.6 ), dy = dFdy( s.at ) / vec2( 9.2, 3.6 );
+    if ( max( length( dx ), length( dy ) ) > 0.05 ) dx = dy = vec2( 0.0 );
+    vec4 car = textureGrad( uCar, q, dx, dy );
+    float glass = smoothstep( 0.3, 0.6, car.a );
+    vec3 night = outside( s.ray, car.rgb );
+    on = lampOn( vec2( s.at.x, s.at.y ), 0.22 ) * ( 1.0 - 0.8 * glass );
+    c = mix( car.rgb * 1.25, night, glass );
+    first = mix( BLACK_, DEEP * 1.5, glass );
+  } else {
+    bool roof = s.face == CEILING;
+    float mottle = 0.86 + 0.28 * noise( s.p.xz * 0.9 );
+    vec2 q = s.p.xz + shake;
+    c = ( roof ? DEEP * 0.8 : BLACK_ * 1.5 ) * mottle;
+    if ( roof ) {
+      // The lining, held up by its ribs.
+      float rib = abs( fract( ( q.y + 0.05 * sin( q.x * 0.9 ) ) / 1.35 + 0.35 ) - 0.5 ) * 1.35;
+      c = mix( vec3( 0.004 ), c, smoothstep( 0.008, 0.014, rib ) );
+      c += DEEP * 0.7 * smoothstep( 0.07, 0.066, rib ) * smoothstep( 0.012, 0.018, rib );
+    } else {
+      // The night through the windows, on the floor, cut flat.
+      vec2 mid = vec2( ( uBox.x + uBox.y ) * 0.5, uBox.w * 0.5 ), r = q - mid;
+      float pane = smoothstep( 0.02, 0.0, abs( abs( r.x ) - 1.75 + 0.3 * r.y * sign( r.x ) ) - 0.55 ) * smoothstep( 0.02, 0.0, abs( abs( r.y + 0.15 ) - 0.95 ) - 0.78 );
+      c = mix( c, DEEP * 1.55 * mottle, pane );
+    }
+    on = lampOn( q + vec2( roof ? 0.22 * uBox.z : 0.0, 0.0 ), roof ? 0.34 : - 0.26 ) * smoothstep( 5.5, 5.4, s.p.z );
+    first = BLACK_;
+  }
+  c = sodium( mix( first, c, two ), on );
+  // The film is dark and soft at its edge: there it is the dark of the car, and all of it is once
+  // the car has gone, with nothing in it but the tail lamps.
+  float gone = step( 43.0, uTime ), film = smoothstep( - 0.10, - 0.60, s.d ) * ( 1.0 - gone );
+  c = mix( c, sodium( BLACK_, on ), smoothstep( 0.0, - 0.05, s.d ) * ( 1.0 - gone ) );
+  c += sat( ( room.r - max( room.g, room.b ) - 0.016 ) * 22.0 ) * vec3( 0.95, 0.12, 0.07 ) * step( s.d, - 0.1 ) * gone;
+  float laid = max( one, on.y ) * ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) );
+  return vec4( mix( room, c, laid ), 1.0 );
+}
+
+vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room ) {
+  // Traced as they are: four flat browns, and the lamp's as it goes over.
+  float l = lum( room ) * ( 1.0 + 0.10 * ( noise( p.xy * 0.7 + p.z ) - 0.5 ) );
+  vec3 c = l < 0.11 ? vec3( 0.027, 0.024, 0.024 ) : l < 0.21 ? vec3( 0.071, 0.063, 0.059 ) : l < 0.33 ? vec3( 0.125, 0.110, 0.094 ) : vec3( 0.235, 0.200, 0.161 );
+  vec2 on = lampOn( vec2( p.x, p.z ), - 0.26 );
+  c = sodium( c, on );
+  return vec4( mix( room, c, max( left_( 1, p.x ), on.y ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) ) ), 1.0 );
+}
+`,
+};

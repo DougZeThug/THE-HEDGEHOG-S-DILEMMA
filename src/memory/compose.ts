@@ -52,6 +52,7 @@ const smooth = (e0: number, e1: number, x: number) => {
  *   shadow   = the same (the chair's shadow, held by Memory VII, goes home with the way in)
  *   night    = the same (The Drive Home's night)
  *   street   = whole passes only once let go (no streetlight begins or finishes crossing)
+ *   turn.out = up to 1 (the room turns back into itself, as at the end)
  *   lean     = 0 once let go (the light comes to the visitor only after the whole of it)
  *   painting = base × emerge × s(0, 0.35, exit) × presence   (opacity, presence, light)
  */
@@ -87,6 +88,10 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
       case 'night':
         // (The room's own shadow or night, held by a memory: let go early, it goes home with the way in.)
         out[k] = clamp01(v * smooth(0.25, 0.75, exitRaw));
+        break;
+      case 'out':
+        // (The room turned into its place: let go early, it turns back as it does at the end.)
+        out[k] = Math.max(v, 1 - smooth(0, 0.9, exitRaw));
         break;
       case 'street':
         // (Streetlights crossing the wall: let go early, none crosses any more.)

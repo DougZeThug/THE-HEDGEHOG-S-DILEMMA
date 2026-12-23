@@ -15,6 +15,8 @@ import { DRIVE } from './living/drive';
 import { WOODLAND_FILM_SPEC, type FilmSpec } from './living/woodlandFilm';
 import { FilmScene, filmType, loadFilm, releaseFilm } from './living/FilmScene';
 import { fetchBlob } from './fetched';
+import { TURNS } from '../world/living/turn';
+import { turnImages } from '../world/living/turn/head';
 import { withVoices } from '../content/memory-voices';
 
 /**
@@ -129,6 +131,8 @@ export interface Prepared {
   voices: { version: string; filesOf?: ((key: string) => readonly string[]) | undefined } | null;
   /** Drawn by a living scene (its render target is the first layer), or null. */
   living: PreparedLiving | null;
+  /** The images of the place the room turns into (src/world/living/turn/), by name, or null. */
+  turn: Record<string, THREE.Texture> | null;
   dispose(): void;
 }
 
@@ -136,7 +140,7 @@ export interface Prepared {
  * `living`: drawn about 1:1 into a living scene's target (no mipmaps); `data`: numbers, not
  * colour (decoded straight, never premultiplied: a map's alpha is a channel of its own).
  */
-async function loadLayer(url: string, o: { living?: boolean; data?: boolean } = {}): Promise<{ texture: THREE.Texture; bitmap: ImageBitmap }> {
+async function loadLayer(url: string, o: { living?: boolean; data?: boolean; tile?: boolean } = {}): Promise<{ texture: THREE.Texture; bitmap: ImageBitmap }> {
   const blob = await fetchBlob(url);
   // ImageBitmaps ignore the texture's flipY and premultiply flags: ask for both when decoding.
   // Premultiplied, so transparent edges never filter to a dark fringe.
@@ -154,6 +158,7 @@ async function loadLayer(url: string, o: { living?: boolean; data?: boolean } = 
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
   }
+  if (o.tile) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.needsUpdate = true;
   return { texture, bitmap };
 }
@@ -218,7 +223,8 @@ export async function prefetch(id: string, variant: string, host: Pick<RuntimeHo
     // (Where no video can be asked what it plays, the film waits to be fetched as it begins; its
     // wall and its sounds are fetched all the same.)
     const type = lm && typeof document !== 'undefined' ? filmType() : null;
-    const files = [...wall, ...(lm?.order ? [{ file: lm.order, suffix: '' }] : [])];
+    const room = Object.values(turnImages(TURNS[id], variant !== def.variants[0])).map((file) => ({ file, suffix }));
+    const files = [...wall, ...room, ...(lm?.order ? [{ file: lm.order, suffix: '' }] : [])];
     await Promise.all([
       ...files.map((f) => fetchBlob(`${base}${def.art}/${f.file}${f.suffix}.webp`)),
       ...(lm && type ? [fetchBlob(`${base}${def.art}/${lm.film}${suffix}.${type}`)] : []),
@@ -318,6 +324,14 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       }
     }
   }
+  // What the room turns into (without it, the room stays the room).
+  const turn: Record<string, THREE.Texture> = {};
+  const place = turnImages(TURNS[def.id], variant !== def.variants[0]);
+  await Promise.all(Object.entries(place).map(async ([name, file]) => {
+    const l = await loadLayer(url(file), { data: !!TURNS[def.id].data?.includes(name), tile: true });
+    extra.push(l);
+    turn[name] = l.texture;
+  })).catch((e: unknown) => console.warn('the room could not turn into this memory', e));
   try {
     await audio?.prepare();
     // Upload one a frame, so the first frame the memory is drawn doesn't stall.
@@ -342,6 +356,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     audio,
     voices,
     living,
+    turn: TURNS[def.id] && Object.keys(turn).length === Object.keys(place).length ? turn : null,
     dispose() {
       if (gone) return;
       gone = true;
