@@ -1,7 +1,7 @@
 import type { AudioEngine } from './AudioEngine';
 import type { Environment } from '../state/Director';
 import { Rng } from '../core/rng';
-import { ROOM } from '../world/layout';
+import { PANEL, ROOM } from '../world/layout';
 import { mtof } from '../core/math';
 
 /**
@@ -54,7 +54,8 @@ export class Ambience {
     const humLp = c.createBiquadFilter();
     humLp.type = 'lowpass';
     humLp.frequency.value = 520;
-    const humPan = a.panner(0, ROOM.height - 0.05, -0.2, 1.2, 0.8);
+    // (Its reference distance is set so that it is as loud at the chair as it was heard over it.)
+    const humPan = a.panner(PANEL.x, ROOM.height - 0.05, PANEL.z, 1.43, 0.8);
     this.hum.connect(humLp).connect(humPan).connect(bus);
     const humDepth = c.createGain();
     humDepth.gain.value = 1;

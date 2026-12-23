@@ -12,7 +12,8 @@ export type VoicePosition =
   | { kind: 'chair' }
   | { kind: 'behind' }
   | { kind: 'nowhere' }
-  | { kind: 'beyond'; surface: Surface }
+  /** Through a wall; `behind`: from behind where this phrase is written on it. */
+  | { kind: 'beyond'; surface: Surface; behind?: string }
   | { kind: 'surface'; phraseId: string }
   /** Starts far away in a corner and drifts towards the chair while it plays. */
   | { kind: 'approach' };

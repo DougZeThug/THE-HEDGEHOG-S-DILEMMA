@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { simulate, scripts, rules } from './sim';
 import { Director } from '../src/state/Director';
+import type { Cue } from '../src/state/cues';
 import { interpret } from '../src/interpret/interpret';
 
 describe('Director', () => {
@@ -147,5 +148,25 @@ describe('a voice that was to write its line, and was never heard', () => {
       return;
     }
     throw new Error('no seed took the write-as-heard path');
+  });
+});
+
+describe('a voice through a wall', () => {
+  type Queued = { payload: { cue: Cue } };
+  const beyond = (rule: string, seed: number) => {
+    const d = new Director({ seed });
+    d.release({ written: ['stay'], spoken: [] });
+    const dd = d as unknown as { voice: (...a: unknown[]) => void; scheduler: { pending(): Queued[] } };
+    dd.voice(rule, 5, 'tender', 'I think I was happy then.', 'I think I was happy then.', { kind: 'beyond', surface: 'south' }, { phraseId: 'happy-then' });
+    const cue = dd.scheduler.pending().map((e) => e.payload.cue).find((c) => c.type === 'voice');
+    return cue?.type === 'voice' && cue.position.kind === 'beyond' ? { written: !!cue.write, behind: cue.position.behind } : null;
+  };
+
+  it('that writes what it says is behind the words; one that writes nothing, or comes back, is only through the wall', () => {
+    const heard = Array.from({ length: 40 }, (_, i) => beyond('voice-attention', i + 1));
+    expect(heard.some((h) => h?.written)).toBe(true);
+    expect(heard.some((h) => h && !h.written)).toBe(true);
+    for (const h of heard) expect(h?.behind).toBe(h?.written ? 'happy-then' : undefined);
+    for (let seed = 1; seed <= 40; seed++) expect(beyond('rehear', seed)?.behind).toBeUndefined();
   });
 });

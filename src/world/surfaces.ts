@@ -29,14 +29,15 @@ let K = 1;
 const DENSITY = { low: 100, medium: 200, high: 200 } as const;
 /**
  * How strongly each surface takes its scan (colour: relative per sd; bump: bake levels per sd),
- * set by measuring band-pass contrast against the artist's reference at matched pixel density.
+ * set by measuring band-pass contrast against the artist's reference at matched pixel density, then
+ * a third or so quieter, now that the plaster has a relief of its own (much less, and it reads as CG).
  */
 const SCAN_AMP = {
-  wall: { colour: 0.025, bump: 10 },
+  wall: { colour: 0.018, bump: 10 },
   // The side walls, lit raking from the panel, show their plaster most in the reference.
-  sideWall: { colour: 0.035, bump: 12 },
-  floor: { colour: 0.03, bump: 8 },
-  ceiling: { colour: 0.026, bump: 8 },
+  sideWall: { colour: 0.023, bump: 12 },
+  floor: { colour: 0.022, bump: 8 },
+  ceiling: { colour: 0.014, bump: 8 },
 };
 
 /** Set before painting: low-quality devices bake their surfaces at half the resolution. */
@@ -97,7 +98,7 @@ function plaster(W: number, H: number, seed: number, tone: [number, number, numb
       img.data[i + 1] = (tone[1] + d + warm * 1.2) * sc;
       img.data[i + 2] = (tone[2] + d - warm * 2) * sc;
       img.data[i + 3] = 255;
-      const b = 128 + tr * 70 + m * 30 + fine * 26 + (scan?.bump ?? 0) * sz;
+      const b = 128 + tr * 35 + m * 30 + fine * 26 + (scan?.bump ?? 0) * sz;
       bimg.data[i] = bimg.data[i + 1] = bimg.data[i + 2] = b;
       bimg.data[i + 3] = 255;
     }
@@ -117,10 +118,10 @@ function corners(g: CanvasRenderingContext2D, W: number, H: number, edges: { top
     g.fillStyle = grd;
     g.fillRect(0, 0, W, H);
   };
-  if (edges.bottom) band(0, H, 0, H - edges.bottom * PX_PER_M, 0.2);
-  if (edges.top) band(0, 0, 0, edges.top * PX_PER_M, edges.top < 0.2 ? 0.1 : 0.16);
-  if (edges.left) band(0, 0, edges.left * PX_PER_M, 0, 0.2);
-  if (edges.right) band(W, 0, W - edges.right * PX_PER_M, 0, 0.2);
+  if (edges.bottom) band(0, H, 0, H - edges.bottom * PX_PER_M, 0.1);
+  if (edges.top) band(0, 0, 0, edges.top * PX_PER_M, 0.08);
+  if (edges.left) band(0, 0, edges.left * PX_PER_M, 0, 0.1);
+  if (edges.right) band(W, 0, W - edges.right * PX_PER_M, 0, 0.1);
 }
 
 /** Graphite that was written and rubbed out: a grey ghost, smeared, with eraser passes through it. */
@@ -323,7 +324,7 @@ export function weatheringMap(surface: Surface, wM: number, hM: number, seed: nu
   // between, as in the reference; elsewhere a couple of faint ones.
   const zones = [0.7, wM - 1.0];
   const streaks = Array.from({ length: side ? 4 : 2 }, (_, i) => side
-    ? { x: zones[i % 2] + r.range(-0.35, 0.35), top: r.range(1.6, hM - 0.3), len: r.range(0.9, 2.2), w: r.range(0.015, 0.035), a: r.range(0.2, 0.32), k: r.range(0, 100) }
+    ? { x: zones[i % 2] + r.range(-0.35, 0.35), top: r.range(1.6, hM - 0.3), len: r.range(0.9, 2.2), w: r.range(0.015, 0.035), a: r.range(0.26, 0.4), k: r.range(0, 100) }
     : { x: r.range(0.15, wM - 0.15), top: r.range(1.0, hM - 0.3), len: r.range(0.5, 1.8), w: r.range(0.025, 0.07), a: r.range(0.05, 0.1), k: r.range(0, 100) });
   for (let j = 0; j < H; j++) {
     const v = hM - (j + 0.5) / ppm; // height above the floor
@@ -338,9 +339,9 @@ export function weatheringMap(surface: Surface, wM: number, hM: number, seed: nu
         const wob = (m.fbm(st.k, v * 3, 2) - 0.5) * 0.06;
         const dx = (u - st.x - wob) / st.w;
         if (Math.abs(dx) > 6) continue;
-        // Starts faint, darkest a little below where it began, thins out as it runs down;
+        // Starts faint (a run with a head to it is a brush stroke), darkest some way down, then thins out;
         // uneven along its length, with a soft wider stain round the run.
-        const along = ss(0, 0.15, t) * (1 - t) ** 1.4 * (0.6 + 0.8 * m.fbm(st.k + 5, v * 8, 2));
+        const along = ss(0, 0.4, t) * (1 - t) ** 1.4 * (0.6 + 0.8 * m.fbm(st.k + 5, v * 8, 2));
         a += st.a * along * (Math.exp(-dx * dx) + 0.4 * Math.exp(-(dx * dx) / 9));
       }
       // Grime in the corners and along the foot, uneven.
@@ -421,7 +422,7 @@ export function wallMaps(surface: Surface, seed: number, wM: number, hM: number)
   // The wall you read is the calmest surface in the room (as in the reference): less cloud, less
   // tooth; its history is in particular marks, not grain spread everywhere.
   const calm = surface === 'north';
-  const { c, g, bc, bg } = plaster(W, H, seed, tone[surface] ?? [236, 234, 228], { mottle: 10, trowel: 5, grain: 4, blotch: calm ? 5 : 8, tooth: calm ? 4 : 7.5 }, { detail: scanDetail('plaster'), ...(surface === 'east' || surface === 'west' ? SCAN_AMP.sideWall : SCAN_AMP.wall) });
+  const { c, g, bc, bg } = plaster(W, H, seed, tone[surface] ?? [236, 234, 228], { mottle: 6, trowel: 2.5, grain: 3, blotch: calm ? 2 : 3, tooth: calm ? 2 : 3 }, { detail: scanDetail('plaster'), ...(surface === 'east' || surface === 'west' ? SCAN_AMP.sideWall : SCAN_AMP.wall) });
   const r = new Rng(seed + 11);
   const floorY = H;
   const mx = (u: number) => u * PX_PER_M;
@@ -481,9 +482,9 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const W = Math.round(wM * PX_PER_M), H = Math.round(dM * PX_PER_M);
   // Sealed concrete, a shade darker than the walls: cloudy, flecked, with a soft sheen where
   // the light falls (so the pool reads as light on a surface, not a paler floor).
-  const { c, g, bc, bg } = plaster(W, H, seed, [190, 186, 181], { mottle: 15, trowel: 2, grain: 5, blotch: 18 }, { detail: scanDetail('concrete'), ...SCAN_AMP.floor });
+  const { c, g, bc, bg } = plaster(W, H, seed, [190, 186, 181], { mottle: 12, trowel: 1, grain: 4, blotch: 8, tooth: 3 }, { detail: scanDetail('concrete'), ...SCAN_AMP.floor });
   // Aggregate in the concrete, pits, the fine scratches of things set down and dragged.
-  fineDetail(g, bg, W, H, new Rng(seed + 31), { specks: 30, pits: 3, scratches: 0.5, light: 0.5 });
+  fineDetail(g, bg, W, H, new Rng(seed + 31), { specks: 22, pits: 3, scratches: 0.3, light: 0.5 });
   const r = new Rng(seed + 5);
   const n = makeNoise(seed + 9);
   const cx = W / 2, cy = H / 2;
@@ -562,32 +563,31 @@ export function floorMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const lcy = cy - 0.4 * PX_PER_M;
   const vg = g.createRadialGradient(cx, lcy, 0.8 * PX_PER_M, cx, lcy, 3.6 * PX_PER_M);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(0.45, 'rgba(118,118,118,0.12)');
-  vg.addColorStop(1, 'rgba(118,118,118,0.22)');
+  vg.addColorStop(0.45, 'rgba(118,118,118,0.07)');
+  vg.addColorStop(1, 'rgba(118,118,118,0.13)');
   g.fillStyle = vg;
   g.fillRect(0, 0, W, H);
   // And toward where the visitor comes in, the floor nearer them is in the dim: they look into
   // the light, not stand in it.
   const front = g.createLinearGradient(0, cy + 0.2 * PX_PER_M, 0, H);
   front.addColorStop(0, 'rgba(110,110,110,0)');
-  front.addColorStop(1, 'rgba(110,110,110,0.5)');
+  front.addColorStop(1, 'rgba(110,110,110,0.35)');
   g.fillStyle = front;
   g.fillRect(0, 0, W, H);
-  corners(g, W, H, { top: 0.45, bottom: 0.45, left: 0.45, right: 0.45 }, '96,92,86');
+  corners(g, W, H, { top: 0.27, bottom: 0.27, left: 0.27, right: 0.27 }, '96,92,86');
 
   return { map: toTex(c, true), bump: toTex(bc, false), rough: toTex(rc, false) };
 }
 
-/** The ceiling: a slightly cooler white, nearly featureless, with the faintest board joints. */
+/** The ceiling: the walls' own white (a cooler one read as another room's lid), nearly featureless, with the faintest board joints. */
 export function ceilingMaps(seed: number, wM: number, dM: number): SurfaceMaps {
   const W = Math.round(wM * PX_PER_M), H = Math.round(dM * PX_PER_M);
-  const { c, g, bc } = plaster(W, H, seed, [229, 232, 235], { mottle: 4, trowel: 1.5, grain: 2 }, { detail: scanDetail('plaster'), ...SCAN_AMP.ceiling });
+  const { c, g, bc } = plaster(W, H, seed, [233, 231, 228], { mottle: 3, trowel: 0.8, grain: 2 }, { detail: scanDetail('plaster'), ...SCAN_AMP.ceiling });
   for (let x = 1.2 * PX_PER_M; x < W; x += 1.2 * PX_PER_M) {
-    g.fillStyle = 'rgba(120,124,130,0.06)';
+    g.fillStyle = 'rgba(124,121,117,0.035)';
     g.fillRect(x, 0, Math.max(1, K), H);
   }
-  // (No painted spill round the skylight: the ceiling is the room's dark lid, as in the reference;
-  // its bounce is Room's emissive map, on the look.)
-  corners(g, W, H, { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }, '104,108,114');
+  // (No painted spill round the skylight: the ceiling has only what comes back up to it.)
+  corners(g, W, H, { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }, '108,105,100');
   return { map: toTex(c, true), bump: toTex(bc, false) };
 }

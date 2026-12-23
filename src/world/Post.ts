@@ -80,6 +80,46 @@ const GradeShader = {
   `,
 };
 
+/**
+ * The tone curve's toe, taken off the light and not off each channel. Khronos Neutral darkens its
+ * shadows by subtracting the same amount from red, green and blue; from a dark colour that takes
+ * most of the blue and little of the red, so the walnut's shaded side came out orange (red to blue
+ * 5.6 where the wood is 1.9) and the skirting brown. Here the colour is scaled to the same
+ * luminance the curve gives it: every pixel is exactly as light as it was, and the hue is its own.
+ */
+export function keepHueInShadow(fragmentShader: string): string {
+  const curve = THREE.ShaderChunk.tonemapping_pars_fragment;
+  const own = curve.replace('color -= offset;', 'float lum = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );\n\tcolor *= max( lum - offset, 0.0 ) / max( lum, 1e-6 );');
+  if (own === curve) throw new Error('three changed its Neutral tone mapping: the toe is no longer where Post expects it');
+  return fragmentShader.replace('#include <tonemapping_pars_fragment>', own);
+}
+
+/**
+ * The room is drawn into a target of its own, the only one that is antialiased: what follows are
+ * whole-screen passes with no edges in them, and samples there would only cost (on both of the
+ * composer's own targets, and a resolve after every pass).
+ */
+class RoomPass extends RenderPass {
+  readonly drawn: THREE.WebGLRenderTarget;
+  constructor(scene: THREE.Scene, camera: THREE.Camera, drawn: THREE.WebGLRenderTarget) {
+    super(scene, camera);
+    this.drawn = drawn;
+  }
+  override render(...[renderer, write, , dt, mask]: Parameters<RenderPass['render']>) {
+    super.render(renderer, write, this.drawn, dt, mask);
+  }
+}
+class RoomOutput extends OutputPass {
+  private readonly drawn: THREE.WebGLRenderTarget;
+  constructor(drawn: THREE.WebGLRenderTarget) {
+    super();
+    this.drawn = drawn;
+  }
+  override render(...[renderer, write, , dt, mask]: Parameters<OutputPass['render']>) {
+    super.render(renderer, write, this.drawn, dt, mask);
+  }
+}
+
 export class Post {
   readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
@@ -116,15 +156,17 @@ export class Post {
    * and the dusk keep the vignette they were reviewed with (the cut hides the change).
    */
   close = 0;
-  private readonly roomPass: RenderPass;
-  private readonly outputPass: OutputPass;
+  private readonly roomPass: RoomPass;
+  private readonly outputPass: RoomOutput;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples: number) {
     const size = renderer.getSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples });
-    this.composer = new EffectComposer(renderer, rt);
-    this.roomPass = new RenderPass(scene, camera);
-    this.outputPass = new OutputPass();
+    // (Its depth is for drawing it, and nothing reads that afterwards.)
+    const drawn = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: false });
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.roomPass = new RoomPass(scene, camera, drawn);
+    this.outputPass = new RoomOutput(drawn);
+    this.outputPass.material.fragmentShader = keepHueInShadow(this.outputPass.material.fragmentShader);
     this.composer.addPass(this.roomPass);
     this.composer.addPass(this.outputPass);
     // Built from its own material, so the uniforms keep their types (ShaderPass's are untyped).
@@ -147,18 +189,22 @@ export class Post {
     this.roomPass.enabled = this.outputPass.enabled = !hidden;
   }
 
+  /** What the room is drawn into, before the tone mapping. */
+  get drawn() {
+    return this.roomPass.drawn;
+  }
+
   setSamples(n: number) {
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      if (rt.samples !== n) {
-        rt.samples = n;
-        rt.dispose();
-      }
-    }
+    const rt = this.roomPass.drawn;
+    if (rt.samples === n) return;
+    rt.samples = n;
+    rt.dispose();
   }
 
   setSize(w: number, h: number, pr: number) {
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
+    this.roomPass.drawn.setSize(w * pr, h * pr);
     this.u.uRes.value.set(w * pr, h * pr);
   }
 

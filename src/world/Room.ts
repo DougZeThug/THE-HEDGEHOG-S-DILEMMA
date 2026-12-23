@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import type { Surface } from '../content/types';
 import { ROOM, PANEL, surfaceSize } from './layout';
 import { wallMaps, floorMaps, ceilingMaps, surfaceDetail, handMarks, weatheringMap } from './surfaces';
-import { ceilingFor, panelFor, type Look } from './Style';
+import { panelFor, type Look } from './Style';
 import { makeNoise } from './noise';
 import { canvas } from './textures';
+import { inTheRoom, setRelief } from './surfaceLight';
+import { reliefTexture } from './relief';
 
 const SKIRT = 0.1;
 /** The skylight: frosted glass set back in a square well, its sides splaying out to the ceiling. */
@@ -72,7 +74,7 @@ function wellGeometry(): THREE.BufferGeometry {
     const corner = (r: number, t: number, y: number) =>
       alongX ? [t * r, y, dz * r] : [dx * r, y, t * r];
     const g0 = corner(a, -1, h), g1 = corner(a, 1, h), c0 = corner(b, -1, 0), c1 = corner(b, 1, 0);
-    const top = 0.95 * k, low = 0.3 * k;
+    const top = 0.95 * k, low = 0.5 * k;
     for (const [p, v] of [[g0, top], [g1, top], [c1, low], [g0, top], [c1, low], [c0, low]] as [number[], number][]) {
       pos.push(...p);
       col.push(v, v, v);
@@ -84,12 +86,12 @@ function wellGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** The opening's lip: three square loops (feather, edge, feather), alpha 0 → 0.85 → 0. */
+/** The opening's lip: three square loops, darkest at the edge itself and gone two centimetres out from it. */
 function lipGeometry(): THREE.BufferGeometry {
   const loops = [
-    [OPENING / 2 - 0.008, 0],
-    [OPENING / 2, 0.85],
-    [OPENING / 2 + 0.012, 0],
+    [OPENING / 2, 0.7],
+    [OPENING / 2 + 0.006, 0.55],
+    [OPENING / 2 + 0.018, 0],
   ] as const;
   const pos: number[] = [], col: number[] = [];
   const corner = (r: number, k: number) => [[-r, -r], [r, -r], [r, r], [-r, r]][k % 4];
@@ -107,25 +109,6 @@ function lipGeometry(): THREE.BufferGeometry {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
   geo.computeVertexNormals();
   return geo;
-}
-
-/**
- * The ceiling's bounce, as a map: broad, centred between the skylight and the wall behind the
- * chair (the light that comes back off the floor and that wall), not a halo round the opening.
- */
-function ceilingGlow(wM: number, dM: number): THREE.CanvasTexture {
-  const ppm = 40;
-  const [c, g] = canvas(Math.round(wM * ppm), Math.round(dM * ppm));
-  // Canvas rows run toward -z in the room (the ceiling is laid face down), as in surfaces.ts.
-  const px = c.width / 2 + PANEL.x * ppm, pz = c.height / 2 - (PANEL.z - 0.9) * ppm;
-  const grd = g.createRadialGradient(px, pz, 0.2 * ppm, px, pz, 3.6 * ppm);
-  grd.addColorStop(0, '#d8d8d8');
-  grd.addColorStop(0.45, '#8a8a8a');
-  grd.addColorStop(1, '#2a2a2a');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, c.width, c.height);
-  // Linear values (a factor, not a colour).
-  return new THREE.CanvasTexture(c);
 }
 
 export interface SurfaceFrame {
@@ -151,6 +134,7 @@ export class Room {
 
   constructor(quality: 'low' | 'medium' | 'high' = 'medium') {
     surfaceDetail(quality);
+    setRelief(reliefTexture());
     const H = ROOM.height;
     const wallSurfaces: Surface[] = ['north', 'east', 'south', 'west'];
     const seeds: Record<Surface, number> = { north: 11, east: 23, south: 37, west: 41, floor: 53, ceiling: 67 };
@@ -164,7 +148,7 @@ export class Room {
         return wallMaps(s, seeds[s], size.w, size.h);
       };
       const tex = maps();
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = inTheRoom(new THREE.MeshStandardMaterial({
         map: tex.map,
         bumpMap: tex.bump,
         bumpScale: isFloor ? 0.5 : 0.9,
@@ -172,11 +156,7 @@ export class Room {
         roughness: isFloor ? 1 : 0.95,
         metalness: 0,
         color: 0xffffff,
-        // A white ceiling is lit only by bounce; a little self-light stands in for it, strongest
-        // round the panel and falling away to the walls (a flat grey lid reads as an office).
-        emissive: new THREE.Color(isCeil ? 0x23262a : 0x000000),
-        emissiveMap: isCeil ? ceilingGlow(size.w, size.h) : null,
-      });
+      }), { floor: isFloor, relief: true });
       // The ceiling has the skylight's opening cut in it (it stays put as the room scales).
       const mesh = new THREE.Mesh(isCeil ? ceilingGeometry() : new THREE.PlaneGeometry(size.w, size.h), mat);
       mesh.receiveShadow = true;
@@ -184,14 +164,15 @@ export class Room {
       group.name = s;
       group.add(mesh);
       const writing = new THREE.Group();
-      writing.position.z = 0.004;
+      // (On the wall: a millimetre, with what each piece adds, is as near as a depth buffer can tell.)
+      writing.position.z = 0.0006;
       group.add(writing);
       if (!isFloor && !isCeil) {
         this.addSkirting(group, size.w, size.h);
         // Weathering over the plaster, under the writing; its strength is the look's.
-        const wm = new THREE.MeshStandardMaterial({ color: 0x6a6259, roughness: 0.95, alphaMap: weatheringMap(s, size.w, size.h, seeds[s] + 500), transparent: true, depthWrite: false, opacity: 0 });
+        const wm = inTheRoom(new THREE.MeshStandardMaterial({ color: 0x6a6259, roughness: 0.95, alphaMap: weatheringMap(s, size.w, size.h, seeds[s] + 500), transparent: true, depthWrite: false, opacity: 0 }));
         const weather = new THREE.Mesh(new THREE.PlaneGeometry(size.w, size.h), wm);
-        weather.position.z = 0.002;
+        weather.position.z = 0.0005;
         weather.receiveShadow = true;
         group.add(weather);
         this.stretched.push(weather);
@@ -239,7 +220,7 @@ export class Room {
     // render without antialiasing). Lit by the room, so it dims with it.
     const lip = new THREE.Mesh(
       lipGeometry(),
-      new THREE.MeshStandardMaterial({ color: 0x5f5a54, roughness: 0.95, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      inTheRoom(new THREE.MeshStandardMaterial({ color: 0x5f5a54, roughness: 0.95, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })),
     );
     lip.position.set(PANEL.x, H - 0.0005, PANEL.z);
     lip.renderOrder = 2;
@@ -250,12 +231,9 @@ export class Room {
 
   private readonly well: THREE.Mesh;
   private readonly wellColour = new THREE.Color(0xffffff);
-  private readonly ceilingEmissive = new THREE.Color(0x23262a);
-  private ceilingLit = 1;
 
-  /** The look's share of the room: the ceiling's bounce, the plaster's relief. */
+  /** The look's share of the room: the skylight's glass, the walls' stains, the plaster's relief. */
   setLook(look: Look) {
-    this.ceilingBounce = look.ceiling;
     this.panelGlow = look.panel;
     for (const m of this.weathering) m.opacity = look.stains;
     for (const s of Object.keys(this.frames) as Surface[]) {
@@ -264,7 +242,6 @@ export class Room {
     }
     this.setWarmth(this.warmth);
   }
-  private ceilingBounce = 1;
   private panelGlow = 1;
   private readonly weathering: THREE.MeshStandardMaterial[] = [];
   /** What stretches along a wall as the room's scale changes (the trim and the weathering), and the corner seams kept at the walls' ends. */
@@ -272,25 +249,22 @@ export class Room {
   private readonly corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
   private warmth = 0;
 
-  /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass, its well, the ceiling's bounce. */
+  /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass and its well. */
   setWarmth(w: number) {
     this.warmth = w;
-    ceilingFor(w, this.ceilingEmissive).multiplyScalar(this.ceilingBounce);
     (this.panel.material as THREE.MeshStandardMaterial).emissive.copy(panelFor(w));
     panelFor(w, this.wellColour).multiplyScalar(WELL_GLOW);
-    this.setLit(this.panelLit, this.ceilingLit);
+    this.setLit(this.panelLit);
   }
   private panelLit = 1;
   /**
-   * The opening's light: how lit the panel looks (0 dark, 1 as built) and how much of the
-   * ceiling's stand-in bounce there is. Only intensities change: no light is added or removed,
-   * so no shader recompiles while the room comes up.
+   * How lit the panel looks (0 dark, 1 as built). Only intensities change: no light is added or
+   * removed, so no shader recompiles while the room comes up.
    */
-  setLit(panel: number, ceiling: number) {
+  setLit(panel: number) {
     this.panelLit = panel;
-    this.ceilingLit = ceiling;
-    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = PANEL_GLOW * this.panelGlow * panel;
-    (this.frames.ceiling.mesh.material as THREE.MeshStandardMaterial).emissive.copy(this.ceilingEmissive).multiplyScalar(ceiling);
+    // (White is white: brighter than this only turns the edges it is seen past into a staircase.)
+    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.min(PANEL_GLOW * this.panelGlow * panel, 1.6);
     (this.well.material as THREE.MeshBasicMaterial).color.copy(this.wellColour).multiplyScalar(this.panelGlow * panel);
   }
 
@@ -302,7 +276,7 @@ export class Room {
    * its top catches the light as a lit edge.
    */
   private addSkirting(group: THREE.Group, w: number, h: number) {
-    const trim = new THREE.MeshStandardMaterial({ color: 0xaba69e, roughness: 0.6 });
+    const trim = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xbfbab1, roughness: 0.6 }), { relief: true });
     const sk = new THREE.Mesh(new THREE.BoxGeometry(w, SKIRT, 0.015), trim);
     sk.position.set(0, -h / 2 + SKIRT / 2, 0.0075);
     sk.receiveShadow = true;
@@ -314,6 +288,7 @@ export class Room {
     // The board's rounded top edge catches the light: a lit lip a few millimetres deep.
     const lit = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.005), Room.lipMaterial);
     lit.position.set(0, -h / 2 + SKIRT - 0.0025, 0.0152);
+    lit.receiveShadow = true;
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('top'));
     top.position.set(0, h / 2 - SEAM / 2, 0.0015);
     group.add(lit, sk, above, contact, top);
@@ -328,7 +303,7 @@ export class Room {
   }
 
   /** A line darkest at one edge, fading out across the strip: a crisp core, gone by its far side. */
-  private static readonly lipMaterial = new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 });
+  private static readonly lipMaterial = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 }));
   private static seams: Partial<Record<'top' | 'bottom' | 'left' | 'right' | 'contact', THREE.MeshStandardMaterial>> = {};
   private static seam(which: 'top' | 'bottom' | 'left' | 'right' | 'contact'): THREE.MeshStandardMaterial {
     const cached = Room.seams[which];
@@ -348,7 +323,7 @@ export class Room {
     g.fillStyle = grd;
     g.fillRect(0, 0, c.width, c.height);
     const t = new THREE.CanvasTexture(c);
-    const m = new THREE.MeshStandardMaterial({ color: which === 'contact' ? 0x4f4b46 : 0x7d7872, roughness: 0.95, alphaMap: t, transparent: true, depthWrite: false });
+    const m = inTheRoom(new THREE.MeshStandardMaterial({ color: which === 'contact' ? 0x4f4b46 : 0x7d7872, roughness: 0.95, alphaMap: t, transparent: true, depthWrite: false }));
     Room.seams[which] = m;
     return m;
   }

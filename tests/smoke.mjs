@@ -105,7 +105,7 @@ console.log('after stillness', JSON.stringify(still.snap.recent), 'peak dB', sti
 
 // Contribute.
 await page.keyboard.press('KeyT');
-await wait(300);
+await page.waitForFunction(() => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''));
 await page.keyboard.type('I miss who I used to be.');
 await page.keyboard.press('Enter');
 await hh(() => {
