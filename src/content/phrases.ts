@@ -87,7 +87,9 @@ export const PHRASES: Phrase[] = [
     surface: 'north', tier: 'familiar', hand: 'pencil', keywords: ['minutes', 'stay', 'more'],
   }),
   p('door-open', 'the door, slightly open', { desire: 0.5, uncertainty: 0.5, fear: 0.3 }, {
-    surface: 'north', tier: 'familiar', hand: 'cyan', keywords: ['door', 'open'],
+    // Its place is kept from the start under the room's drawn door, clear of the painting that opens
+    // there: by the time it is written that wall is full, and it went two metres off.
+    surface: 'south', tier: 'familiar', hand: 'cyan', at: [0.125, 0.665], keywords: ['door', 'open'],
   }),
   p('if-closer', 'If I come closer, will you stay?', { desire: 0.7, fear: 0.5, connection: 0.5 }, {
     surface: 'north', tier: 'contradiction', voice: 'tender', echoes: ['stay', 'closer'], keywords: ['closer', 'stay'],

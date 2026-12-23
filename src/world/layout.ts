@@ -73,12 +73,13 @@ const CLUSTERS: Record<Surface, Cluster[]> = {
 };
 
 /**
- * Regions kept deliberately empty: the column of wall directly behind the chair, and
- * the band of the south wall where visitors' own words will be written.
+ * Regions kept deliberately empty: the column of wall directly behind the chair, the band of the
+ * south wall where visitors' own words will be written, and round the drawn door's line, under the
+ * door (its own place is in it: `door-open`), so no other line is read on from it.
  */
 export const RESERVED: Partial<Record<Surface, Rect[]>> = {
   north: [{ u: ROOM.halfW, v: 1.55, w: 1.1, h: 1.2 }],
-  south: [{ u: ROOM.halfW, v: 1.45, w: 2.2, h: 0.9 }],
+  south: [{ u: ROOM.halfW, v: 1.45, w: 2.2, h: 0.9 }, { u: 0.8, v: 0.49, w: 1.5, h: 0.74 }],
   // The skylight's opening, with a margin: nothing is written into the light.
   ceiling: [{ u: ROOM.halfW + PANEL.x, v: ROOM.halfD + PANEL.z, w: 1.6, h: 1.6 }],
 };
