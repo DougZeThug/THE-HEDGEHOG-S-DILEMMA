@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { seatGeometry } from '../src/world/Chair';
+import { seatGeometry } from '../src/world/timber';
+import { openEdges } from './mesh';
 
 describe('the chair\'s seat', () => {
   const top = 0.345;
@@ -20,6 +21,10 @@ describe('the chair\'s seat', () => {
     expect(top - centre).toBeGreaterThan(0.0045);
     expect(top - centre).toBeLessThan(0.0065);
     expect(highest).toBeLessThanOrEqual(top + 1e-6);
+  });
+
+  it('is one closed skin: no crack for the bright floor to show through', () => {
+    expect(openEdges(g)).toBe(0);
   });
 
   it('is smooth and whole: unit normals, the middle of the top near vertical, no NaNs', () => {

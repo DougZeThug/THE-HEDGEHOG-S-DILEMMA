@@ -13,22 +13,8 @@ export interface Prefs {
   quality: 'low' | 'medium' | 'high';
 }
 
-/**
- * Every key the room writes to localStorage. `forgetVisits` clears from this one table (preferences
- * aside), so a key added here is forgotten with the rest unless it is marked as a preference.
- */
-const STORAGE_KEYS = {
-  prefs: 'hh.prefs.v1',
-  visits: 'hh.visits',
-  memoryCounts: 'hh.memories',
-  trace: 'hh.trace.v1',
-  heart: 'hh.heart.v1',
-  openingSeen: 'hh.opening-seen',
-  touchHint: 'hh.touch-hint',
-} as const;
-
-/** Every key except the preferences: all of it is about having been visited, and "forget me" clears it. */
-const VISIT_KEYS = Object.values(STORAGE_KEYS).filter((k) => k !== STORAGE_KEYS.prefs);
+const KEY = 'hh.prefs.v1';
+const VISITS = 'hh.visits';
 
 function safeGet(k: string): string | null {
   try {
@@ -46,27 +32,29 @@ function safeSet(k: string, v: string | null) {
   }
 }
 
-function defaultPrefs(): Prefs {
+export function defaultPrefs(): Prefs {
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   return { volume: 0.75, muted: false, captions: false, speech: false, intensity: 'full', reducedMotion: reduced, quality: touch ? 'low' : 'medium' };
 }
 
-/** Reads a stored JSON value through `fromJson`; anything missing, unparseable or rejected reads as `fallback`. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function readJson<T>(key: string, fromJson: (value: any) => T, fallback: T): T {
-  const raw = safeGet(key);
-  if (raw === null) return fallback;
+/** A stored JSON value, if it parses and `valid` accepts it; otherwise `fallback`. */
+function readJson<T>(key: string, valid: (v: unknown) => T | null, fallback: T): T {
   try {
-    return fromJson(JSON.parse(raw));
+    return valid(JSON.parse(safeGet(key) ?? 'null')) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
+type Stored = Record<string, unknown> | null;
+const asObject = (v: unknown): Stored => (v && typeof v === 'object' ? (v as Record<string, unknown>) : null);
+
 export function loadPrefs(): Prefs {
   const d = defaultPrefs();
-  return readJson(STORAGE_KEYS.prefs, (p: Partial<Prefs>): Prefs => {
+  return readJson(KEY, (v) => {
+    const p = asObject(v) as Partial<Prefs> | null;
+    if (!p) return null;
     return {
       volume: typeof p.volume === 'number' ? Math.min(1, Math.max(0, p.volume)) : d.volume,
       muted: typeof p.muted === 'boolean' ? p.muted : d.muted,
@@ -86,29 +74,25 @@ export function loadPrefs(): Prefs {
 }
 
 export function savePrefs(p: Prefs) {
-  safeSet(STORAGE_KEYS.prefs, JSON.stringify(p));
+  safeSet(KEY, JSON.stringify(p));
 }
 
 export function readVisits(): number {
-  const n = Number(safeGet(STORAGE_KEYS.visits));
+  const n = Number(safeGet(VISITS));
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 export function writeVisits(n: number) {
-  safeSet(STORAGE_KEYS.visits, String(n));
+  safeSet(VISITS, String(n));
 }
+const MEMORY_COUNTS = 'hh.memories';
 /** How many times each living memory has been seen, across visits (its revisit variant). */
 export function readMemoryCounts(): Record<string, number> {
-  return readJson(STORAGE_KEYS.memoryCounts, (v) => (v && typeof v === 'object' ? v : {}), {});
+  return readJson(MEMORY_COUNTS, (v) => asObject(v) as Record<string, number> | null, {});
 }
 export function writeMemoryCounts(c: Record<string, number>) {
-  safeSet(STORAGE_KEYS.memoryCounts, JSON.stringify(c));
+  safeSet(MEMORY_COUNTS, JSON.stringify(c));
 }
-/** One more time `id` has been seen, remembered for the next visit. */
-export function countMemory(id: string) {
-  const counts = readMemoryCounts();
-  counts[id] = (counts[id] ?? 0) + 1;
-  writeMemoryCounts(counts);
-}
+const TRACE = 'hh.trace.v1';
 /**
  * How the last visit ended, as one word the room can answer on a return (docs/reviews/
  * 2026-10-emotional-depth.md): nothing about where anyone stood, what they wrote or what they did,
@@ -116,41 +100,46 @@ export function countMemory(id: string) {
  */
 export type Leaving = 'close';
 export function readTrace(): Leaving | null {
-  return readJson(STORAGE_KEYS.trace, (v) => (v && v.v === 1 && v.leaving === 'close' ? v.leaving : null), null);
+  return readJson(TRACE, (v) => (asObject(v)?.v === 1 && asObject(v)?.leaving === 'close' ? 'close' : null), null);
 }
 export function writeTrace(leaving: Leaving | null) {
-  safeSet(STORAGE_KEYS.trace, leaving ? JSON.stringify({ v: 1, leaving }) : null);
+  safeSet(TRACE, leaving ? JSON.stringify({ v: 1, leaving }) : null);
 }
 
+const HEART = 'hh.heart.v1';
 /**
  * What the last visit's heart left beside the room's first line (a phrase id; docs/reviews/
  * 2026-11-emotional-arc.md): one of the room's own lines, never anything the visitor did or wrote.
  * The Director checks it is one it knows. Versioned; anything unexpected reads as nothing.
  */
 export function readHeartAnswer(): string | null {
-  return readJson(STORAGE_KEYS.heart, (v) => (v && v.v === 1 && typeof v.answer === 'string' && /^[a-z-]{1,40}$/.test(v.answer) ? v.answer : null), null);
+  return readJson(HEART, (v) => {
+    const o = asObject(v);
+    return o?.v === 1 && typeof o.answer === 'string' && /^[a-z-]{1,40}$/.test(o.answer) ? o.answer : null;
+  }, null);
 }
 export function writeHeartAnswer(answer: string) {
-  safeSet(STORAGE_KEYS.heart, JSON.stringify({ v: 1, answer }));
+  safeSet(HEART, JSON.stringify({ v: 1, answer }));
+}
+
+const OPENING_SEEN = 'hh.opening-seen';
+/** The opening has been seen to its end before (a visit abandoned in the dark doesn't count). */
+export function readOpeningSeen(): boolean {
+  return safeGet(OPENING_SEEN) === '1';
+}
+export function writeOpeningSeen() {
+  safeSet(OPENING_SEEN, '1');
+}
+
+const TOUCH_HINT = 'hh.touch-hint';
+/** True the first time it is asked (on this device): the touch hint is shown once. */
+export function firstTouchHint(): boolean {
+  if (safeGet(TOUCH_HINT)) return false;
+  safeSet(TOUCH_HINT, '1');
+  return true;
 }
 
 /** Everything the room remembers about having been visited (preferences aside). */
 export function forgetVisits() {
-  for (const k of VISIT_KEYS) safeSet(k, null);
-}
-
-/** The opening has been seen to its end before (a visit abandoned in the dark doesn't count). */
-export function readOpeningSeen(): boolean {
-  return safeGet(STORAGE_KEYS.openingSeen) === '1';
-}
-export function writeOpeningSeen() {
-  safeSet(STORAGE_KEYS.openingSeen, '1');
-}
-
-/** The one-time hint that words and the chair can be touched has been shown on this device. */
-export function readTouchHintSeen(): boolean {
-  return safeGet(STORAGE_KEYS.touchHint) !== null;
-}
-export function writeTouchHintSeen() {
-  safeSet(STORAGE_KEYS.touchHint, '1');
+  for (const k of [VISITS, MEMORY_COUNTS, OPENING_SEEN, TRACE, HEART, TOUCH_HINT]) safeSet(k, null);
 }

@@ -1,41 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Lighting } from '../src/world/Lighting';
-import { ROOM } from '../src/core/room';
-import { LOOKS, lookFor, parseLook, neutralFor } from '../src/world/Style';
-import type { Environment } from '../src/core/environment';
-import { CALM_ENV, runLighting } from './helpers/lighting';
+import { LOOK, neutralFor, type Look } from '../src/world/Style';
 
-const env = CALM_ENV;
+/** The room before the look: every multiple 1, the light near-white. */
+const ORIGINAL: Look = { bounce: 1, area: 1, key: 1, cone: 1, glow: 1, warmth: 0, exposure: 1.05, vignette: 0.32, grain: 0.032, texture: 1, contact: 0, shadowSoft: 1.8, faint: 1, contrast: 0, stains: 0, aim: 0, spread: 0.95, panel: 1, vigLow: 0 };
+const LOOKS = { original: ORIGINAL, reference: LOOK };
+const lookFor = (name: 'original' | 'reference') => LOOKS[name];
+import type { Environment } from '../src/state/Director';
+
+const env = { lightIntensity: 1, lightWarmth: 0, shadowDrift: 0, chairGlow: 0.2 } as unknown as Environment;
 const settle = (l: Lighting, e = env) => {
-  runLighting(l, 40, 0, 20, new THREE.Vector3(), e);
+  const chair = new THREE.Vector3();
+  for (let t = 0; t < 40; t += 0.05) l.update(0.05, e, t, chair);
   return l;
 };
 
 describe('the room’s look', () => {
-  it('reference unless asked; subtle is halfway', () => {
-    expect(parseLook(null)).toBe('reference');
-    expect(parseLook('nonsense')).toBe('reference');
-    expect(parseLook('original')).toBe('original');
-    const s = lookFor('subtle');
-    for (const k of Object.keys(LOOKS.original) as (keyof typeof LOOKS.original)[]) {
-      expect(s[k]).toBeCloseTo((LOOKS.original[k] + LOOKS.reference[k]) / 2, 6);
-    }
-  });
-
-  it('original is the room’s light as it was', () => {
-    const l = new Lighting('low');
-    l.look = lookFor('original');
-    settle(l);
-    // The constants before the look existed: AREA 8, KEY 44, HEMI 1.15, and a near-white light,
-    // the first two compensated for the ceiling's height (they were set for 3.1 m).
-    const reach = (ROOM.height / 3.1) ** 2;
-    expect(l.area.intensity).toBeCloseTo(8 * reach, 3);
-    expect(l.key.intensity).toBeCloseTo(44 * reach, 3);
-    expect(l.hemi.intensity).toBeCloseTo(1.15, 3);
-    expect(l.key.color.getHexString()).toBe(new THREE.Color('#fff8ee').getHexString());
-  });
-
   it('the look belongs to the lit room: while the opening holds only the chair lit, it changes nothing, colour included', () => {
     const lit = (name: 'original' | 'reference') => {
       const l = new Lighting('low');
@@ -106,5 +87,44 @@ describe('the room’s look', () => {
     l.invalidateShadow();
     l.update(0.05, still, 30, chair, 0.3);
     expect(l.shadowDirty).toBe(true);
+  });
+
+  it('the light is slow to warm to a visitor and quick to cool, and the chair’s shadow goes with it', () => {
+    const l = settle(new Lighting('low'));
+    const chair = new THREE.Vector3();
+    /** How long until two thirds of the way to `to`. */
+    const takes = (to: number) => {
+      const from = l.key.color.r / l.key.color.b;
+      const end = new Lighting('low');
+      settle(end, { ...env, lightWarmth: to } as Environment);
+      const goal = end.key.color.r / end.key.color.b;
+      let t = 0;
+      for (; t < 60 && Math.abs(l.key.color.r / l.key.color.b - goal) > Math.abs(from - goal) / 3; t += 0.05) l.update(0.05, { ...env, lightWarmth: to } as Environment, 40 + t, chair);
+      return t;
+    };
+    const rest = l.keyWidth;
+    const warming = takes(0.6);
+    expect(warming).toBeGreaterThan(9);
+    settle(l, { ...env, lightWarmth: 0.6 } as Environment);
+    expect(l.keyWidth).toBeGreaterThan(rest);
+    const cooling = takes(-0.6);
+    expect(cooling).toBeLessThan(warming / 2);
+    settle(l, { ...env, lightWarmth: -0.6 } as Environment);
+    expect(l.keyWidth).toBeLessThan(rest);
+  });
+
+  it('the light the room gives back comes and goes with it: none while only the chair is lit, less in a dim, kept in a recoil of the chair’s', () => {
+    const l = settle(new Lighting('low'));
+    const chair = new THREE.Vector3();
+    const whole = l.fromKey.g, key = l.keyLevel;
+    expect(whole).toBeGreaterThan(0);
+    l.dimToChair(1, 7, 40, { delay: 0, fall: 0.9, rise: 5, key: 0.3 });
+    for (let t = 40; t < 41.5; t += 0.05) l.update(0.05, env, t, chair);
+    expect(l.keyLevel).toBeLessThan(key * 0.8);
+    expect(l.fromKey.g).toBeCloseTo(whole, 5);
+    Object.assign(l.score, { key: 0.45, area: 0 });
+    l.update(0.05, env, 60, chair);
+    expect(l.fromKey.g).toBe(0);
+    expect(l.fromPanel.g).toBe(0);
   });
 });

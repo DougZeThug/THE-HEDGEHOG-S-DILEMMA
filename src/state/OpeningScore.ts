@@ -12,12 +12,12 @@
  * inspected, tested and skipped. The App applies the levels to light, image and sound each
  * frame and performs the events once each. Time is wall-clock seconds since the tap.
  */
-import { PHRASE_IDS } from '../content/ids';
 
 export type Stage = 'title' | 'dark' | 'chair' | 'room' | 'writing' | 'voice' | 'handoff' | 'done';
 
 /** Everything the score holds, 0–1 unless noted. */
 export interface Levels {
+  /** Title card opacity. */
   title: number;
   /** The whole image covered in black. */
   black: number;
@@ -28,9 +28,8 @@ export interface Levels {
   glow: number;
   /** Key light's cone (radians): never narrower than a fixture's throw. */
   cone: number;
-  /** Ceiling panel brightness and the ceiling's stand-in bounce (Room.setLit). */
+  /** Ceiling panel brightness (Room.setLit). */
   panel: number;
-  ceiling: number;
   /** Extra darkening of the image (vignette and exposure) while the room is still dim. */
   dark: number;
   /** Room tone: the fixture's hum rises with its light; the air comes up with the walls. */
@@ -64,7 +63,7 @@ export interface Score {
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
 /** Value of a keyed track at `t` (eased between keys, held before the first and after the last). */
-function trackAt(keys: [number, number][], t: number): number {
+export function trackAt(keys: [number, number][], t: number): number {
   if (!keys.length) return 0;
   if (t <= keys[0][0]) return keys[0][1];
   for (let i = 1; i < keys.length; i++) {
@@ -90,7 +89,7 @@ export function stageAt(s: Score, t: number): Stage {
 }
 
 /** The levels the room has once the opening is over. */
-export const ROOM_LEVELS: Levels = { title: 0, black: 0, key: 0.85, area: 1, hemi: 1, glow: 1, cone: 1.0, panel: 1, ceiling: 1, dark: 0, hum: 1, vent: 1, look: 1, walk: 1 };
+export const ROOM_LEVELS: Levels = { title: 0, black: 0, key: 0.85, area: 1, hemi: 1, glow: 1, cone: 1.0, panel: 1, dark: 0, hum: 1, vent: 1, look: 1, walk: 1 };
 
 /**
  * The score for this visit. A first visit has the title; a phone's title is a second
@@ -112,7 +111,6 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
         glow: [[T + 1.2, 0], [T + 2.4, 0.5], [T + 4.4, 1]],
         cone: [[T + 2.4, 0.7], [T + 4.4, ROOM_LEVELS.cone]],
         panel: [[T + 0.4, 0], [T + 2.4, 0.12], [T + 4.4, 1]],
-        ceiling: [[T + 2.4, 0], [T + 4.4, 1]],
         dark: [[T + 0.4, 0.3], [T + 4.4, 0]],
         hum: [[T + 0.4, 0], [T + 2.4, 0.6], [T + 4.4, 1]],
         vent: [[T + 2.4, 0], [T + 4.4, 1]],
@@ -120,9 +118,9 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
         walk: [[T + 2.4, 0], [T + 2.5, 1]],
       },
       events: [
-        { at: 0, kind: 'prepare', phrases: [PHRASE_IDS.stay] },
+        { at: 0, kind: 'prepare', phrases: ['stay'] },
         { at: T + 0.3, kind: 'sound', key: 'sfx:switch', where: 'door', gain: 0.55, caption: '[a switch]' },
-        { at: T + 4.6, kind: 'write', phrase: PHRASE_IDS.stay, upto: 4, sound: 'sfx:graphite' },
+        { at: T + 4.6, kind: 'write', phrase: 'stay', upto: 4, sound: 'sfx:graphite' },
         { at: T + 8.5, kind: 'handoff' },
       ],
       handoff: T + 8.5,
@@ -151,7 +149,6 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
       // The fixture comes up quietly and stays below the chair until the room arrives: it is
       // the source, not the subject.
       panel: [[at(1.2), 0], [at(2.6), 0.08], [at(5.4), 0.12], [at(9.4), 1]],
-      ceiling: [[at(5.4), 0], [at(9.4), 1]],
       dark: [[at(1.2), 0.35], [at(5.4), 0.2], [at(9.4), 0]],
       hum: [[at(1.2), 0], [at(2.6), 0.35], [at(5.4), 0.6], [at(9.4), 1]],
       vent: [[at(5.4), 0], [at(9.4), 1]],
@@ -160,11 +157,11 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
     },
     events: [
       // In the dark, while the title holds: the first lines are made ready.
-      { at: 0.4, kind: 'prepare', phrases: [PHRASE_IDS.stay] },
+      { at: 0.4, kind: 'prepare', phrases: ['stay'] },
       // Someone has just got up from the chair; then the switch by the door.
       { at: at(0.1), kind: 'sound', key: 'sfx:chair-creak', where: 'chair', gain: 0.22, caption: '[a chair creaks]' },
       { at: at(1.0), kind: 'sound', key: 'sfx:switch', where: 'door', gain: 0.55, caption: '[a switch]' },
-      { at: at(8.6), kind: 'write', phrase: PHRASE_IDS.stay, upto: 4, sound: 'sfx:graphite' },
+      { at: at(8.6), kind: 'write', phrase: 'stay', upto: 4, sound: 'sfx:graphite' },
       // The laugh comes after the hand has stopped and the stop has been held (the App waits for
       // the hand: this is the earliest it may come).
       { at: at(13.0), kind: 'voice', phrase: 'crumbs', file: 'dialogue/crumbs--laughing.mp3', text: "You've got crumbs on you.", hand: 'crayon', afterStop: 2.0 },
@@ -175,7 +172,7 @@ export function openingScore(o: { returning: boolean; touch: boolean }): Score {
 }
 
 /** What the opening leaves behind, for the Director to know at the hand-off. */
-export const OPENING_WRITTEN = [PHRASE_IDS.stay];
+export const OPENING_WRITTEN = ['stay'];
 export const OPENING_SPOKEN = ['crumbs'];
 /** Left unfinished: "I wanted you to" — finished later by someone who stays with it, or never. */
-export const OPENING_UNFINISHED = [PHRASE_IDS.stay];
+export const OPENING_UNFINISHED = ['stay'];

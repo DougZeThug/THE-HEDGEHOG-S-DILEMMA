@@ -1,13 +1,12 @@
 import type { Dimension, Phase, Phrase, Surface, Tier } from '../content/types';
 import { DIMENSIONS } from '../content/types';
 import { PHRASES, PHRASE_BY_ID } from '../content/phrases';
-import { affinity } from '../content/affinity';
 import type { FieldValues } from './EmotionalField';
 import type { Memory } from './Memory';
 import type { Rng } from '../core/rng';
 
 /** What the room is "reaching for" given its field. */
-function desireVector(f: FieldValues, phase: Phase): Record<Dimension, number> {
+export function desireVector(f: FieldValues, phase: Phase): Record<Dimension, number> {
   const late = phase === 'transform' ? 1 : 0;
   return {
     happiness: f.warmth * 0.6 + f.relief * 0.3 + f.reminiscence * 0.3,
@@ -29,6 +28,18 @@ function desireVector(f: FieldValues, phase: Phase): Record<Dimension, number> {
   };
 }
 
+export function affinity(p: Phrase, d: Record<Dimension, number>): number {
+  let s = 0;
+  let w = 0;
+  for (const k of DIMENSIONS) {
+    const pw = p.dims[k] ?? 0;
+    if (!pw) continue;
+    s += pw * d[k];
+    w += pw;
+  }
+  return w > 0 ? s / Math.sqrt(w) : 0;
+}
+
 export const TIER_OPEN: Record<Phase, Tier[]> = {
   arrival: ['arrival', 'near'],
   familiar: ['arrival', 'near', 'familiar'],
@@ -38,7 +49,7 @@ export const TIER_OPEN: Record<Phase, Tier[]> = {
 
 export interface SelectQuery {
   /** Allowed tiers (defaults to those open in the phase, excluding still/annotation). */
-  tiers?: Tier[];
+  tiers?: Tier[] | undefined;
   surfaces?: Surface[];
   exclude?: Set<string>;
   /** Only phrases that can be voiced. */
@@ -47,7 +58,6 @@ export interface SelectQuery {
   bias?: (p: Phrase) => number;
   /** 0 = follow the field, 1 = go against it. */
   contrast?: number;
-  pool?: readonly Phrase[];
 }
 
 export interface SelectContext {
@@ -61,8 +71,6 @@ export interface SelectContext {
 }
 
 export class PhraseSelector {
-  temperature = 0.12;
-
   score(p: Phrase, ctx: SelectContext, q: SelectQuery = {}): number {
     const d = desireVector(ctx.field, ctx.phase);
     let max = 0;
@@ -74,7 +82,7 @@ export class PhraseSelector {
 
     const m = ctx.memory.strength;
     const dims = p.dims;
-    const kw = p.keywords ?? [];
+    const kw = p.keywords;
     if (m.hesitation > 0.3 && (kw.some((k) => /stay|close|leave|almost|come/.test(k)) || ((dims.desire ?? 0) >= 0.4 && (dims.fear ?? 0) >= 0.3)))
       s += 0.3 * m.hesitation;
     if (m.warmth > 0.3) s += 0.18 * m.warmth * ((dims.happiness ?? 0) + (dims.nostalgia ?? 0)) * 0.6;
@@ -87,8 +95,8 @@ export class PhraseSelector {
     for (const r of recent) {
       const rp = PHRASE_BY_ID.get(r);
       if (!rp) continue;
-      if (rp.echoes?.includes(p.id) || p.echoes?.includes(r)) s += 0.2;
-      if (rp.contradicts?.includes(p.id) || p.contradicts?.includes(r)) s += ctx.phase === 'arrival' || ctx.phase === 'familiar' ? 0.1 : 0.3;
+      if (rp.echoes.includes(p.id) || p.echoes.includes(r)) s += 0.2;
+      if (rp.contradicts.includes(p.id) || p.contradicts.includes(r)) s += ctx.phase === 'arrival' || ctx.phase === 'familiar' ? 0.1 : 0.3;
     }
 
     // Recency: the room avoids repeating itself.
@@ -99,26 +107,15 @@ export class PhraseSelector {
     return s;
   }
 
-  candidates(ctx: SelectContext, q: SelectQuery = {}): Phrase[] {
-    const tiers = q.tiers ?? TIER_OPEN[ctx.phase].filter((t) => t !== 'near');
-    const pool = q.pool ?? PHRASES;
-    return pool.filter(
-      (p) =>
-        tiers.includes(p.tier) &&
-        (!q.surfaces || q.surfaces.includes(p.surface)) &&
-        !(q.exclude && q.exclude.has(p.id)) &&
-        (!q.voiced || !!p.voice),
-    );
-  }
-
   /** Deterministic weighted choice among the best candidates. */
   select(ctx: SelectContext, q: SelectQuery = {}): Phrase | null {
-    const cands = this.candidates(ctx, q);
+    const tiers = q.tiers ?? TIER_OPEN[ctx.phase].filter((t) => t !== 'near');
+    const cands = PHRASES.filter((p) => tiers.includes(p.tier) && (!q.surfaces || q.surfaces.includes(p.surface)) && !q.exclude?.has(p.id) && (!q.voiced || !!p.voice));
     if (!cands.length) return null;
     const scored = cands.map((p) => ({ p, s: this.score(p, ctx, q) })).sort((a, b) => b.s - a.s || (a.p.id < b.p.id ? -1 : 1));
     const top = scored.slice(0, 8);
     const best = top[0].s;
-    const weights = top.map((x) => Math.exp((x.s - best) / this.temperature));
+    const weights = top.map((x) => Math.exp((x.s - best) / 0.12));
     const i = ctx.rng.weighted(weights);
     return i < 0 ? null : top[i].p;
   }

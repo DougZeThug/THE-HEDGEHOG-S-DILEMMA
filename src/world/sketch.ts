@@ -1,7 +1,7 @@
 import type { DrawingDef, DrawingStyle, Shape } from '../content/drawings';
-import { smoothstep } from '../core/math';
+import { smoothstep as smooth } from '../core/math';
 import { Rng, hashString } from '../core/rng';
-import { nearestFill } from './strokes';
+import { nearestFill, packInk } from './strokes';
 
 /**
  * Small drawings, made the way a hand makes them: strokes in order, each a wobbling line
@@ -48,9 +48,6 @@ const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: num
     const a = a0 + ((a1 - a0) * i) / n;
     return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];
   });
-
-/** Where the removed sheet was, in the sheet doodle's box (fractions): the lines stop dead at its edges. */
-const SHEET_CUT = { x0: 0.6, y1: 0.55 };
 
 /** The strokes of a drawing, in the order drawn (metres, y down). */
 function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
@@ -116,7 +113,7 @@ function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
       }
       const zig: P[] = [];
       for (let i = 0; i <= 9; i++) zig.push([w * (0.04 + i * 0.055), h * (i % 2 ? 0.66 : 0.82) + j(0.003)]);
-      // (Cut in pixels after baking, so each line stops dead at the edge: SHEET_CUT.)
+      // (Cut in pixels after baking, so each line stops dead at the edge: DrawingDef.sheet.)
       return [loops, coil, zig];
     }
     case 'chair': {
@@ -168,7 +165,7 @@ function shapeStrokes(shape: Shape, w: number, h: number, r: Rng): P[][] {
 // ───────────────────────────── baking ─────────────────────────────
 
 /** A drawing's texture data and timing: the writing's format (rows bottom-up, R time, A ink). */
-interface DrawingBake {
+export interface DrawingBake {
   data: Uint8Array<ArrayBuffer>;
   W: number;
   H: number;
@@ -190,7 +187,7 @@ const hash2 = (x: number, y: number, s: number) => {
 };
 /** Value noise at a cell size of `cell` px, for where an eraser has been. */
 function valueNoise(x: number, y: number, cell: number, s: number) {
-  const gx = x / cell, gy = y / cell, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = smoothstep(0, 1, gx - x0), fy = smoothstep(0, 1, gy - y0);
+  const gx = x / cell, gy = y / cell, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = smooth(0, 1, gx - x0), fy = smooth(0, 1, gy - y0);
   const a = hash2(x0, y0, s), b = hash2(x0 + 1, y0, s), c = hash2(x0, y0 + 1, s), d = hash2(x0 + 1, y0 + 1, s);
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
@@ -215,7 +212,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
     for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(H - 1, Math.ceil(cy + R)); y++) {
       for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(W - 1, Math.ceil(cx + R)); x++) {
         const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-        const cov = smoothstep(hw + soft, hw - soft, d) * a;
+        const cov = smooth(hw + soft, hw - soft, d) * a;
         if (cov <= 0.01) continue;
         const p = y * W + x;
         if (cov > alpha[p]) alpha[p] = cov;
@@ -227,7 +224,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
   for (const s0 of strokes) {
     if (s0.length < 2) continue;
     // No line goes where it was meant to: a slight bow, and ends that stop short or run on.
-    const s = s0.slice() as P[];
+    const s = s0.slice();
     // Never more than a centimetre past, so nothing runs off the bake's margin.
     const run = (a: P, b: P, f: number): P => {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -257,7 +254,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
       const x = s[i - 1][0] + (s[i][0] - s[i - 1][0]) * f + (wx(at * 60) - 0.5) * 2 * st.wobble + bend;
       const y = s[i - 1][1] + (s[i][1] - s[i - 1][1]) * f + (wy(at * 60) - 0.5) * 2 * st.wobble + bend * 0.6;
       // Pressure: lighter where the line starts and lifts, uneven along the way.
-      const p = Math.min(1, (0.55 + 0.45 * press(at * 40)) * smoothstep(0, 0.08, u) * (0.6 + 0.4 * smoothstep(1, 0.85, u)) * heavy);
+      const p = Math.min(1, (0.55 + 0.45 * press(at * 40)) * smooth(0, 0.08, u) * (0.6 + 0.4 * smooth(1, 0.85, u)) * heavy);
       const px = pad + x * k, py = pad + y * k;
       const hw = (st.width * k * (0.75 + 0.35 * p)) / 2;
       stamp(px, py, hw, 0.35 + 0.6 * p, start + u * dur, st.soft);
@@ -274,13 +271,14 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
   }
   const duration = Math.max(1e-3, words.length ? words[words.length - 1][1] : 0);
 
-  if (def.shape === 'sheet-doodle') {
-    const cx = pad + SHEET_CUT.x0 * wM * k, cy = pad + SHEET_CUT.y1 * hM * k;
+  if (def.sheet && def.at) {
+    // The sheet's lower left corner, in the bake's pixels (y down from the box's top).
+    const cx = pad + (def.sheet.u - def.sheet.w / 2 - (def.at[0] - wM / 2)) * k, cy = pad + (def.at[1] + hM / 2 - (def.sheet.v - def.sheet.h / 2)) * k;
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
         // Inside the sheet's corner (right of cx, above cy): nothing; a 0.7 px edge.
         const din = Math.min(x + 0.5 - cx, cy - (y + 0.5));
-        if (din > -0.7) alpha[y * W + x] *= smoothstep(0.7, -0.7, din);
+        if (din > -0.7) alpha[y * W + x] *= smooth(0.7, -0.7, din);
       }
   }
 
@@ -298,15 +296,15 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
       if (rub > 0) {
         // Rubbed in patches, in the direction an eraser goes: mostly gone where the noise is low.
         const n = valueNoise(x, y * 1.8, 9 * (k / 700) + 4, rubSeed) * 0.7 + valueNoise(x, y, 3, rubSeed + 1) * 0.3;
-        a *= 0.15 + 0.85 * smoothstep(rub - 0.12, rub + 0.12, n);
+        a *= 0.15 + 0.85 * smooth(rub - 0.12, rub + 0.12, n);
       }
       if (sw) {
         const vx = sw.bx - sw.ax, vy = sw.by - sw.ay;
-        const t = Math.max(0, Math.min(1, ((x - sw.ax) * vx + (y - sw.ay) * vy) / (vx * vx + vy * vy)));
-        const d = Math.hypot(x - (sw.ax + vx * t), y - (sw.ay + vy * t));
+        const along = Math.max(0, Math.min(1, ((x - sw.ax) * vx + (y - sw.ay) * vy) / (vx * vx + vy * vy)));
+        const d = Math.hypot(x - (sw.ax + vx * along), y - (sw.ay + vy * along));
         // Ragged at its edges, and lighter where the eraser lifted at the end.
         const edgeN = (valueNoise(x, y, 5, rubSeed + 2) - 0.5) * sw.half * 0.6;
-        const gone = smoothstep(sw.half + edgeN, sw.half * 0.55 + edgeN, d) * (0.6 + 0.4 * smoothstep(1, 0.7, t));
+        const gone = smooth(sw.half + edgeN, sw.half * 0.55 + edgeN, d) * (0.6 + 0.4 * smooth(1, 0.7, along));
         a *= 1 - 0.85 * gone;
       }
       alpha[p] = a;
@@ -315,15 +313,7 @@ export function bakeDrawing(def: DrawingDef): DrawingBake {
 
   // Everything unwritten takes the time of the nearest mark, so filtering never mixes a stroke with "never".
   nearestFill(time, W, H, new Int32Array(W * H));
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) {
-    const src = y * W, dst = (H - 1 - y) * W;
-    for (let x = 0; x < W; x++) {
-      const o = (dst + x) * 4;
-      data[o] = Math.round(Math.min(1, Math.max(0, time[src + x] / duration)) * 255);
-      data[o + 3] = Math.round(Math.min(1, alpha[src + x]) * 255);
-    }
-  }
+  const data = packInk(W, H, time, duration, (p) => Math.round(Math.min(1, alpha[p]) * 255));
   return { data, W, H, words, duration };
 }
 

@@ -1,12 +1,26 @@
 // Browser smoke test: builds nothing, expects a server at BASE (default: vite preview on 4173).
 // Usage: npm run build && npx vite preview --port 4173 & npm run smoke
+import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { BASE, launch } from './playtest/browser-lib.mjs';
+import { execSync } from 'node:child_process';
 
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require('playwright'));
+} catch {
+  const globalRoot = execSync('npm root -g').toString().trim();
+  ({ chromium } = require(`${globalRoot}/playwright`));
+}
+
+const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output';
 mkdirSync(OUT, { recursive: true });
 const errors = [];
-const browser = await launch();
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist'],
+});
 const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
@@ -18,7 +32,7 @@ const shot = async (name) => page.screenshot({ path: `${OUT}/${name}.png`, timeo
 const wait = (ms) => page.waitForTimeout(ms);
 const hh = (fn, arg) => page.evaluate(fn, arg);
 
-await page.goto(BASE + '?debug&seed=7');
+await page.goto(BASE + '?seed=7');
 await page.waitForFunction(() => !document.getElementById('enter').disabled, null, { timeout: 60000 });
 // Software GL compiles shaders on the first frames; give it a moment before the first capture.
 await page.evaluate(() => new Promise((r) => { let n = 0; const f = () => (++n > 5 ? r(null) : requestAnimationFrame(f)); requestAnimationFrame(f); }));
@@ -91,7 +105,7 @@ console.log('after stillness', JSON.stringify(still.snap.recent), 'peak dB', sti
 
 // Contribute.
 await page.keyboard.press('KeyT');
-await wait(300);
+await page.waitForFunction(() => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''));
 await page.keyboard.type('I miss who I used to be.');
 await page.keyboard.press('Enter');
 await hh(() => {

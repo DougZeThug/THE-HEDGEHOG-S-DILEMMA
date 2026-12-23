@@ -2,16 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { MEMORY_VOICES, chooseVoices, memoryLineKey, versionKeys, voicesId, withVoices } from '../src/content/memory-voices';
 import { MemoryDirector, type SceneState } from '../src/state/MemoryDirector';
-import { MemoryAudio } from '../src/memory/MemoryAudio';
+import { MemoryAudio, type MemoryAudioHost } from '../src/memory/MemoryAudio';
 import { MemoryPlaybackController } from '../src/memory/MemoryPlaybackController';
 import { FULL } from '../src/memory/compose';
 import type { CueSheet } from '../src/memory/cueSheet';
 import type { Marker, TimelineSource } from '../src/memory/types';
-import { FakeCtx, FakeSource } from './fakeAudio';
-import { fakeHost } from './helpers/memoryHost';
+import { FakeCtx, FakeNode, FakeSource } from './fakeAudio';
 import { VIGNETTES } from '../src/content/vignettes';
 import { SCENE_MEMORIES } from '../src/content/memories';
-import { MEMORIES } from '../src/memory/registry';
+import { MEMORIES } from '../src/memory/defs';
 import { BRIGHT_TAGS } from '../scripts/dialogue-lib.mjs';
 
 const DIRECTION = JSON.parse(readFileSync('src/content/vignettes.dialogue.json', 'utf8')) as {
@@ -115,6 +114,8 @@ describe('the painted memories\' voices, played', () => {
         expect(chooseVoices(m.id, variant, NONE)).toBe(a);
         expect(a === null).toBe(!m.variants[variant]);
       }
+    expect(chooseVoices('door', 'approach', NONE)).toBeNull();
+    expect(chooseVoices('woodland', 'afternoon', NONE)).toBeNull();
   });
 
   it('lays its lines into the memory\'s own cue sheet and markers, captioned as speech by side', () => {
@@ -127,10 +128,9 @@ describe('the painted memories\' voices, played', () => {
           const voices = markers.filter((x) => x.label.startsWith('voice:'));
           expect(voices.length).toBe(v.beats.length);
           for (const mk of voices) {
-            const cue = out.cues[mk.label];
+            const cue = out.cues[mk.label as `voice:${string}`];
             expect(cue, mk.label).toBeDefined();
             expect(cue.text?.length).toBeGreaterThan(0);
-            expect(cue.cutOnInterrupt).toBe(true);
             expect(cue.asset.startsWith(`vig:${m.id}:`)).toBe(true);
             if (Object.keys(m.speakers).length > 1) expect(cue.side).toMatch(/left|right/);
           }
@@ -158,7 +158,8 @@ describe('the painted memories\' voices, played', () => {
       const base = (o: Partial<SceneState>): SceneState => ({ now: 30, visible: (id) => id === 'cereal', gazeId: null, gazeFor: 0, free: true, otherMemory: false, departing: false, ...o });
       m.tapped('cereal');
       const st = m.update(base({ now: 32.1 }));
-      return st ? { start: st, active: m.active } : null;
+      return st?.type === 'memory-scene' ? { start: st, active: m.active } : null;
+
     };
     // Nothing kept (or nothing said): wordless, to the Director as to the App.
     for (const r of [begin(new Set()), begin(null)]) {
@@ -183,8 +184,8 @@ describe('the painted memories\' voices, interrupted', () => {
     cues: {
       'music:radio': { asset: 'radio', gainDb: -18, place: { u: 0.4, v: 0, d: 0.8 }, fadeIn: 1.5, fadeOut: 4 },
       'sfx:eating': { asset: 'eating', gainDb: 0, place: { u: 0, v: -0.25, d: 0.5 } },
-      'voice:my-bowl@0': { asset: 'a', gainDb: -3, place: { u: -0.08, v: -0.15, d: 0.8 }, text: "That's my bowl.", side: 'left', cutOnInterrupt: true },
-      'voice:clean-one@1': { asset: 'b', gainDb: -3, place: { u: 0.13, v: -0.15, d: 0.8 }, text: "It's the clean one.", side: 'right', cutOnInterrupt: true },
+      'voice:my-bowl@0': { asset: 'a', gainDb: -3, place: { u: -0.08, v: -0.15, d: 0.8 }, text: "That's my bowl.", side: 'left' },
+      'voice:clean-one@1': { asset: 'b', gainDb: -3, place: { u: 0.13, v: -0.15, d: 0.8 }, text: "It's the clean one.", side: 'right' },
       'sfx:laugh': { asset: 'laugh', gainDb: -12, place: { u: 0.02, v: -0.15, d: 0.9 } },
     },
   };
@@ -200,7 +201,11 @@ describe('the painted memories\' voices, interrupted', () => {
   /** Played a frame at a time; paused at `pause[0]` for `pause[1]` s, or let go there. */
   async function play(o: { pause?: [number, number]; release?: [number, 'look-away' | 'switch'] }) {
     const ctx = new FakeCtx();
-    const host = fakeHost(ctx, lengths);
+    const host: MemoryAudioHost = {
+      ctx: ctx as unknown as BaseAudioContext, out: new FakeNode(ctx) as unknown as AudioNode,
+      load: async (asset) => ({ duration: lengths[asset] }) as AudioBuffer, impulse: () => ({}) as AudioBuffer,
+      intensity: 1, where: () => [0, 0, 0],
+    };
     const audio = new MemoryAudio(host, sheet, markers);
     const timeline: TimelineSource = { sections: { active: 5.5, exit: 22, residue: 28, end: 32 }, markers, at: () => ({}), dispose() {} };
     const c = new MemoryPlaybackController({ timeline, audio, weights: FULL, reduced: false, entrance: 2, sways: [], exit: 2.4, maxHold: 22, tail: 3, living: false });

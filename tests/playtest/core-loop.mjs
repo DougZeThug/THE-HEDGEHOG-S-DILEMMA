@@ -3,19 +3,29 @@
 // room did in answer: every cue with its wall-clock and room time, the light on the chair (its key
 // level and warmth) and the room tone, a screenshot a moment after each act.
 //
-//   BASE=http://localhost:4173/ OUT=dir node tests/playtest/core-loop.mjs   (EXP=name,… for a future `?exp=`)
+//   BASE=http://localhost:4173/ OUT=dir node tests/playtest/core-loop.mjs
 //
 // Software rendering runs at about 10–18 fps here: room time runs slower than the clock, so read
 // timings as upper bounds; what was emitted, and in what order, is what this shows.
+import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { BASE, launch } from './browser-lib.mjs';
+import { execSync } from 'node:child_process';
 
-const EXP = process.env.EXP ?? '';
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require('playwright'));
+} catch {
+  ({ chromium } = require(`${execSync('npm root -g').toString().trim()}/playwright`));
+}
+const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output/core-loop/observed';
 const SEED = process.env.SEED ?? '7';
 mkdirSync(OUT, { recursive: true });
 
-const browser = await launch({
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist'],
 });
 // Small and at low quality: software rendering is the bottleneck, and room time only runs as fast as frames come.
 try {
@@ -32,7 +42,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hh = (fn, arg) => page.evaluate(fn, arg);
 
-await page.goto(`${BASE}?seed=${SEED}${EXP ? `&exp=${EXP}` : ''}`);
+await page.goto(`${BASE}?seed=${SEED}`);
 await page.waitForFunction(() => !document.getElementById('enter').disabled, null, { timeout: 90000 });
 await page.click('#enter');
 // Let the opening run to its hand-off (a real visitor sees it); skip if it is slow here.
@@ -173,7 +183,7 @@ for (const a of acts) {
   console.log(`${a.padEnd(36)} key ${r('key')}  warmth ${r('warm')}  cold ${r('cold')}  warm+ ${r('warmX')}  hum ${r('hum')}  fps ${xs[0].fps}`);
 }
 console.log(`errors: ${errors.length}${errors.length ? '\n' + errors.join('\n') : ''}`);
-writeFileSync(`${OUT}/core-loop.json`, JSON.stringify({ exp: EXP, timeline, errors }, null, 1));
+writeFileSync(`${OUT}/core-loop.json`, JSON.stringify({ timeline, errors }, null, 1));
 } finally {
   await browser.close();
 }

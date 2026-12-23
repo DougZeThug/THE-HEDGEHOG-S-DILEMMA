@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep } from '../core/math';
 
 /**
  * A memory intruding on the room as light: late-afternoon sun through a window that isn't
@@ -14,10 +15,38 @@ import * as THREE from 'three';
  * It has no clock of its own: the Director's cue starts it, and it is evaluated against the
  * scene's time each frame, like the room's other light changes (Lighting.dimToChair).
  */
-const VERT = /* glsl */ `
+export const QUAD_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `;
+
+/**
+ * Light laid flush on a wall (hidden until placed): a quad that brightens what is already there,
+ * dst × (1 + src), drawn into the scene's linear target before tone mapping, so it brightens on
+ * any target, float or 8-bit.
+ */
+export function lightQuad(name: string, uniforms: Record<string, THREE.IUniform>, fragmentShader: string): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: QUAD_VERT,
+    fragmentShader,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  mesh.renderOrder = 4;
+  mesh.visible = false;
+  mesh.name = name;
+  return mesh;
+}
+
 const FRAG = /* glsl */ `
   uniform float uEnv, uGain, uShear, uSlide, uTransom, uMullion;
   uniform vec2 uSize, uPane;
@@ -51,8 +80,7 @@ const SHEAR = 0.55;
 const SLIDE = 0.04;
 
 export class MemoryLight {
-  readonly mesh: THREE.Mesh;
-  private uniforms = {
+  private readonly uniforms = {
     uEnv: { value: 0 },
     /** How much brighter the lit plaster gets, in linear light before tone mapping (about 3000 K). */
     uGain: { value: 0.6 },
@@ -69,35 +97,7 @@ export class MemoryLight {
   /** Gentle intensity keeps it fainter. */
   strength = 1;
 
-  constructor() {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: this.uniforms,
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      // dst * (1 + src): the plaster, ink and shadow already there, brightened by the light.
-      blending: THREE.CustomBlending,
-      blendEquation: THREE.AddEquation,
-      blendSrc: THREE.DstColorFactor,
-      blendDst: THREE.OneFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
-      blendDstAlpha: THREE.OneFactor,
-      toneMapped: false,
-    });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    this.mesh.renderOrder = 4;
-    this.mesh.visible = false;
-    this.mesh.name = 'memory-light';
-  }
-
-  /** The tuning that can be changed live (the ?tune panel). */
-  get gain() {
-    return this.uniforms.uGain.value;
-  }
-  set gain(v: number) {
-    this.uniforms.uGain.value = v;
-  }
+  readonly mesh = lightQuad('memory-light', this.uniforms, FRAG);
 
   /**
    * Lay the light on a wall: `parent` is the wall's writing group; (x, y) the centre of the line
@@ -108,23 +108,11 @@ export class MemoryLight {
    */
   start(parent: THREE.Object3D, x: number, y: number, lineW: number, lineH: number, minX: number, maxX: number, maxY: number, cue: { attack: number; hold: number; release: number }, now: number, delay = 0.8) {
     const paneW = Math.max(0.5, lineW / 2 + 0.1);
-    this.uniforms.uPane.value.set(paneW, PANE_H);
-    this.uniforms.uTransom.value = PANE_H * 0.6;
-    this.uniforms.uMullion.value = 0.15;
-    // Room for the slant, the slide and the faint warmth round it.
-    const w = (paneW + PANE_H * SHEAR) * 2 * 2.4 + SLIDE;
-    const h = PANE_H * 2 * 2.4;
-    const top = y + lineH / 2;
-    const cy = Math.min(top + 0.08 - this.uniforms.uTransom.value, maxY - PANE_H - 0.09);
+    const transom = PANE_H * 0.6;
+    const cy = Math.min(y + lineH / 2 + 0.08 - transom, maxY - PANE_H - 0.09);
     // Not past the corners: the lit pane stays on this wall.
     const reach = paneW + PANE_H * SHEAR + 0.05;
-    const cx = THREE.MathUtils.clamp(x, minX + reach, maxX - reach);
-    parent.add(this.mesh);
-    this.mesh.position.set(cx, cy, 0.006);
-    this.mesh.scale.set(w, h, 1);
-    this.uniforms.uSize.value.set(w, h);
-    this.run = { start: now + delay, attack: cue.attack, hold: cue.hold, release: cue.release };
-    this.mesh.visible = true;
+    this.startPane(parent, THREE.MathUtils.clamp(x, minX + reach, maxX - reach), cy, paneW, PANE_H, transom, 0.15, cue, now, delay);
   }
 
   /**
@@ -137,6 +125,7 @@ export class MemoryLight {
     this.uniforms.uPane.value.set(halfW, halfH);
     this.uniforms.uTransom.value = transom;
     this.uniforms.uMullion.value = mullion;
+    // Room for the slant, the slide and the faint warmth round it.
     const w = (halfW + halfH * SHEAR) * 2 * 2.4 + SLIDE;
     const h = halfH * 2 * 2.4;
     parent.add(this.mesh);
@@ -153,7 +142,6 @@ export class MemoryLight {
     if (!r) return 0;
     const t = now - r.start;
     if (t < 0) return (this.uniforms.uEnv.value = 0);
-    const s = (x: number) => x * x * (3 - 2 * x);
     // Under reduced motion it comes and goes more slowly and does not slide: light, not movement.
     const attack = this.reducedMotion ? Math.max(r.attack, 4) : r.attack;
     const end = attack + r.hold + r.release;
@@ -163,7 +151,7 @@ export class MemoryLight {
       this.uniforms.uEnv.value = 0;
       return 0;
     }
-    const env = t < attack ? s(Math.min(1, t / attack)) : t < attack + r.hold ? 1 : s(Math.max(0, (end - t) / r.release));
+    const env = smoothstep(0, 1, t / Math.max(attack, 1e-6)) * smoothstep(0, 1, (end - t) / r.release);
     this.uniforms.uEnv.value = env * this.strength;
     this.uniforms.uSlide.value = this.reducedMotion ? 0 : SLIDE * (t / end - 0.5);
     return env;

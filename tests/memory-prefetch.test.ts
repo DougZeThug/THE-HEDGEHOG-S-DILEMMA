@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { WOODLAND } from '../src/memory/memories/woodland';
+import { WOODLAND } from '../src/memory/defs';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('a memory armed ahead', () => {
-  // (They had waited until it began: QA, 2026-10-19.)
-  it('fetches its recordings with its art, so beginning it waits on decoding only', async () => {
+  it('fetches its recordings with its art, so beginning it waits on decoding only (QA, 2026-10-19: they had waited until it began)', async () => {
     const asked: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => {
       asked.push(url);

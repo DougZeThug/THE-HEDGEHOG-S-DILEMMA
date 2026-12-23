@@ -8,14 +8,27 @@
 // containers) absolute frame times are meaningless; counts (programs, textures, draw calls),
 // memory, startup ordering and relative changes between two runs on the same machine are not.
 // A real GPU run is the same command against a real browser (CHROMIUM_PATH, HEADED=1).
+import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { BASE, devices, launch } from './browser-lib.mjs';
+import { execSync } from 'node:child_process';
 
+const require = createRequire(import.meta.url);
+let chromium, devices;
+try {
+  ({ chromium, devices } = require('playwright'));
+} catch {
+  ({ chromium, devices } = require(`${execSync('npm root -g').toString().trim()}/playwright`));
+}
+const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output/perf/run';
 const SAMPLE_S = Number(process.env.SAMPLE_S ?? 8);
 mkdirSync(OUT, { recursive: true });
 
-const browser = await launch({ headless: !process.env.HEADED });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  headless: !process.env.HEADED,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
+});
 
 const stats = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -78,9 +91,9 @@ const gpu = (page) =>
         if (a.__recent.length > 30) a.__recent.shift();
       };
     }
-    // The composer's targets too: two RGBA16F colour buffers, and MSAA storage when sampling.
+    // The targets too: RGBA16F colour buffers, and MSAA storage when sampling.
     const comp = a.post.composer;
-    for (const rt of [comp.renderTarget1, comp.renderTarget2]) {
+    for (const rt of [comp.renderTarget1, comp.renderTarget2, ...(a.post.drawn ? [a.post.drawn] : [])]) {
       const px = rt.width * rt.height;
       texBytes += px * 8 * Math.max(1, rt.samples || 0);
     }

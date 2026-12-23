@@ -1,6 +1,6 @@
 // A film of the woodland memory for the artist to review (docs/reviews/2026-10-woodland.md).
 // Software GL can't play it in real time, so every frame is the memory held at its exact
-// position (the controller's scrub, as the editor does: the same values as played), captured,
+// position (the controller's scrub: the same values as played), captured,
 // then joined with the memory's own sound (mixed offline: tests/playtest/woodland-audio.ts).
 //
 //   npm run build && npx vite preview --port 4173 &
@@ -8,10 +8,18 @@
 //
 // Slow under software GL (seconds a frame): it can be recorded in parts, START to END seconds
 // (START=0 END=27, then START=27, which joins the film when it reaches the end).
-import { execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdirSync, rmSync, existsSync, writeFileSync, copyFileSync } from 'node:fs';
-import { BASE, devices, launch } from './browser-lib.mjs';
+import { execSync } from 'node:child_process';
 
+const require = createRequire(import.meta.url);
+let chromium, devices;
+try {
+  ({ chromium, devices } = require('playwright'));
+} catch {
+  ({ chromium, devices } = require(`${execSync('npm root -g').toString().trim()}/playwright`));
+}
+const BASE = process.env.BASE ?? 'http://localhost:4173/';
 // 12 a second: the memory's own drawings are on twos (12 a second); encoded at 24.
 const FPS = Number(process.env.FPS ?? 12);
 const PROFILE = process.env.PROFILE ?? 'desktop';
@@ -27,7 +35,9 @@ const frames = `${OUT}/frames-${PROFILE}-${VARIANT}`;
 if (START === 0 && END === LAST) rmSync(frames, { recursive: true, force: true });
 mkdirSync(frames, { recursive: true });
 
-const browser = await launch({
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 const opts = PROFILE === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: W, height: H } };
 const page = await browser.newPage(opts);

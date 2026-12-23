@@ -1,4 +1,4 @@
-import type { Phase } from '../content/types';
+import { PHASES, type Phase } from '../content/types';
 import type { VisitorModel } from './VisitorModel';
 import type { Memory } from './Memory';
 import type { Engagement } from './Engagement';
@@ -21,18 +21,6 @@ const PHASE_GATES: Record<Exclude<Phase, 'arrival'>, { depth: number; floor: num
   transform: { depth: 45, floor: 100, fallback: 300 },
 };
 
-const PHASE_ORDER: readonly Phase[] = ['arrival', 'familiar', 'contradiction', 'transform'];
-
-/** Whether the visit has reached `min` (the room contradicts itself from `contradiction` on). */
-export function phaseAtLeast(phase: Phase, min: Phase): boolean {
-  return PHASE_ORDER.indexOf(phase) >= PHASE_ORDER.indexOf(min);
-}
-
-/** How far the visit has turned: 0 before the room contradicts itself, half then, 1 in the last phase. */
-export function lateness(phase: Phase): 0 | 0.5 | 1 {
-  return phase === 'transform' ? 1 : phase === 'contradiction' ? 0.5 : 0;
-}
-
 export class PhaseTracker {
   phase: Phase = 'arrival';
   changedAt = 0;
@@ -41,8 +29,8 @@ export class PhaseTracker {
     const t = v.t;
     // A formed motif is the room recognising a pattern: it counts toward depth.
     const depth = e.depth + m.formed.size * 2;
-    const next: Phase | null = this.phase === 'arrival' ? 'familiar' : this.phase === 'familiar' ? 'contradiction' : this.phase === 'contradiction' ? 'transform' : null;
-    if (!next) return null;
+    const next = PHASES[PHASES.indexOf(this.phase) + 1];
+    if (!next || next === 'arrival') return null;
     const g = PHASE_GATES[next];
     // Each phase also lasts a little while before the next can open.
     const settled = t - this.changedAt >= (next === 'familiar' ? 0 : 20);

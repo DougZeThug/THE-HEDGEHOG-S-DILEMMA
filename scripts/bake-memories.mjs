@@ -1,5 +1,5 @@
 /**
- * Bake the memories' code-painted stand-in layers (src/memory/paint) to WebP files, in a real
+ * Bake the memories' code-painted stand-in layers (scripts/paint) to WebP files, in a real
  * browser canvas (Playwright's Chromium), so the shipped app never carries the painters.
  *
  *   npm run bake:memories [-- --only=cereal]
@@ -23,7 +23,7 @@ const only = args.only ? args.only.split(',') : null;
 const VARIANTS = { cereal: ['first', 'later'], bedroom: ['morning', 'dusk'], door: ['passing', 'approach'] };
 const SIZES = { '': 1200, '@low': 768 };
 
-const bundle = await build({ entryPoints: [join(ROOT, 'src/memory/paint/index.ts')], bundle: true, write: false, format: 'iife', globalName: 'Painters', target: 'es2020' });
+const bundle = await build({ entryPoints: [join(ROOT, 'scripts/paint/index.ts')], bundle: true, write: false, format: 'iife', globalName: 'Painters', target: 'es2020' });
 const browser = await chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH ? {} : {});
 const page = await browser.newPage();
 await page.setContent('<!doctype html><html><body></body></html>');

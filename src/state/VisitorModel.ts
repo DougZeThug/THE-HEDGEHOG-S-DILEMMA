@@ -27,7 +27,7 @@ export interface VisitorInput {
    * Moved by a memory (its way in, its carry), not by themselves: not counted as walking or
    * looking (the room must not take the memory's own move for the visitor's restlessness).
    */
-  carried?: boolean;
+  carried?: boolean | undefined;
 }
 
 /**
@@ -37,7 +37,7 @@ export interface VisitorInput {
  */
 export const ENCOUNTER = { settle: 1.8, apart: 10 };
 
-interface EncounterRecord {
+export interface EncounterRecord {
   count: number;
   startedAt: number;
   /** Last moment attention rested on it. */
@@ -46,14 +46,14 @@ interface EncounterRecord {
   open: boolean;
 }
 
-const BANDS = {
+export const BANDS = {
   near: 1.15,
   /** Must go past this after being near to count as a withdrawal. */
   withdraw: 2.1,
   far: 2.6,
 };
 
-interface ApproachRecord {
+export interface ApproachRecord {
   enteredAt: number;
   leftAt: number | null;
   dwell: number;
@@ -74,8 +74,8 @@ export class VisitorModel {
   x = 0;
   z = 2.4;
   distance = 2.4;
-  /** Smoothed distance (slow), for the field. */
-  distanceSlow = 2.4;
+  /** How far the view turned on the last tick (radians). */
+  yawStep = 0;
   speed = 0;
   /** Seconds without translation. */
   stillFor = 0;
@@ -107,7 +107,6 @@ export class VisitorModel {
 
   gazeId: string | null = null;
   gazeFor = 0;
-  gazeChair = false;
   gazeChairFor = 0;
   /** Seconds the chair has been out of the view (more than ~50° from where they face). */
   chairOutOfViewFor = 0;
@@ -131,7 +130,7 @@ export class VisitorModel {
   }
   private initialised = false;
   /** The last second of where they were (which way they were going as they came near the chair). */
-  private trail: { t: number; jump: boolean; x: number; z: number }[] = [];
+  private readonly trail: { t: number; jump: boolean; x: number; z: number }[] = [];
   private stopRun = 0;
 
   update(dt: number, inp: VisitorInput): void {
@@ -141,7 +140,7 @@ export class VisitorModel {
       this.z = inp.z;
       this.lastYaw = inp.yaw;
       this.lastPitch = inp.pitch;
-      this.distance = this.distanceSlow = Math.hypot(inp.x, inp.z);
+      this.distance = Math.hypot(inp.x, inp.z);
       this.initialised = true;
     }
     const dx = inp.x - this.x;
@@ -156,7 +155,8 @@ export class VisitorModel {
     let dyaw = inp.yaw - this.lastYaw;
     while (dyaw > Math.PI) dyaw -= Math.PI * 2;
     while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    const look = inp.carried ? 0 : Math.abs(dyaw) + Math.abs(inp.pitch - this.lastPitch);
+    this.yawStep = Math.abs(dyaw);
+    const look = inp.carried ? 0 : this.yawStep + Math.abs(inp.pitch - this.lastPitch);
     this.lastYaw = inp.yaw;
     this.lastPitch = inp.pitch;
     this.lookActivity = approach(this.lookActivity, dt > 0 ? look / dt : 0, dt, 0.6);
@@ -181,7 +181,6 @@ export class VisitorModel {
 
     // Distance to chair and approach/withdraw cycles (hysteresis).
     this.distance = Math.hypot(inp.x, inp.z);
-    this.distanceSlow = approach(this.distanceSlow, this.distance, dt, 4);
     this.trail.push({ t: this.t, jump: step > 0.4 || !!inp.carried, x: inp.x, z: inp.z });
     while (this.trail.length && this.t - this.trail[0].t > 1) this.trail.shift();
 
@@ -233,11 +232,13 @@ export class VisitorModel {
       if (this.distance > BANDS.far) this.totalFar += dt;
     }
 
+    // Surfaces
     if (inp.nearSurface) {
       this.surfaceDwell[inp.nearSurface] += dt;
       if (this.surfaceDwell[inp.nearSurface] > 2) this.surfacesVisited.add(inp.nearSurface);
     }
 
+    // Attention
     if (inp.gazePhraseId && inp.gazePhraseId === this.gazeId) this.gazeFor += dt;
     else {
       this.gazeId = inp.gazePhraseId;
@@ -291,8 +292,8 @@ export class VisitorModel {
       const inView = n < 0.6 || (fx * -inp.x + fz * -inp.z) / n > Math.cos((50 * Math.PI) / 180);
       this.chairOutOfViewFor = inView ? 0 : this.chairOutOfViewFor + dt;
     }
-    this.gazeChair = inp.gazeChair;
   }
+
 
   /**
    * Moving toward the chair (`sign` 1) or straight away from it (−1): the last half-second's travel

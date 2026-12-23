@@ -1,13 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { PHRASES } from '../src/content/phrases';
-import { layoutPhrases, layoutOf, overlaps, surfaceSize, RESERVED, SurfaceLayout, drawingSpots, type Placement } from '../src/world/layout';
+import { layoutPhrases, overlaps, surfaceSize, RESERVED, SurfaceLayout, drawingSpots, type Placement } from '../src/world/layout';
 import { DRAWINGS } from '../src/content/drawings';
 import { Rng } from '../src/core/rng';
-import { measure } from './helpers/measure';
 
+// Approximate text metrics (the browser uses real font measurement).
+const SZ: Record<string, number> = { xs: 0.13, s: 0.17, m: 0.22, l: 0.31, xl: 0.53 };
+const measure = (p: (typeof PHRASES)[number]) => {
+  const w = Math.min(2.6, p.text.length * 0.034 * (SZ[p.size] / 0.17));
+  return { w, h: SZ[p.size] * Math.ceil((p.text.length * 0.034 * (SZ[p.size] / 0.17)) / 2.6) };
+};
 
 describe('wall layout', () => {
-  const m = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
+  const m = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values()).placements;
   it('places every placeable phrase inside its surface', () => {
     for (const p of PHRASES) {
       if (p.tier === 'annotation') continue;
@@ -35,7 +40,7 @@ describe('wall layout', () => {
     }
   });
   it('is deterministic', () => {
-    const m2 = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
+    const m2 = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values()).placements;
     for (const [id, pl] of m) expect(m2.get(id)).toEqual(pl);
   });
   it('finds a place beside a phrase for annotations', () => {
@@ -47,7 +52,7 @@ describe('wall layout', () => {
   });
 });
 
-describe('a line under another, inside a place on its wall (the line where the painting was)', () => {
+describe('a line under another, inside a place on its wall (the line where the painting was: decisions 122, 133, 137, 141)', () => {
   const W = 1.11, H = 0.17; // "we had all afternoon" in the pencil at s
   const inside = (r: { u: number; v: number; w: number; h: number }, z: { u: number; v: number; w: number; h: number }) =>
     r.u - r.w / 2 >= z.u - z.w / 2 - 1e-9 && r.u + r.w / 2 <= z.u + z.w / 2 + 1e-9 && r.v - r.h / 2 >= z.v - z.h / 2 - 1e-9 && r.v + r.h / 2 <= z.v + z.h / 2 + 1e-9;
@@ -142,8 +147,7 @@ describe('a line under another, inside a place on its wall (the line where the p
     let written = 0, tried = 0;
     for (const surface of ['north', 'east', 'south', 'west'] as const)
       for (let i = 0; i < 15; i++) {
-        const lay = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS));
-        const layout = layoutOf(lay);
+        const { placements: lay, layout } = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values());
         const size = surfaceSize(surface);
         // The woodland's line, written near where the visitor looks (as WallText.write's `near`).
         const rect = layout.findIn(surface, 0.9, 0.17, [(0.6 + (i / 14) * (size.w - 1.2)) / size.w - 0.08, (0.6 + (i / 14) * (size.w - 1.2)) / size.w + 0.08], [1.1 + (i % 3) * 0.35, 1.6 + (i % 3) * 0.35], 0.03, 200)

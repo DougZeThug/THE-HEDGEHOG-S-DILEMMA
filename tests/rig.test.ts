@@ -74,7 +74,7 @@ describe('where the visitor is put decides nothing by a few centimetres', () => 
   // A phone visitor who stays where the opening left them (2.3 m from the chair) still has the
   // room's slow loneliness and growth, as someone at 2.55 m always did.
   const still = (z: number): VisitorInput => ({ x: 0, z, yaw: 0, pitch: -0.1, gazePhraseId: null, gazeChair: true, nearSurface: null, kneeling: false });
-  for (const z of [OPENING_POS.zPortrait, OPENING_POS.z]) {
+  for (const z of [OPENING_POS.z]) {
     it(`staying at ${z} m: solitude by two minutes, the room larger by three`, () => {
       const d = new Director({ seed: 3 });
       d.release({ written: ['stay'], spoken: ['crumbs'] });

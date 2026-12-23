@@ -1,35 +1,26 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { Voices } from '../src/audio/Voices';
-import type { AudioEngine } from '../src/audio/AudioEngine';
 
 // The room's voices say when they will have finished, so that a memory can wait for them
 // (App.playVignette): wordless ones too, a hum or a breath is as audible as a sentence.
 
-/** An audio engine that accepts every Web Audio call and sounds nothing. */
-const anything = (): unknown => new Proxy(function () {}, { get: (_t, k) => (k === 'then' ? undefined : k === Symbol.toPrimitive ? () => 0 : anything()), apply: () => anything(), set: () => true });
-const silentEngine = () => new Proxy({ intensity: 1, isMuted: true, vol: 0 } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : anything()) }) as unknown as AudioEngine;
-
 describe('when the room is still sounding a voice', () => {
-  const place = { kind: 'beyond' } as never;
-  // A browser without speech synthesis.
-  beforeEach(() => void vi.stubGlobal('window', {}));
-  afterEach(() => void vi.unstubAllGlobals());
-  const sounding = async (kind: 'whisper' | 'hum', text: string | null) => {
-    const voices = new Voices(silentEngine());
-    const before = performance.now() / 1000;
-    const played = await voices.playLine(kind, text, place, 1);
-    return { played, held: voices.busyUntil - before };
+  const voices = () => {
+    const v = new Voices({ intensityGain: () => 1 } as never);
+    (v as unknown as { voice: () => Promise<{ duration: number }> }).voice = async () => ({ duration: 6 });
+    return v;
   };
+  const place = { nowhere: true } as const;
 
-  it('a spoken line holds it for as long as the line lasts', async () => {
-    const { played, held } = await sounding('whisper', 'hello');
-    expect(played.duration).toBeGreaterThan(0);
-    expect(held).toBeGreaterThanOrEqual(played.duration);
+  it('a spoken line holds it', async () => {
+    const v = voices();
+    await v.playLine('whisper' as never, 'hello', place, 1);
+    expect(v.busyUntil - performance.now() / 1000).toBeGreaterThan(5);
   });
 
   it('a wordless voice (a hum, a breath) holds it too', async () => {
-    const { played, held } = await sounding('hum', null);
-    expect(played.duration).toBeGreaterThan(0);
-    expect(held).toBeGreaterThanOrEqual(played.duration);
+    const v = voices();
+    await v.playLine('hum' as never, null, place, 1);
+    expect(v.busyUntil - performance.now() / 1000).toBeGreaterThan(5);
   });
 });

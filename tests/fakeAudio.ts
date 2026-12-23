@@ -41,7 +41,9 @@ export class FakeParam {
 }
 export class FakeNode {
   out = new Set<FakeNode>();
-  constructor(public ctx: FakeCtx) {
+  public ctx: FakeCtx;
+  constructor(ctx: FakeCtx) {
+    this.ctx = ctx;
     ctx.nodes.add(this);
   }
   connect(n: FakeNode) {
@@ -74,16 +76,11 @@ export class FakeCtx {
   state: 'running' | 'suspended' = 'running';
   nodes = new Set<FakeNode>();
   sources: FakeSource[] = [];
-  /** Each source's own gain (the one made just after it), kept: a source that has ended is disconnected. */
-  gains = new Map<FakeSource, FakeParam>();
-  private lastSource: FakeSource | null = null;
   createBufferSource() {
-    return (this.lastSource = new FakeSource(this));
+    return new FakeSource(this);
   }
   createGain() {
-    const g = Object.assign(new FakeNode(this), { gain: new FakeParam() });
-    if (this.lastSource && !this.gains.has(this.lastSource)) this.gains.set(this.lastSource, g.gain);
-    return g;
+    return Object.assign(new FakeNode(this), { gain: new FakeParam() });
   }
   createBiquadFilter() {
     return Object.assign(new FakeNode(this), { type: '', Q: new FakeParam(), frequency: new FakeParam() });
@@ -101,10 +98,7 @@ export class FakeCtx {
   sampleRate = 8000;
   private dest: FakeNode | null = null;
   get destination() {
-    if (!this.dest) {
-      this.dest = new FakeNode(this);
-      this.nodes.delete(this.dest);
-    }
+    if (!this.dest) (this.dest = new FakeNode(this)), this.nodes.delete(this.dest);
     return this.dest;
   }
   createDynamicsCompressor() {

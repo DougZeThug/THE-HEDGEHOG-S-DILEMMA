@@ -1,25 +1,30 @@
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import { ROOM } from '../core/room';
-import { PANEL } from './Room';
-import type { Environment } from '../core/environment';
-import { approach } from '../core/math';
-import { QUALITY, type Quality } from './quality';
-import { LIGHT_WHITE, lookFor, neutralFor, type Look } from './Style';
+import { ROOM, PANEL } from './layout';
+import type { Environment } from '../state/Director';
+import { approach, clamp, smoothstep } from '../core/math';
+import { LOOK, neutralFor, type Look } from './Style';
 
-/** One frosted overhead source does nearly all the work; the fill is only bounce. */
 /** The lights were set for a 3.1 m ceiling; from higher they fall off with distance. */
 const REACH = (ROOM.height / 3.1) ** 2;
 const AREA = 8 * REACH;
 const KEY = 44 * REACH;
 const HEMI = 1.15;
+/** The key's height over the floor (m), the panel's strength with the room as it rests, and the skylight's glow in the upper air against it: what the bounced light is worked out from (scripts/bounce.ts). */
+export const KEY_Y = ROOM.height - 0.06;
+export const AREA_REST = AREA * LOOK.area;
+export const SKY_GLOW = 0.75;
+/** How much of the key's cream the skylight's own light goes without. */
+const SKY_WHITE = 0.25;
 
 /** VSM blur radius, in texels of a 512 map (the radius scales with the map, so the penumbra doesn't). */
 const SHADOW_RADIUS = 5;
+const shadowMapSize = (quality: 'low' | 'medium' | 'high') => (quality === 'low' ? 512 : 1024);
 
 /** What may change before the shadow is redrawn: key and target (m), cone (rad), chair (m, rad), blur, map. */
 const SIG_TOL = [0.003, 0.003, 0.003, 0.003, 0.003, 0.003, 0.002, 0.002, 0.003, 0.01, 0.5];
 const UP = new THREE.Vector3(0, 1, 0);
+const ease = (x: number) => smoothstep(0, 1, x);
 
 /**
  * Where a memory takes the key when it holds the chair's shadow (Memory VII): a lamp low behind
@@ -32,6 +37,8 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 const LAMP = { out: 1.15, y: 0.42, cone: 0.36, gain: 1.4 };
 
+/** How long the light takes to warm to the visitor, and to cool (s, to about two thirds of the way). */
+const WARMING = 12, COOLING = 4;
 const COOL = new THREE.Color('#dbe6f0');
 const WARM = new THREE.Color('#ffdcb4');
 /** Night in the room (The Drive Home): its light a cool moon-blue, against the streetlights' sodium. */
@@ -54,26 +61,24 @@ export class Lighting {
   readonly hemi: THREE.HemisphereLight;
   readonly glow: THREE.PointLight;
   /**
-   * The skylight's glow in the room's upper air: light that has come through the frosted glass
-   * and spreads, washing the ceiling round the opening and the top of the walls nearest it,
-   * brightest at the top centre of the wall behind the chair and falling away down and to the
-   * corners (the artist's reference is lit so). Unshadowed; part of the look.
+   * What comes back off the lit room's surfaces, from the key and from the panel (colour and
+   * strength; surfaceLight.ts lays it on them by the map in bounceMap.ts). `hemi` is what the room
+   * has before it is lit: never quite nothing, so the chair alone stands in a room.
    */
-  readonly skyGlow: THREE.PointLight;
+  readonly fromKey = new THREE.Color(0);
+  readonly fromPanel = new THREE.Color(0);
   /** Warmth left behind at a place on the floor (not at the chair). */
   readonly residue: THREE.PointLight;
   private residueFade: { amount: number; start: number; seconds: number } | null = null;
-  private keyBase = new THREE.Vector3(PANEL.x, ROOM.height - 0.06, PANEL.z);
-  private cur = { intensity: 1, warmth: 0, drift: 0, glow: 0.2, extraWarm: 0, extraCold: 0 };
+  private readonly keyBase = new THREE.Vector3(PANEL.x, ROOM.height - 0.06, PANEL.z);
+  private readonly cur = { intensity: 1, warmth: 0, drift: 0, glow: 0.2, extraWarm: 0, extraCold: 0 };
   private flash: { kind: 'warm' | 'cold'; amount: number; until: number; start: number } | null = null;
-  intensityScale = 1;
   /** The room's look (Style.ts): light levels and colour at rest. */
-  look: Look = lookFor('reference');
-  private neutral = new THREE.Color();
-  private col = new THREE.Color();
-  private white = new THREE.Color(0xffffff);
-  /** Opening sequence multiplier. */
-  fade = 1;
+  look: Look = LOOK;
+  private readonly neutral = new THREE.Color();
+  private readonly col = new THREE.Color();
+  private readonly white = new THREE.Color(0xffffff);
+  private readonly sky = new THREE.Color();
   /**
    * The opening score's hold on each light (1 = as the room has it). The key light can start
    * narrower, so at first only the chair and the floor under it are lit — never narrower than
@@ -85,7 +90,7 @@ export class Lighting {
    * only the chair is lit, as it was at the start, then comes back. The key light is untouched,
    * except by a recoil's `key` (the chair's own light dipping, docs/reviews/2026-11-core-loop.md).
    */
-  private dimming: { from: number; to: number; start: number; seconds: number; rise?: number; fall?: number; glow?: number; key?: number } | null = null;
+  private dimming: { from: number; to: number; start: number; seconds: number; rise?: number | undefined; fall?: number | undefined; glow?: number | undefined; key?: number | undefined } | null = null;
   /** How much of the chair's own glow, and of its key light, a recoil leaves (1 = all of it). */
   private glowKept = 1;
   private keyKept = 1;
@@ -100,7 +105,7 @@ export class Lighting {
    * Set every frame a memory holds it; let go, it eases back on its own.
    */
   readonly memoryShadow = { amount: 0, lamp: 1, at: new THREE.Vector3(0, 1.2, -ROOM.halfD) };
-  private heldShadow = { amount: 0, lamp: 1 };
+  private readonly heldShadow = { amount: 0, lamp: 1 };
   /** How much the room's light is night now (0..1): set every frame a memory holds it, eased. */
   night = 0;
   private nightHeld = 0;
@@ -113,9 +118,9 @@ export class Lighting {
   /** How far the light has come to the visitor now (0..1). */
   leanNow = 0;
 
-  constructor(quality: Quality) {
+  constructor(quality: 'low' | 'medium' | 'high') {
     RectAreaLightUniformsLib.init();
-    this.area = new THREE.RectAreaLight(LIGHT_WHITE, AREA, 0.9, 0.9);
+    this.area = new THREE.RectAreaLight(0xfff8ee, AREA, 0.9, 0.9);
     this.area.position.set(PANEL.x, ROOM.height - 0.02, PANEL.z);
     this.area.lookAt(PANEL.x, 0, PANEL.z);
     this.group.add(this.area);
@@ -123,11 +128,11 @@ export class Lighting {
     this.hemi = new THREE.HemisphereLight(0xeef1f4, 0xd8d0c4, HEMI);
     this.group.add(this.hemi);
 
-    this.key = new THREE.SpotLight(LIGHT_WHITE, KEY, 0, 0.82, 1, 2);
+    this.key = new THREE.SpotLight(0xfff8ee, KEY, 0, 0.82, 1, 2);
     this.key.position.copy(this.keyBase);
     this.key.target.position.set(0, 0, 0);
     this.key.castShadow = true;
-    const size = QUALITY[quality].shadowMap;
+    const size = shadowMapSize(quality);
     this.key.shadow.mapSize.set(size, size);
     // Only the chair casts a shadow, so the shadow's camera looks at the middle of the cone,
     // not all of it (a 115° frustum spent most of the map on bare floor): its texels shrink
@@ -142,12 +147,6 @@ export class Lighting {
     this.key.shadow.camera.near = 0.5;
     this.key.shadow.camera.far = 8;
     this.group.add(this.key, this.key.target);
-
-    this.skyGlow = new THREE.PointLight(0xfff1de, 0, 0, 2);
-    // Low enough (a metre under the glass) that the ceiling is washed broadly, not spotted, and a
-    // little toward the wall behind the chair, which it lights from the top down.
-    this.skyGlow.position.set(PANEL.x, ROOM.height - 1.0, PANEL.z - 0.9);
-    this.group.add(this.skyGlow);
 
     this.glow = new THREE.PointLight(0xffd2a6, 0.0, 2.0, 1.8);
     this.glow.position.set(0, 0.7, 0.25);
@@ -203,9 +202,19 @@ export class Lighting {
     this.leanNow = 0;
   }
 
-  /** The room's light, apart from the key, as a fraction of itself (for tests and the inspector). */
+  /** The room's light, apart from the key, as a fraction of itself (for tests). */
   get roomLight() {
     return this.mood;
+  }
+
+  /** How much of the lit room there is (the opening's hold and the dim): the look belongs to it. */
+  get lit() {
+    return clamp(this.score.area) * this.mood;
+  }
+
+  /** How far the key's pool is without a lamp's edge (0..1): with the room lit, and the light in its place. */
+  get edgeless() {
+    return this.lit * (1 - this.keyAway);
   }
 
   /** Leave a faint warmth at a floor point (world x, z) that fades over `seconds`. */
@@ -220,7 +229,7 @@ export class Lighting {
       const t = (now - f.start) / f.seconds;
       // Rises over a few seconds, then thins away slowly.
       const e = t >= 1 ? 0 : Math.min(1, (now - f.start) / 4) * (1 - t) * (1 - t);
-      this.residue.intensity = f.amount * 1.1 * e * this.intensityScale * this.fade;
+      this.residue.intensity = f.amount * 1.1 * e;
       if (t >= 1) this.residueFade = null;
     }
     let mood = this.dimming && now < this.dimming.start ? this.mood : 1;
@@ -232,8 +241,7 @@ export class Lighting {
       if (t >= d.seconds) this.dimming = null;
       else {
         // Down over 3 s, held, back over 4 s: slow enough to read as the room, not a fault.
-        const s = (x: number) => x * x * (3 - 2 * x);
-        const down = s(Math.min(1, t / (d.fall ?? 3))), up = s(Math.max(0, Math.min(1, (d.seconds - t) / (d.rise ?? 4))));
+        const down = ease(t / (d.fall ?? 3)), up = ease((d.seconds - t) / (d.rise ?? 4));
         const level = d.from + (d.to - d.from) * down;
         mood = 1 - (1 - level) * up;
         if (d.glow) glowKept = 1 - d.glow * down * up;
@@ -246,7 +254,8 @@ export class Lighting {
     this.keyKept = approach(this.keyKept, keyKept, dt, 0.25);
     const c = this.cur;
     c.intensity = approach(c.intensity, env.lightIntensity, dt, 3);
-    c.warmth = approach(c.warmth, env.lightWarmth, dt, 4);
+    // Warmth is slow to earn and quick to lose: the visitor sees it only by having stayed.
+    c.warmth = approach(c.warmth, env.lightWarmth, dt, env.lightWarmth > c.warmth ? WARMING : COOLING);
     c.drift = approach(c.drift, env.shadowDrift, dt, 6);
     c.glow = approach(c.glow, env.chairGlow, dt, 3);
 
@@ -264,44 +273,53 @@ export class Lighting {
     c.extraWarm = approach(c.extraWarm, fw, dt, 1.5);
     c.extraCold = approach(c.extraCold, fc, dt, 1.5);
 
-    const w = THREE.MathUtils.clamp(c.warmth + c.extraWarm - c.extraCold, -1, 1);
+    const w = clamp(c.warmth + c.extraWarm - c.extraCold, -1, 1);
     // (Night comes as dusk does and lifts as morning does; the memory sets where it goes.)
-    this.nightHeld = approach(this.nightHeld, THREE.MathUtils.clamp(this.night, 0, 1), dt, 0.8);
+    this.nightHeld = approach(this.nightHeld, clamp(this.night), dt, 0.8);
     const sc = this.score;
     const L = this.look;
     // How much of the room's own light there is: none while the opening holds only the chair lit,
     // less in a dim (the room going back to the chair alone). The look belongs to the lit room:
     // its cream and its balance come with the room and go with it, so the chair-alone image (the
     // opening's, and the dim's quotation of it) is white light on a dark room, as it always was.
-    const lit = THREE.MathUtils.clamp(sc.area, 0, 1) * mood;
+    const lit = this.lit;
     // At rest the light is the look's colour. As the Director cools it (the visitor close, the
     // room hardening) the cream goes first: by lightWarmth -0.6 the light is exactly as cool as it
     // was before the look, so a warmer room has lost none of its range.
-    this.warmthNow = L.warmth * lit * THREE.MathUtils.clamp(1 + w / 0.6, 0, 1);
-    const col = this.col.copy(neutralFor(this.warmthNow, this.neutral));
-    if (w > 0) col.lerp(WARM, w * 0.75);
-    else col.lerp(COOL, -w * 0.85);
-    if (this.nightHeld > 1e-3) col.lerp(NIGHT, 0.6 * this.nightHeld);
+    this.warmthNow = L.warmth * lit * clamp(1 + w / 0.6);
+    const tint = (out: THREE.Color, warmth: number) => {
+      out.copy(neutralFor(warmth, this.neutral));
+      if (w > 0) out.lerp(WARM, w * 0.75);
+      else out.lerp(COOL, -w * 0.85);
+      if (this.nightHeld > 1e-3) out.lerp(NIGHT, 0.6 * this.nightHeld);
+      return out;
+    };
+    const col = tint(this.col, this.warmthNow);
+    // The glass lets in the whole sky; the key is what comes of the sun through it. So the room at
+    // large rests a shade less cream than the pool, and a corner isn't only the pool gone dark.
+    // (Only at rest: what the Director and the memories do to the light they do to all of it.)
+    const sky = tint(this.sky, this.warmthNow * (1 - SKY_WHITE * (1 - clamp(w))));
 
-    const k = this.intensityScale * this.fade;
     const I = c.intensity * (1 + c.extraCold * 0.15);
     // The key on the chair: weighted by the opening only (a dim never touches the key; a recoil's `key` dips it, keyKept).
-    const room = THREE.MathUtils.clamp(sc.area, 0, 1);
+    const room = clamp(sc.area);
     const as = (m: number) => 1 + (m - 1) * room;
     // The room's own light: weighted by the dim (the area light's own level is already zero while
     // the opening holds it dark, so its ramp keeps the opening's curve).
     const asLit = (m: number, by: number) => 1 + (m - 1) * by;
-    this.area.color.copy(col);
-    this.area.intensity = AREA * I * k * sc.area * mood * asLit(L.area, mood);
+    this.area.color.copy(sky);
+    this.area.intensity = AREA * I * sc.area * mood * asLit(L.area, mood);
     this.key.color.copy(col);
-    this.key.intensity = KEY * I * k * (1 + c.extraCold * 0.4) * sc.key * as(L.key) * this.keyKept;
+    this.key.intensity = KEY * I * (1 + c.extraCold * 0.4) * sc.key * as(L.key) * this.keyKept;
     this.key.angle = sc.cone * as(L.cone);
     this.hemi.color.copy(col).lerp(this.white, 0.4);
-    this.hemi.intensity = HEMI * (0.75 + 0.25 * I) * k * sc.hemi * mood * asLit(L.fill, lit);
-    this.glow.intensity = (0.1 + c.glow * 0.7 + c.extraWarm * 1.2) * k * sc.glow * as(L.glow) * this.glowKept;
-    // The skylight's glow belongs to the lit room: it comes and goes with the room's own light.
-    this.skyGlow.color.copy(col);
-    this.skyGlow.intensity = L.skyGlow * I * k * lit;
+    this.hemi.intensity = HEMI * (0.75 + 0.25 * I) * sc.hemi * mood * (1 - room) ** 2;
+    // The bounced light belongs to the lit room and goes down with it: in a dim the key still lights
+    // the chair, but the room is let go. (A recoil in the chair takes the key's light from the chair
+    // and leaves the room as it is: `keyKept` is not in it.)
+    this.fromKey.copy(col).lerp(this.white, 0.2).multiplyScalar(L.bounce * KEY * I * sc.key * L.key * lit);
+    this.fromPanel.copy(sky).lerp(this.white, 0.2).multiplyScalar(L.bounce * AREA * I * L.area * lit);
+    this.glow.intensity = (0.1 + c.glow * 0.7 + c.extraWarm * 1.2) * sc.glow * as(L.glow) * this.glowKept;
 
     // The shadow drifts: the key light orbits the chair a little, the visible panel does not.
     const ang = c.drift * (1 + 0.25 * Math.sin(now * 0.05));
@@ -340,12 +358,12 @@ export class Lighting {
    */
   private holdShadow(dt: number, chairPos: THREE.Vector3) {
     const m = this.memoryShadow, h = this.heldShadow;
-    const amt = THREE.MathUtils.clamp(m.amount, 0, 1);
+    const amt = clamp(m.amount);
     h.amount = approach(h.amount, amt, dt, amt > h.amount ? 0.3 : 2.5);
-    h.lamp = approach(h.lamp, THREE.MathUtils.clamp(m.lamp, 0, 1), dt, 0.3);
+    h.lamp = approach(h.lamp, clamp(m.lamp), dt, 0.3);
     this.lampLevel = 1;
     if (h.amount < 1e-3) return;
-    const e = h.amount * h.amount * (3 - 2 * h.amount);
+    const e = ease(h.amount);
     const away = this.flat.copy(chairPos).sub(m.at).setY(0);
     if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
     away.normalize();
@@ -377,17 +395,10 @@ export class Lighting {
     const l = this.lean;
     if (!l) return;
     const t = now - l.start;
-    const s = (x: number) => x * x * (3 - 2 * x);
     const b = l.back;
-    if (b && now - b.at >= b.over) {
-      this.cancelLean();
-      return;
-    }
-    const e = b ? b.from * s(1 - (now - b.at) / b.over) : t < 0 ? 0 : t < LEAN.attack ? s(t / LEAN.attack) : t < LEAN.attack + LEAN.hold ? 1 : s(Math.max(0, 1 - (t - LEAN.attack - LEAN.hold) / LEAN.release));
-    if (t >= LEAN.attack + LEAN.hold + LEAN.release) {
-      this.cancelLean();
-      return;
-    }
+    const whole = LEAN.attack + LEAN.hold + LEAN.release;
+    if ((b && now - b.at >= b.over) || t >= whole) return this.cancelLean();
+    const e = b ? b.from * ease(1 - (now - b.at) / b.over) : ease(t / LEAN.attack) * ease((whole - t) / LEAN.release);
     this.leanNow = e;
     this.key.target.position.lerp(l.at, e);
     this.key.angle *= 1 - LEAN.narrow * e;
@@ -397,6 +408,24 @@ export class Lighting {
   /** How much of the room's usual key light falls on the chair now (1 = as the room has it). */
   get keyLevel() {
     return this.look.key > 0 ? this.key.intensity / this.lampLevel / (KEY * 0.85 * this.look.key) : 0;
+  }
+
+  /** How far the key has left its place over the chair (0..1): a memory holds it, or it leans to the visitor. */
+  get keyAway() {
+    return clamp(Math.max(this.heldShadow.amount, this.leanNow) * 10);
+  }
+
+  /**
+   * How wide the light over the chair is, as the chair's shadow sees it (m). The skylight's glass is
+   * 0.9 m across; at that width the seat's edge would be 13 cm of blur and the shadow's slow drift,
+   * about 6 cm, could not be seen in it. At 0.4 the seat's edge is some 5 cm soft, the stretchers'
+   * under two, and the legs meet the floor in a line. As the room hardens to the visitor so does the
+   * chair's shadow, and as it warms the shadow softens: with the warmth, and as slowly. (In steps
+   * of 2 cm, which can't be seen, so that it isn't redrawn on every frame of a change.)
+   */
+  get keyWidth() {
+    const w = clamp(this.cur.warmth / 0.6, -1, 1);
+    return Math.round((w < 0 ? 0.4 + 0.2 * w : 0.4 + 0.16 * w) * 50) / 50;
   }
 
   /** What a memory's hold has done to the key's strength (1: nothing). */
@@ -410,6 +439,20 @@ export class Lighting {
     return Math.min(1, this.score.area * this.mood);
   }
 
+  /**
+   * The key's shadow at another size. Three makes the map again when it is gone, and the target it
+   * is blurred through only with it: left at its old size, that one laid a comb across the shadow.
+   */
+  setQuality(quality: 'low' | 'medium' | 'high') {
+    const size = shadowMapSize(quality), { shadow } = this.key;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.mapPass?.dispose();
+    shadow.map = shadow.mapPass = null;
+    this.invalidateShadow();
+  }
+
   /** Draw the shadow map again next frame, whatever moved (quality changed, GL context restored). */
   invalidateShadow() {
     this.shadowSig.fill(Infinity);
@@ -418,8 +461,8 @@ export class Lighting {
 
   /** The key light or the chair changed since the shadow map was last drawn. */
   shadowDirty = true;
-  private shadowSig = new Float64Array(11).fill(Infinity);
-  private sigNow = new Float64Array(11);
-  private rel = new THREE.Vector3();
-  private flat = new THREE.Vector3();
+  private readonly shadowSig = new Float64Array(11).fill(Infinity);
+  private readonly sigNow = new Float64Array(11);
+  private readonly rel = new THREE.Vector3();
+  private readonly flat = new THREE.Vector3();
 }

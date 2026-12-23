@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { filmMaterial, livingCamera, livingTarget } from '../../world/living/materials';
+import { filmMaterial, livingCamera, livingTarget } from './filmMaterial';
 import type { Values } from '../types';
 
 /**
@@ -20,7 +20,7 @@ import type { Values } from '../types';
  * the two figures. Both are the film as photographed (the spec's `cover` focus points).
  */
 
-interface FilmArt {
+export interface FilmArt {
   video: HTMLVideoElement;
   fps: number;
   frames: number;
@@ -30,12 +30,7 @@ interface FilmArt {
  * Whether this browser plays a film type ('webm' VP9 or 'mp4' H.264), best first. WebKit (Safari,
  * and every browser on an iPhone) gets H.264 first: what it decodes in hardware on every device.
  */
-export function filmType(probe?: HTMLVideoElement): 'webm' | 'mp4' | null {
-  // (No video element to ask, as outside a browser: no film to play.)
-  if (!probe) {
-    if (typeof document === 'undefined') return null;
-    probe = document.createElement('video');
-  }
+export function filmType(probe: HTMLVideoElement = document.createElement('video')): 'webm' | 'mp4' | null {
   const vp9 = !!probe.canPlayType('video/webm; codecs="vp9"');
   const h264 = !!(probe.canPlayType('video/mp4; codecs="avc1.640028"') || probe.canPlayType('video/mp4; codecs="avc1.42E01E"'));
   if (h264 && 'webkitSetPresentationMode' in probe) return 'mp4';
@@ -58,9 +53,7 @@ export function drawable(v: HTMLVideoElement): boolean {
     g.drawImage(v, 0, 0, 2, 2);
     g.getImageData(0, 0, 1, 1);
     return true;
-  } catch (e) {
-    // (A frame the canvas will not read back: a cross-origin `SecurityError`, or a decoder not yet ready.)
-    console.debug('film frame not drawable', e);
+  } catch {
     return false;
   }
 }
@@ -105,8 +98,9 @@ export async function loadFilm(
       };
       const fail = () => (cleanup(), reject(new Error(`film could not be decoded: ${v.error?.message ?? 'no frame'}`)));
       const nudge = () => {
-        const p = v.play();
-        if (p) p.then(() => v.pause(), () => {});
+        // (Older browsers return nothing from play(); a refused play is simply not nudged.)
+        const p: Promise<void> | undefined = v.play();
+        void p?.then(() => v.pause(), () => undefined);
       };
       const timer = setTimeout(fail, timeout);
       const cleanup = () => {
@@ -163,7 +157,9 @@ export class FilmScene {
   /** Its close shots (its own frames, from–to): `choose` says 1 inside one (src/memory/living/woodlandFilm.ts). */
   private readonly close: [number, number][];
 
-  constructor(readonly art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] }) {
+  readonly art: FilmArt;
+  constructor(art: FilmArt, o: { width: number; height: number; reduced: boolean; close?: [number, number][] | undefined }) {
+    this.art = art;
     this.target = livingTarget(o.width, o.height);
     this.reduced = o.reduced;
     this.close = o.close ?? [];
@@ -210,7 +206,7 @@ export class FilmScene {
    * One frame: keep the video on the timeline's frame, then draw the part of the film on the
    * screen (`view`, film uv) when it shows something new. Returns whether it drew.
    */
-  update(renderer: THREE.WebGLRenderer, _t: number, v: Values, o: { view: THREE.Vector4; parallax?: THREE.Vector2; aspect?: number }): boolean {
+  update(renderer: THREE.WebGLRenderer, v: Values, o: { view: THREE.Vector4; aspect?: number }): boolean {
     if (this.disposed) return false;
     const video = this.art.video;
     const fps = this.art.fps;

@@ -5,16 +5,25 @@
 // in OUT; cues and the room's state in OUT/after.json.
 //
 //   BASE=http://localhost:4173/ OUT=dir node tests/playtest/core-loop-after.mjs
-// (EXP=name,… passes `?exp=` for a future experiment; this build defines none.)
+import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { BASE, launch } from './browser-lib.mjs';
+import { execSync } from 'node:child_process';
 
-const EXP = process.env.EXP ?? '';
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require('playwright'));
+} catch {
+  ({ chromium } = require(`${execSync('npm root -g').toString().trim()}/playwright`));
+}
+const BASE = process.env.BASE ?? 'http://localhost:4173/';
 const OUT = process.env.OUT ?? 'test-output/core-loop/observed-after';
 const SEED = process.env.SEED ?? '7';
 mkdirSync(OUT, { recursive: true });
 
-const browser = await launch({
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist'],
 });
 try {
 const ctx = await browser.newContext({ viewport: { width: 880, height: 520 } });
@@ -30,7 +39,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hh = (fn, arg) => page.evaluate(fn, arg);
 
-await page.goto(`${BASE}?seed=${SEED}${EXP ? `&exp=${EXP}` : ''}`);
+await page.goto(`${BASE}?seed=${SEED}`);
 await page.waitForFunction(() => !document.getElementById('enter').disabled, null, { timeout: 90000 });
 await page.click('#enter');
 await page.waitForFunction(() => window.__hedgehog?.director && !window.__hedgehog.director.held, null, { timeout: 120000 }).catch(async () => page.click('#skip').catch(() => {}));
@@ -237,7 +246,7 @@ await shot('10-gone');
 const end = await sample('end');
 
 const summary = {
-  exp: EXP, read: target, aimed, reading, handled, pressed, exit, keyBefore, keyMin, afterSecondTouch, mode: end.mode, departure: end.departure,
+  read: target, aimed, reading, handled, pressed, exit, keyBefore, keyMin, afterSecondTouch, mode: end.mode, departure: end.departure,
   recoils: log.filter((c) => c.type === 'flinch'), leaving: log.filter((c) => /^leaving/.test(c.rule) || c.type === 'leave'),
   air: log.filter((c) => c.type === 'air'), frames, errors,
 };

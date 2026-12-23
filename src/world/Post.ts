@@ -4,17 +4,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { approach } from '../core/math';
-import type { Environment } from '../core/environment';
+import type { Environment } from '../state/Director';
 
-/**
- * One quiet grading pass: saturation, a vignette that deepens at extremes, film grain,
- * near-black when the room needs it, and the white-out of arrival. It runs after OutputPass,
- * in display space (tone-mapped, sRGB), where its thresholds were tuned: luma rather than
- * luminance, which is what grain and vignette want. (Folding OutputPass into this pass would
- * save one full-screen pass; deferred until it can be measured on a real phone.)
- */
-const GradeShader = {
-  uniforms: {
+/** The grade's uniforms, typed (a fresh set for each pass). */
+function gradeUniforms() {
+  return {
     tDiffuse: { value: null as THREE.Texture | null },
     uSaturation: { value: 1 },
     uDarkness: { value: 0 },
@@ -27,7 +21,17 @@ const GradeShader = {
     uGrain: { value: 0.035 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
-  },
+  };
+}
+
+/**
+ * One quiet grading pass: saturation, a vignette that deepens at extremes, film grain,
+ * near-black when the room needs it, and the white-out of arrival. It runs after OutputPass,
+ * in display space (tone-mapped, sRGB), where its thresholds were tuned: luma rather than
+ * luminance, which is what grain and vignette want. (Folding OutputPass into this pass would
+ * save one full-screen pass; deferred until it can be measured on a real phone.)
+ */
+const GradeShader = {
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -76,10 +80,51 @@ const GradeShader = {
   `,
 };
 
+/**
+ * The tone curve's toe, taken off the light and not off each channel. Khronos Neutral darkens its
+ * shadows by subtracting the same amount from red, green and blue; from a dark colour that takes
+ * most of the blue and little of the red, so the walnut's shaded side came out orange (red to blue
+ * 5.6 where the wood is 1.9) and the skirting brown. Here the colour is scaled to the same
+ * luminance the curve gives it: every pixel is exactly as light as it was, and the hue is its own.
+ */
+export function keepHueInShadow(fragmentShader: string): string {
+  const curve = THREE.ShaderChunk.tonemapping_pars_fragment;
+  const own = curve.replace('color -= offset;', 'float lum = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );\n\tcolor *= max( lum - offset, 0.0 ) / max( lum, 1e-6 );');
+  if (own === curve) throw new Error('three changed its Neutral tone mapping: the toe is no longer where Post expects it');
+  return fragmentShader.replace('#include <tonemapping_pars_fragment>', own);
+}
+
+/**
+ * The room is drawn into a target of its own, the only one that is antialiased: what follows are
+ * whole-screen passes with no edges in them, and samples there would only cost (on both of the
+ * composer's own targets, and a resolve after every pass).
+ */
+class RoomPass extends RenderPass {
+  readonly drawn: THREE.WebGLRenderTarget;
+  constructor(scene: THREE.Scene, camera: THREE.Camera, drawn: THREE.WebGLRenderTarget) {
+    super(scene, camera);
+    this.drawn = drawn;
+  }
+  override render(...[renderer, write, , dt, mask]: Parameters<RenderPass['render']>) {
+    super.render(renderer, write, this.drawn, dt, mask);
+  }
+}
+class RoomOutput extends OutputPass {
+  private readonly drawn: THREE.WebGLRenderTarget;
+  constructor(drawn: THREE.WebGLRenderTarget) {
+    super();
+    this.drawn = drawn;
+  }
+  override render(...[renderer, write, , dt, mask]: Parameters<OutputPass['render']>) {
+    super.render(renderer, write, this.drawn, dt, mask);
+  }
+}
+
 export class Post {
   readonly composer: EffectComposer;
-  private grade: ShaderPass;
-  private cur = { sat: 1, dark: 0 };
+  private readonly grade: ShaderPass;
+  private readonly u = gradeUniforms();
+  private readonly cur = { sat: 1, dark: 0 };
   /** 1 = full white, 0 = the room. */
   white = 0;
   /** 1 = the black of the title card (the opening), 0 = the room. */
@@ -90,7 +135,7 @@ export class Post {
   depart = 0;
   reducedMotion = false;
   intensityScale = 1;
-  /** Film grain and vignette strengths (the ?tune panel changes them live). */
+  /** Film grain and vignette strengths (the look's). */
   grain = 0.032;
   vignette = 0.32;
   /** The vignette's shape (Look.vigLow). */
@@ -111,18 +156,26 @@ export class Post {
    * and the dusk keep the vignette they were reviewed with (the cut hides the change).
    */
   close = 0;
-  private readonly roomPass: RenderPass;
-  private readonly outputPass: OutputPass;
+  private readonly roomPass: RoomPass;
+  private readonly outputPass: RoomOutput;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples: number) {
     const size = renderer.getSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples });
-    this.composer = new EffectComposer(renderer, rt);
-    this.roomPass = new RenderPass(scene, camera);
-    this.outputPass = new OutputPass();
+    // (Its depth is for drawing it, and nothing reads that afterwards.)
+    const drawn = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: false });
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.roomPass = new RoomPass(scene, camera, drawn);
+    this.outputPass = new RoomOutput(drawn);
+    this.outputPass.material.fragmentShader = keepHueInShadow(this.outputPass.material.fragmentShader);
     this.composer.addPass(this.roomPass);
     this.composer.addPass(this.outputPass);
-    this.grade = new ShaderPass(GradeShader);
+    // Built from its own material, so the uniforms keep their types (ShaderPass's are untyped).
+    this.grade = new ShaderPass(new THREE.ShaderMaterial({
+      name: 'unspecified',
+      uniforms: this.u,
+      vertexShader: GradeShader.vertexShader,
+      fragmentShader: GradeShader.fragmentShader,
+    }));
     this.composer.addPass(this.grade);
   }
 
@@ -136,19 +189,23 @@ export class Post {
     this.roomPass.enabled = this.outputPass.enabled = !hidden;
   }
 
+  /** What the room is drawn into, before the tone mapping. */
+  get drawn() {
+    return this.roomPass.drawn;
+  }
+
   setSamples(n: number) {
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      if (rt.samples !== n) {
-        rt.samples = n;
-        rt.dispose();
-      }
-    }
+    const rt = this.roomPass.drawn;
+    if (rt.samples === n) return;
+    rt.samples = n;
+    rt.dispose();
   }
 
   setSize(w: number, h: number, pr: number) {
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
-    this.grade.uniforms.uRes.value.set(w * pr, h * pr);
+    this.roomPass.drawn.setSize(w * pr, h * pr);
+    this.u.uRes.value.set(w * pr, h * pr);
   }
 
   update(dt: number, env: Environment, time: number) {
@@ -156,7 +213,7 @@ export class Post {
     // Gentle mode keeps the darkest extremes in reserve.
     const darkTarget = Math.max(env.darkness * (0.55 + 0.45 * this.intensityScale), this.depart, this.scoreDark);
     this.cur.dark = approach(this.cur.dark, darkTarget, dt, this.depart > 0 ? 2.5 : 4);
-    const u = this.grade.uniforms;
+    const u = this.u;
     const im = this.immersed;
     u.uSaturation.value = this.cur.sat + (1 - this.cur.sat) * im;
     u.uDarkness.value = this.cur.dark * (1 - im);

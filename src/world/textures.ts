@@ -2,10 +2,18 @@ import * as THREE from 'three';
 import { Rng, hashString } from '../core/rng';
 import type { Hand, Size } from '../content/types';
 import { handTiming, wordRanges } from './handwriting';
-import { canvas } from './canvas';
-import { bakeStrokes, type CharBox } from './strokes';
+import { bakeStrokes, packInk, type CharBox } from './strokes';
+import { present } from '../core/must';
 
 /** Procedural canvases: plaster, paper, painted floor, wood grain, handwriting. */
+
+export function canvas(w: number, h: number, readBack = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  // Canvases read back on the CPU stay on the CPU: no GPU readback stall.
+  return [c, present(c.getContext('2d', readBack ? { willReadFrequently: true } : undefined), '2d context')];
+}
 
 let grainCache: HTMLCanvasElement | null = null;
 /** Fine, irregular grain used for paper fibres and pencil tooth. */
@@ -71,7 +79,6 @@ interface HandStyle {
   /** Word-level baseline wobble (fraction of em). */
   wobble: number;
   tracking: number;
-  italic?: boolean;
   /**
    * Wax rather than ink: each letter is laid down in a few slightly offset, round-ended passes
    * (blunt, thick, uneven edges), and the wax skips over the plaster's tooth in short streaks.
@@ -86,7 +93,6 @@ export const HANDS: Record<Hand, HandStyle> = {
   marker: { font: 'Caveat', weight: 700, scale: 1.15, ink: '#18181a', opacity: 0.9, grain: 0.06, wobble: 0.03, tracking: 0 },
   typed: { font: 'Cormorant Garamond', weight: 600, scale: 1.0, ink: '#26272a', opacity: 0.86, grain: 0.04, wobble: 0, tracking: 0.12 },
   child: { font: 'Nothing You Could Do', weight: 400, scale: 1.0, ink: '#404046', opacity: 0.78, grain: 0.35, wobble: 0.09, tracking: 0.02 },
-  // ink = --amber in style.css; the families are loaded by FONTS_TO_LOAD below and named in style.css (--hand, --serif).
   crayon: { font: 'Caveat', weight: 600, scale: 1.2, ink: '#a9702f', opacity: 0.9, grain: 0.34, wobble: 0.04, tracking: 0, waxy: true },
   cyan: { font: 'Reenie Beanie', weight: 400, scale: 1.45, ink: '#4f8794', opacity: 0.7, grain: 0.45, wobble: 0.05, tracking: 0 },
   visitor: { font: 'Caveat', weight: 400, scale: 1.2, ink: '#2b2e35', opacity: 0.84, grain: 0.18, wobble: 0.04, tracking: 0 },
@@ -98,17 +104,17 @@ const SIZE_EM: Record<Size, number> = { xs: 0.06, s: 0.095, m: 0.14, l: 0.21, xl
 /** Maximum line width before wrapping (metres). */
 const WRAP: Record<Size, number> = { xs: 1.1, s: 1.6, m: 2.1, l: 2.6, xl: 3.0 };
 
-/** Every face the hands use, as `document.fonts.load` strings: all must be ready before anything is baked. */
-export const FONTS_TO_LOAD = [...new Set(Object.values(HANDS).map((h) => `${h.weight} 32px "${h.font}"`))];
+/** Every face and weight the hands use, to load before anything is measured. */
+export const FONTS_TO_LOAD = [...new Set(Object.values(HANDS).map((st) => `${st.weight} 32px "${st.font}"`))];
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 function mctx() {
-  if (!measureCtx) measureCtx = canvas(8, 8)[1];
+  measureCtx ??= canvas(8, 8)[1];
   return measureCtx;
 }
 
 function fontString(st: HandStyle, px: number) {
-  return `${st.italic ? 'italic ' : ''}${st.weight} ${px}px "${st.font}", "Segoe Print", "Bradley Hand", cursive`;
+  return `${st.weight} ${px}px "${st.font}", "Segoe Print", "Bradley Hand", cursive`;
 }
 
 function wrap(text: string, st: HandStyle, px: number, maxPx: number): string[] {
@@ -128,23 +134,28 @@ function wrap(text: string, st: HandStyle, px: number, maxPx: number): string[] 
   return lines;
 }
 
-/** Writing is baked at this density (a 2 m line is 1400 px), shrunk to fit `MAX_TEX_PX` if wider. */
-const TEXT_PX_PER_M = 700;
-const MAX_TEX_PX = 2048;
+/** Metres-per-pixel of the text canvases. */
+const PX_PER_M = 700;
 const LINE = 1.18;
+
+/** A text as a hand writes it: the hand, its letter size (px), its wrapped lines, and the measuring context set to that size. */
+function lay(text: string, hand: Hand, size: Size, wrapM: number) {
+  const st = HANDS[hand];
+  const px = SIZE_EM[size] * st.scale * PX_PER_M;
+  const lines = wrap(text, st, px, wrapM * PX_PER_M);
+  const g = mctx();
+  g.font = fontString(st, px);
+  return { st, px, lines, g };
+}
 
 /** `wrapM` overrides the size's usual line length (metres). */
 export function measureText(text: string, hand: Hand, size: Size, wrapM = WRAP[size]): { w: number; h: number } {
-  const st = HANDS[hand];
-  const px = SIZE_EM[size] * st.scale * TEXT_PX_PER_M;
-  const lines = wrap(text, st, px, wrapM * TEXT_PX_PER_M);
-  const g = mctx();
-  g.font = fontString(st, px);
+  const { st, px, lines, g } = lay(text, hand, size, wrapM);
   let max = 0;
   // Drawn spaces run up to 1.2× and the last glyph can overhang its advance: room for both.
   const space = g.measureText(' ').width;
   for (const l of lines) max = Math.max(max, g.measureText(l).width + l.length * st.tracking * px + px * 0.12 + 0.3 * space * (l.split(' ').length - 1));
-  return { w: (max + px * 0.3) / TEXT_PX_PER_M, h: (lines.length * px * LINE + px * 0.35) / TEXT_PX_PER_M };
+  return { w: (max + px * 0.3) / PX_PER_M, h: (lines.length * px * LINE + px * 0.35) / PX_PER_M };
 }
 
 /**
@@ -153,14 +164,10 @@ export function measureText(text: string, hand: Hand, size: Size, wrapM = WRAP[s
  * the text.
  */
 export function wordPosition(text: string, idx: number, len: number, hand: Hand, size: Size, wrapM = WRAP[size]): { line: number; lines: number; x: number; w: number } {
-  const st = HANDS[hand];
-  const px = SIZE_EM[size] * st.scale * TEXT_PX_PER_M;
-  const lines = wrap(text, st, px, wrapM * TEXT_PX_PER_M);
-  const g = mctx();
-  g.font = fontString(st, px);
+  const { st, px, lines, g } = lay(text, hand, size, wrapM);
   const width = (s: string) => g.measureText(s).width + s.length * st.tracking * px;
   // (The lines are the text's words rejoined by single spaces: find the word's place in them.)
-  let at = 0, seen = 0;
+  let at = 0;
   // (As wrap() reads it: leading whitespace is dropped.)
   const flat = text.replace(/\s+/g, ' ').trimStart();
   const flatIdx = text.slice(0, idx).replace(/\s+/g, ' ').trimStart().length;
@@ -168,12 +175,11 @@ export function wordPosition(text: string, idx: number, len: number, hand: Hand,
     const end = at + lines[i].length;
     if (flatIdx < end || i === lines.length - 1) {
       const col = Math.max(0, Math.min(lines[i].length, flatIdx - at));
-      return { line: i, lines: lines.length, x: width(lines[i].slice(0, col)) / TEXT_PX_PER_M, w: width(flat.slice(flatIdx, flatIdx + len)) / TEXT_PX_PER_M };
+      return { line: i, lines: lines.length, x: width(lines[i].slice(0, col)) / PX_PER_M, w: width(flat.slice(flatIdx, flatIdx + len)) / PX_PER_M };
     }
     at = end + 1;
-    seen = i;
   }
-  return { line: seen, lines: Math.max(1, lines.length), x: 0, w: 0 };
+  return { line: 0, lines: 1, x: 0, w: 0 };
 }
 
 /**
@@ -186,7 +192,7 @@ export function wordPosition(text: string, idx: number, len: number, hand: Hand,
  * canvas upload: canvas colour is premultiplied, which would corrupt the timing at the soft
  * edges of the ink. The ink's colour comes from the material.
  */
-interface TextBake {
+export interface TextBake {
   tex: THREE.DataTexture;
   w: number;
   h: number;
@@ -196,18 +202,17 @@ interface TextBake {
   duration: number;
 }
 
-export function textTexture(text: string, hand: Hand, size: Size, key: string, wrapM = WRAP[size]): TextBake {
-  const st = HANDS[hand];
+export function textTexture(text: string, hand: Hand, size: Size, key: string, maxTexPx = 2048, wrapM = WRAP[size]): TextBake {
   const m = measureText(text, hand, size, wrapM);
+  const { st, px: px1, lines } = lay(text, hand, size, wrapM);
   const tm = handTiming(text, hand, key);
   let scale = 1;
-  const wantW = m.w * TEXT_PX_PER_M, wantH = m.h * TEXT_PX_PER_M;
-  if (wantW > MAX_TEX_PX) scale = MAX_TEX_PX / wantW;
+  const wantW = m.w * PX_PER_M, wantH = m.h * PX_PER_M;
+  if (wantW > maxTexPx) scale = maxTexPx / wantW;
   const W = Math.max(8, Math.ceil(wantW * scale));
   const H = Math.max(8, Math.ceil(wantH * scale));
   const [, g] = canvas(W, H, true);
-  const px = SIZE_EM[size] * st.scale * TEXT_PX_PER_M * scale;
-  const lines = wrap(text, st, SIZE_EM[size] * st.scale * TEXT_PX_PER_M, wrapM * TEXT_PX_PER_M);
+  const px = px1 * scale;
   const r = new Rng(hashString(key));
   g.font = fontString(st, px);
   g.textBaseline = 'alphabetic';
@@ -267,7 +272,7 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, w
   const pre = g.getImageData(0, 0, W, H).data;
   if (drawn.length) {
     // The off passes leave flecks, not a second outline: they are filled through the tooth.
-    g.fillStyle = g.createPattern(grainCanvas(), 'repeat')!;
+    g.fillStyle = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
     g.save();
     for (const d of drawn) {
       g.setTransform(d.m);
@@ -281,14 +286,14 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, w
   if (st.grain > 0) {
     g.globalCompositeOperation = 'destination-out';
     g.globalAlpha = st.grain;
-    const pat = g.createPattern(grainCanvas(), 'repeat')!;
+    const pat = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
     g.fillStyle = pat;
     g.save();
     g.translate(r.range(0, 256), r.range(0, 256));
     g.fillRect(-256, -256, W + 512, H + 512);
     g.restore();
     if (st.waxy) {
-      const wax = g.createPattern(waxCanvas(), 'repeat')!;
+      const wax = present(g.createPattern(waxCanvas(), 'repeat'), 'pattern');
       // Ragged edges: the wax breaks up along the outline, not only inside the letters.
       g.globalAlpha = 0.9;
       g.strokeStyle = wax;
@@ -321,26 +326,12 @@ export function textTexture(text: string, hand: Hand, size: Size, key: string, w
     g.globalAlpha = 1;
   }
   const img = g.getImageData(0, 0, W, H).data;
-  const alpha = new Uint8Array(W * H);
   const whole = new Uint8Array(W * H);
-  for (let p = 0; p < W * H; p++) {
-    alpha[p] = img[p * 4 + 3];
-    whole[p] = pre[p * 4 + 3];
-  }
+  for (let p = 0; p < W * H; p++) whole[p] = pre[p * 4 + 3];
   const wordIx = new Int32Array(text.length).fill(0);
-  ranges.forEach(([a, b], k) => wordIx.fill(k, a, b));
+  for (const [k, [a, b]] of ranges.entries()) wordIx.fill(k, a, b);
   const bake = bakeStrokes(whole, W, H, boxes, tm, (i) => wordIx[i]);
-  const dur = Math.max(1e-3, bake.duration);
-  // Rows flipped: a DataTexture's first row is the bottom of the image.
-  const data = new Uint8Array(W * H * 4);
-  for (let yy = 0; yy < H; yy++) {
-    const src = yy * W, dst = (H - 1 - yy) * W;
-    for (let xx = 0; xx < W; xx++) {
-      const o = (dst + xx) * 4;
-      data[o] = Math.round(Math.min(1, Math.max(0, bake.time[src + xx] / dur)) * 255);
-      data[o + 3] = alpha[src + xx];
-    }
-  }
+  const data = packInk(W, H, bake.time, Math.max(1e-3, bake.duration), (p) => img[p * 4 + 3]);
   return { tex: inkTexture(data, W, H), w: m.w, h: m.h, words: bake.words, duration: bake.duration };
 }
 
@@ -379,7 +370,7 @@ export function pencilLineTexture(seed: number): THREE.CanvasTexture {
   }
   g.globalCompositeOperation = 'destination-out';
   g.globalAlpha = 0.4;
-  g.fillStyle = g.createPattern(grainCanvas(), 'repeat')!;
+  g.fillStyle = present(g.createPattern(grainCanvas(), 'repeat'), 'pattern');
   g.fillRect(0, 0, W, H);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

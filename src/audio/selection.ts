@@ -7,24 +7,25 @@
  * Recordings always win over browser speech.
  */
 export type Source =
-  | { kind: 'recording'; file: string; exact: boolean }
+  | { kind: 'recording'; file: string }
+  | { kind: 'texture'; file: string }
   | { kind: 'speech' }
-  | { kind: 'texture'; key: string }
   | { kind: 'synth' };
 
-interface SourceQuery {
+export interface SourceQuery {
   manifest: Record<string, string[]>;
   /** e.g. `phrase:stay` or a fragment id. */
-  assetKey?: string;
+  assetKey?: string | undefined;
   /** Recorded files for this phrase, best first for the current context. */
-  performances?: string[];
+  performances?: string[] | undefined;
   text: string | null;
   kind: string;
   speechFallback: boolean;
   speechAvailable: boolean;
   /** Never substitute a recording (e.g. a hummed tune that must be known exactly). */
-  synthOnly?: boolean;
-  pick?: (n: number) => number;
+  synthOnly?: boolean | undefined;
+  /** An index below n (a take chosen at random). */
+  pick: (n: number) => number;
 }
 
 const NON_VERBAL = new Set(['laugh', 'murmur', 'breath', 'hum']);
@@ -33,14 +34,12 @@ export function chooseSource(q: SourceQuery): Source {
   if (q.synthOnly) return { kind: 'synth' };
   const available = (q.assetKey && q.manifest[q.assetKey]) || [];
   if (available.length) {
-    const wanted = (q.performances ?? []).filter((f) => available.includes(f));
-    if (wanted.length) return { kind: 'recording', file: wanted[0], exact: wanted[0] === q.performances?.[0] };
-    const pick = q.pick ?? (() => 0);
-    return { kind: 'recording', file: available[Math.min(available.length - 1, Math.max(0, pick(available.length)))], exact: false };
+    const wanted = q.performances?.find((f) => available.includes(f));
+    return { kind: 'recording', file: wanted ?? available[Math.min(available.length - 1, Math.max(0, q.pick(available.length)))] };
   }
   if (q.text && q.speechFallback && q.speechAvailable && !NON_VERBAL.has(q.kind)) return { kind: 'speech' };
-  if (q.manifest[`style:${q.kind}`]?.length) return { kind: 'texture', key: `style:${q.kind}` };
-  return { kind: 'synth' };
+  const textures = q.manifest[`style:${q.kind}`] ?? [];
+  return textures.length ? { kind: 'texture', file: textures[q.pick(textures.length)] } : { kind: 'synth' };
 }
 
 /**

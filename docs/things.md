@@ -50,7 +50,6 @@ python3 scripts/things/emergence.py out/
 # with numpy, scipy and soundfile; DIR is the Upright Piano KW folder (FreePats, CC0); Mix A is
 # written beside it, for comparison, in out/sound/
 .venv-audio/bin/python scripts/things/soundscape.py out/sheet.json out/sound/ --room b --piano DIR
-npm run memories:seed -- --force=things-film
 ```
 
 `tests/film-scene.test.ts` fails until the room's files are made again after `story.py`,

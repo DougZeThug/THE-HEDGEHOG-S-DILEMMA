@@ -1,16 +1,19 @@
-import { FRAGMENT_IDS, SITUATION_IDS } from '../../content/ids';
-import { HUM_NOTE } from '../../core/hum';
 import { PHRASES, PHRASE_BY_ID } from '../../content/phrases';
-import { WALLS, type Phrase, type Surface } from '../../content/types';
-import { hashString, Rng } from '../../core/rng';
+import type { Phrase, Surface } from '../../content/types';
 import { warmthOf } from '../Memory';
 import type { SituationContext, SituationDef, SituationHost } from './Situation';
+import { must, present } from '../../core/must';
+
+const WALLS: Surface[] = ['north', 'east', 'south', 'west'];
 
 function otherWalls(not: Surface[]): Surface[] {
   return WALLS.filter((w) => !not.includes(w));
 }
 
-const REST = -100;
+/** Seconds per hummed note; fixed so the room knows which note was cut off. */
+export const HUM_NOTE = 0.62;
+/** A rest inside a hummed sequence. */
+export const REST = -100;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. The next room
@@ -23,7 +26,7 @@ const LAUGH_SECONDS = 4.5;
 export const nextRoom: SituationDef = {
   id: 'next-room',
   maxLife: 720,
-  owns: [FRAGMENT_IDS.laughNextRoom],
+  owns: ['vf-laugh-next-room'],
   ready: (h, claimed) => h.phase !== 'arrival' && h.now > 25 && !claimed('beyond') && h.visitor.speed < 0.6,
   begin(c) {
     if (!c.claim('beyond')) return c.end('abort');
@@ -44,7 +47,7 @@ export const nextRoom: SituationDef = {
         const m = memoryOn(h, d.wall);
         if (m) {
           d.memory = m.id;
-          if (!h.visible.has(m.id)) h.reveal(c.rule, m.id, 0.5, 'emerge', 6);
+          if (!h.visible.has(m.id)) h.reveal(m.id, 0.5, c.rule, 'emerge', 6);
         }
         // Once more, softer, as if just the other side of the wall.
         laugh(c, d.wall, 0.32, 3);
@@ -64,7 +67,7 @@ export const nextRoom: SituationDef = {
         // to it); far away is only a preference.
         const awayWith = away.filter((w) => memoryOn(h, w));
         const anyWith = all.filter((w) => memoryOn(h, w));
-        const to = awayWith.length ? awayWith : anyWith.length ? anyWith : away.length ? away : all;
+        const to = [awayWith, anyWith, away].find((ws) => ws.length) ?? all;
         d.wall = h.rng.pick(to);
         laugh(c, d.wall, 0.3);
         c.go('listening');
@@ -95,7 +98,7 @@ export const nextRoom: SituationDef = {
         d.keeping = true;
       }
       if (!v.near || v.nearFor < 6 || v.speed > 0.15) return;
-      const m = PHRASE_BY_ID.get(d.memory!)!;
+      const m = must(PHRASE_BY_ID, present(d.memory, 'memory'));
       // The same memory, small, on the floor by the chair. Where the laughter was: nothing.
       const len = Math.hypot(v.x, v.z) || 1;
       c.emit(0, {
@@ -113,7 +116,7 @@ export const nextRoom: SituationDef = {
 function laugh(c: SituationContext, wall: Surface, gain: number, delay = 0) {
   c.emit(delay, {
     type: 'voice', kind: 'laugh', text: null, caption: '(laughter, through the wall)', position: { kind: 'beyond', surface: wall },
-    gain, assetId: FRAGMENT_IDS.laughNextRoom, tag: 'next-room',
+    gain, assetId: 'vf-laugh-next-room', tag: 'next-room',
   }, { major: true, ttl: 12 });
 }
 
@@ -121,9 +124,12 @@ function laugh(c: SituationContext, wall: Surface, gain: number, delay = 0) {
 function memoryOn(h: SituationHost, wall: Surface): Phrase | undefined {
   const v = h.visitor;
   const cands = PHRASES.filter((p) => p.tier !== 'annotation' && p.tier !== 'still' && (p.tier !== 'transform' || h.phase === 'transform'))
-    .map((p) => ({ p, g: h.geometry(p.id) }))
-    .filter((x) => x.g && x.g.surface === wall && warmthOf(x.p.dims) >= 0.9 && ((x.p.dims.nostalgia ?? 0) >= 0.4 || (x.p.dims.happiness ?? 0) >= 0.7));
-  const score = (x: (typeof cands)[number]) => Math.hypot(x.g!.x - v.x, x.g!.z - v.z) + (h.visible.has(x.p.id) ? 1.5 : 0);
+    .flatMap((p) => {
+      const g = h.geometry(p.id);
+      return g ? [{ p, g }] : [];
+    })
+    .filter((x) => x.g.surface === wall && warmthOf(x.p.dims) >= 0.9 && ((x.p.dims.nostalgia ?? 0) >= 0.4 || (x.p.dims.happiness ?? 0) >= 0.7));
+  const score = (x: (typeof cands)[number]) => Math.hypot(x.g.x - v.x, x.g.z - v.z) + (h.visible.has(x.p.id) ? 1.5 : 0);
   cands.sort((a, b) => score(a) - score(b) || (a.p.id < b.p.id ? -1 : 1));
   return cands[0]?.p;
 }
@@ -139,7 +145,7 @@ const PENTA = [0, 2, 4, 7, 9, 12];
 export const humming: SituationDef = {
   id: 'humming',
   maxLife: 600,
-  owns: [FRAGMENT_IDS.hum],
+  owns: ['vf-hum'],
   // (Never once the room's music is over: a hum is a tune too.)
   ready: (h, claimed) => h.now > 20 && h.visitor.deepStillFor > 5 && !claimed('beyond') && !h.musicWithdrawn,
   begin(c) {
@@ -187,9 +193,9 @@ export const humming: SituationDef = {
       return;
     }
     if (st.stage === 'waiting') {
-      const f = h.field;
+      const f = h.field.v;
       if (c.since < 90 || (f.hush < 0.45 && f.reminiscence < 0.35) || !h.musicReady(45)) return;
-      h.markMusic();
+      h.scheduler.mark('music', h.now);
       const melody = d.tune.map((s) => 62 + s);
       c.emit(0, { type: 'music', mood: 'tender', notes: melody.length, truncate: d.cutAt !== undefined, melody, stopAt: d.cutAt }, { major: true, ttl: 20 });
       c.go('played');
@@ -207,7 +213,7 @@ export const humming: SituationDef = {
 export const listening: SituationDef = {
   id: 'listening',
   maxLife: 720,
-  owns: [FRAGMENT_IDS.twoVoices],
+  owns: ['vf-two-voices'],
   ready: (h, claimed) =>
     h.now > 45 && h.phase !== 'arrival' && !claimed('beyond') && (h.facing === 'west' || h.distToSurface('west') < 2.2),
   begin(c) {
@@ -223,7 +229,7 @@ export const listening: SituationDef = {
     const { h, st } = c;
     if (st.stage === 'murmuring') {
       if (h.distToSurface('west') < 0.9 && h.visitor.stillFor > 1.5) {
-        h.cancel(c.rule);
+        h.scheduler.cancelWhere((e) => e.rule === c.rule);
         c.emit(0, { type: 'stopVoice', tag: 'listening', fade: 0.06 });
         c.emit(0.1, { type: 'silence', depth: 0.8, seconds: 9 }, { priority: 5 });
         st.data.caught = true;
@@ -238,7 +244,7 @@ export const listening: SituationDef = {
     }
     if (st.stage === 'after') {
       if (c.since < 120 || h.facing === 'west' || h.distToSurface('west') < 4 || h.visitor.speed > 0.3) return;
-      const q = PHRASE_BY_ID.get('who-talking')!;
+      const q = must(PHRASE_BY_ID, 'who-talking');
       c.emit(0, { type: 'write', key: 'listen:q', text: q.text, hand: 'faint', size: 'xs', surface: h.facing, purpose: 'recall', ttl: 120, source: q.id });
       c.end();
     }
@@ -294,23 +300,22 @@ export const residue: SituationDef = {
 //    the same word in it, and it appears faintly beside what is left.
 // ─────────────────────────────────────────────────────────────────────────────
 export const erosion: SituationDef = {
-  id: SITUATION_IDS.erosion,
-  tag: 'contribution',
+  id: 'erosion',
   maxLife: 600,
   gentle: true,
   ready: (h) => {
-    const c = h.lastContribution();
+    const c = h.lastContrib;
     return !!c && h.now - c.at > 75;
   },
   begin(c) {
-    const t = c.h.lastContribution()!;
+    const t = present(c.h.lastContrib, 'contribution');
     Object.assign(c.st.data, { ...t });
     c.go('waiting');
   },
   step(c) {
     const { h, st } = c;
     const d = st.data as { key: string; keep: string; surface: Surface };
-    const still = h.lastContribution();
+    const still = h.lastContrib;
     if (!still) return c.end(); // forgotten
     if (still.key !== d.key) return c.end('abort'); // something newer was written: begin again with that
     if (h.facing === d.surface || h.distToSurface(d.surface) < 3) return;
@@ -321,22 +326,19 @@ export const erosion: SituationDef = {
   },
 };
 
-const SITUATIONS: SituationDef[] = [nextRoom, humming, listening, residue, erosion];
+export const SITUATIONS: SituationDef[] = [nextRoom, humming, listening, residue, erosion];
 export const SITUATION_BY_ID = new Map(SITUATIONS.map((s) => [s.id, s]));
 
-/**
- * Which situations a visit can hold: three of the main ones, chosen by the visit's seed (by visit
- * count alone, every visitor's first visit held the same three, and one of them never came on a
- * first or second visit), plus those tagged to the visitor's own writing (erosion) every time.
- * `forced` names a repertoire outright (inspection and tests).
- */
-export function pickRepertoire(visits: number, forced?: string[], seed?: number): SituationDef[] {
-  if (forced?.length) return forced.map((id) => SITUATION_BY_ID.get(id)).filter((d): d is SituationDef => !!d);
-  const r = new Rng(hashString(seed === undefined ? `situations:${visits}` : `situations:${visits}:${seed}`));
-  const main = SITUATIONS.filter((d) => d.tag !== 'contribution');
-  for (let i = main.length - 1; i > 0; i--) {
-    const j = r.int(0, i);
-    [main[i], main[j]] = [main[j], main[i]];
-  }
-  return [...main.slice(0, 3), ...SITUATIONS.filter((d) => d.tag === 'contribution')];
+const STOP = new Set(
+  'the a an and or but if then so to of in on at by for with from as is are was were be been am i me my you your we our they them it its this that there here not no do did does have has had just very really what who why how when where all some any one'.split(' '),
+);
+
+/** The word that survives: the longest word that carries something. */
+export function keptWord(text: string): string {
+  const words = text.toLowerCase().replace(/[’']/g, "'").match(/[a-z']+/g) ?? [];
+  const content = words.map((w) => w.replace(/^'+|'+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w));
+  const pool = content.length ? content : words;
+  let best = pool[0] ?? '';
+  for (const w of pool) if (w.length > best.length) best = w;
+  return best;
 }

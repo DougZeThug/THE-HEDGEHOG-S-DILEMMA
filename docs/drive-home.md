@@ -65,7 +65,6 @@ export DRIVE_HOME_CACHE=/path/to/the/drawings        # film.py trace (README.md 
 python3 scripts/the-drive-home/film.py room /tmp/room.mp4     # the room's cut, from film 6.0 s
 scripts/the-drive-home/web.sh /tmp/room.mp4                   # webm + mp4, full and @low; order.webp, scene.webp
 scripts/the-drive-home/room-sound.sh                          # public/music/drive-{wall,film,relay}.mp3
-npx vite-node scripts/seed-memories.ts -- --force=drive-film  # only to re-seed its timeline
 CHROMIUM_PATH=/opt/pw-browsers/chromium MEMORY=drive node tests/playtest/memories.mjs
 ```
 

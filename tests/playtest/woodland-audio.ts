@@ -1,6 +1,6 @@
 /**
  * The woodland memory's sound, mixed offline for the review film (tests/playtest/record-woodland.mjs):
- * its own cue sheet and markers (src/memory/memories/woodland.ts), its own renders (src/memory/synthWoods.ts) and
+ * its own cue sheet and markers (src/memory/defs.ts), its own renders (src/memory/synthWoods.ts) and
  * its recordings (`music/<file>` cues, from public/music/, decoded by ffmpeg), at their authored
  * levels; places approximated (a pan from where each sits, a little less for what is further off);
  * a cue's `stopAfter` or `until` cut where the room cuts it (40 ms, ending there). Raised as a
@@ -16,9 +16,9 @@
  */
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { WOODLAND } from '../../src/memory/memories/woodland';
+import { WOODLAND } from '../../src/memory/defs';
 import { renderCicadas, renderWoods, RATE as SYNTH_RATE } from '../../src/memory/synthWoods';
-import { isSpot, type Cue } from '../../src/memory/cueSheet';
+import { isSpot, type Cue, type MusicCue } from '../../src/memory/cueSheet';
 
 const RATE = 48000;
 const VARIANT = process.env.VARIANT ?? 'afternoon';
@@ -107,7 +107,8 @@ function wav(path: string, l: Float32Array, r: Float32Array, k: number, float = 
 
 if (STEMS) mkdirSync(STEMS, { recursive: true });
 for (const m of seed.markers) {
-  const c = cues[m.label];
+  // (Any kind of cue: the fields a kind doesn't have read as absent.)
+  const c: Cue & Partial<MusicCue> | undefined = cues[m.label];
   if (!c) continue;
   const ch = await render(c);
   if (!ch.length) continue;
@@ -147,10 +148,7 @@ for (const m of seed.markers) {
     }
   }
   if (STEMS) {
-    for (let i = 0; i < n; i++) {
-      L0[i] = L[i] - L0[i];
-      R0[i] = R[i] - R0[i];
-    }
+    for (let i = 0; i < n; i++) (L0[i] = L[i] - L0[i]), (R0[i] = R[i] - R0[i]);
     wav(`${STEMS}/${m.label.replace(':', '-')}.wav`, L0, R0, 1, true);
   }
 }

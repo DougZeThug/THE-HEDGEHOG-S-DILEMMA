@@ -1,7 +1,7 @@
 /**
  * A living memory's moving parts, named once (docs/memories.md).
  *
- * A memory is played by one controller on the room's one clock. Its authored timeline (Theatre.js)
+ * A memory is played by one controller on the room's one clock. Its authored timeline (timeline.ts)
  * is laid out in sections, in sequence seconds:
  *
  *   0 ─ emerge ─ active ─ (the living scene) ─ exit ─ (withdrawing) ─ residue ─ (what stays) ─ end
@@ -21,10 +21,11 @@ export interface Sections {
   exit: number;
   /** What remains after the image has gone (sound tails, sunlight in the room). */
   residue: number;
+  /** The end of the sequence. */
   end: number;
 }
 
-/** A marker on the authored timeline (Theatre.js sequence markers), e.g. `sfx:spoon`. */
+/** A marker on the authored timeline , e.g. `sfx:spoon`. */
 export interface Marker {
   label: string;
   position: number;
@@ -33,7 +34,7 @@ export interface Marker {
 /** Flat values, keyed by `object.prop` (e.g. `window.reveal`, `layer:bowl-a.opacity`). */
 export type Values = Record<string, number>;
 
-/** The authored timeline the controller positions (Theatre.js in the app, a fake in tests). */
+/** The authored timeline the controller positions (timeline.ts in the app, a fake in tests). */
 export interface TimelineSource {
   readonly sections: Sections;
   readonly markers: Marker[];
@@ -50,8 +51,9 @@ export interface MemoryFrame {
   state: Lifecycle;
   /** Local time since the memory started (seconds). */
   t: number;
+  /** The authored sequence position shown. */
   position: number;
-  /** Authored values (Theatre), procedural envelopes (GSAP), and the composed result. */
+  /** Authored values (the timeline), procedural envelopes (behaviours.ts), and the composed result. */
   base: Values;
   env: Values;
   final: Values;

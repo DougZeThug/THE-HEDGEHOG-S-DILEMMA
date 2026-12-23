@@ -38,7 +38,6 @@ given one or the other (below).
 python3 scripts/memory-vii/render.py /tmp/room.mp4 --room     # the room's film (~10 min, 4 workers)
 scripts/memory-vii/web.sh /tmp/room.mp4                         # webm + mp4, full and @low, order.webp, scene.webp
 scripts/memory-vii/room-sound.sh                                # public/music/shadows-{wall,film}.mp3
-npm run memories:seed -- --force=shadows-film                   # only to re-seed its timeline
 ```
 
 - `--room`: the film opens and closes on the dim wall, never black (it is revealed on the wall

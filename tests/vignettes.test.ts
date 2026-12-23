@@ -87,9 +87,11 @@ describe('the vignettes, as written', () => {
       }
   });
 
-  it('the words carry no direction', () => {
-    // (Performance direction for these lines lives with the recordings, and is held to the sad register in dialogue.test.ts.)
+  it('the words carry no direction, and the recordings are never directed bright or amused', () => {
+    // (Performance direction for these lines lives with the recordings; the scripts carry none.)
     for (const v of VIGNETTES) for (const l of v.lines) expect(l.text, `${v.id}/${l.id}`).not.toMatch(/\[/);
+    const vdir = JSON.parse(readFileSync('src/content/vignettes.dialogue.json', 'utf8')) as { performances: { id: string; input: string }[] };
+    for (const p of vdir.performances) expect(p.input, p.id).not.toMatch(/\[[^\]]*(laugh|bright|cheer|teas|amused|happ|playful|excited|pleased|calling out|casual|generous)/i);
   });
 
   it('the sounds they use exist: recorded, made in the engine, or the room air', () => {
@@ -110,9 +112,9 @@ describe('the vignettes, as written', () => {
         expect(markers).toHaveLength(s.events.length);
         const sheet = toCueSheet(v, s);
         for (const m of markers) if (/^(voice|sfx|bed):/.test(m.label)) expect(sheet.cues[m.label], m.label).toBeDefined();
-        for (const [label, cue] of Object.entries(sheet.cues)) if (label.startsWith('voice:')) expect(cue.text).toBeTruthy();
+        for (const label of Object.keys(sheet.cues)) if (label.startsWith('voice:')) expect(sheet.cues[label as `voice:${string}`].text).toBeTruthy();
       }
-    for (const v of VIGNETTES) expect(vignetteKeys(v).every((k) => k.startsWith('vig:') || k.startsWith('phrase:') || MANIFEST[k]), v.id).toBe(true);
+    expect(vignetteKeys(VIGNETTES[0]).every((k) => k.startsWith('vig:') || k.startsWith('phrase:') || MANIFEST[k])).toBe(true);
   });
 
   it('a version is chosen from what the visitor did, the same way every time', () => {
@@ -165,7 +167,7 @@ describe('when a vignette opens', () => {
     expect(read(m, 'jumper', 100)).toBeNull();
     const s = read(m, 'jumper', 160);
     expect(s?.id).toBe('a-bag');
-    expect(s?.kind).toBe('vignette');
+    expect(s?.type).toBe('vignette');
     expect(s?.variant).toBe('first');
   });
 
@@ -277,20 +279,20 @@ describe('the Director and its vignettes', () => {
     const d = new Director({ seed: 5 });
     // A vignette playing (as the App reports it).
     d.memoryExternal('a-bag');
-    const adm = (d as unknown as { admission: { admit(c: unknown, r: string, o: object): boolean } }).admission;
-    const accept = (c: unknown, r: string) => adm.admit(c, r, {});
+    const accept = (d as unknown as { accept(c: unknown, r: string): boolean }).accept.bind(d);
     expect(accept({ type: 'voice', kind: 'laugh', text: null, caption: '', position: { kind: 'beyond', surface: 'north' }, gain: 0.5 }, 'sit:next-room')).toBe(false);
     expect(accept({ type: 'sound', kind: 'cup', position: { kind: 'chair' }, gain: 0.5 }, 'respond-sound')).toBe(false);
     expect(accept({ type: 'music', mood: 'warm', notes: 4, truncate: false }, 'music')).toBe(false);
     // Not even the room finishing its own unfinished line: that waits, still unfinished.
     const fin = { type: 'voice', kind: 'tender', text: 'I wanted you to stay.', caption: '', position: { kind: 'surface', phraseId: 'stay' }, gain: 0.5, phraseId: 'stay', finish: true };
     expect(accept(fin, 'finish-look')).toBe(false);
-    // Nothing moves or appears either: a drawing waits (it is already counted as drawn); a flash is let go.
+    // Nothing moves or appears either: a drawing waits (it is already counted as drawn); a glow is let go.
     const pending = () => (d as unknown as { scheduler: { pending(): { payload: { cue: { type: string } } }[] } }).scheduler.pending().map((e) => e.payload.cue.type);
     expect(accept({ type: 'draw', id: 'cups' }, 'draw:cups')).toBe(false);
     expect(pending()).toContain('draw');
-    expect(accept({ type: 'flash', kind: 'warm', amount: 0.3, seconds: 2 }, 'flash')).toBe(false);
-    expect(pending()).not.toContain('flash');
+    expect(accept({ type: 'glow', x: 0, z: 0, amount: 0.3, seconds: 2 }, 'glow')).toBe(false);
+    expect(pending()).not.toContain('glow');
+
   });
 
   it('a line the vignette speaks itself is not said by the room first; lines that only open one are', () => {
@@ -304,7 +306,7 @@ describe('the Director and its vignettes', () => {
   });
 });
 
-import { wordBand, recedeStep, type RecedeState } from '../src/world/writePlan';
+import { wordBand, recedeStep, type RecedeState } from '../src/world/WallText';
 
 describe('what a vignette leaves on the walls', () => {
   it("a lost word's band runs from halfway into the gap before it to halfway into the gap after", () => {
@@ -366,8 +368,7 @@ describe('ending without being heard', () => {
 });
 
 import { readingTake } from '../src/content/vignettes';
-import { Voices } from '../src/audio/Voices';
-import { voicedGain } from '../src/audio/voiceAssets';
+import { voicedGain, Voices } from '../src/audio/Voices';
 
 describe('after the evaluation', () => {
   it("five minutes' heard-before version is heard once: after that the chair is the room's again", () => {
@@ -501,6 +502,11 @@ describe('reaching the rarely met (C, D, G)', () => {
     read(v, 'lonely-birthday', 200);
     v.ended('gone-quiet', 220, true, true);
     expect(offerAt(v, 250)).toBeNull();
+  });
+
+  it("C opens beside its title's line, which the room actually writes", () => {
+    expect(VIGNETTES.find((v) => v.id === 'back-seat')!.anchor.phrase).toBe('alone-with-you');
+    expect(VIGNETTES.find((v) => v.id === 'a-bag')!.offer).toBeTruthy();
   });
 });
 

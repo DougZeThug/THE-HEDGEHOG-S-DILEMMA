@@ -1,5 +1,4 @@
-import { WOODLAND_FILM } from '../beats/woodland';
-import { COVER_OVERSCAN as OVER, type FilmSpec } from './shared';
+import { WOODLAND_FILM } from '../defs';
 
 /**
  * "Five More Minutes" as a film (2026-10-24; scripts/woodland-film/): how it sits on a screen. The
@@ -10,6 +9,8 @@ import { COVER_OVERSCAN as OVER, type FilmSpec } from './shared';
 
 /** Film uv of the shots' own frame inside the film (references/woodland/film/film.json). */
 const SHOT = { top: 1 - 22 / 764, bottom: 1 - 742 / 764 };
+/** coverQuad's overscan (src/world/living/Immersion.ts). */
+const OVER = 1.06;
 const PAINT = 1354 / 764;
 
 /** The close-up's two faces across the film (u: his left edge, her right edge, measured on its frames). */
@@ -32,8 +33,34 @@ export function closeCover(aspect: number): [number, number] {
   return [across >= FACES.to - FACES.from ? (FACES.from + FACES.to) / 2 : HERS, v];
 }
 
+export interface FilmSpec {
+  /** The film uv kept at the screen's centre when it covers the view: wide, upright, ultra-wide. */
+  cover: { wide: [number, number]; upright: [number, number]; ultra: [number, number]; uprightScale?: number };
+  /** Where the film's centre is kept on a screen this wide (not upright), if it varies with the width. */
+  coverAt?: (aspect: number) => [number, number];
+  /** Upright, where the centre is kept at this film time (s), if it moves with the film. */
+  uprightAt?: (film: number, reduced?: boolean) => [number, number];
+  /**
+   * Let go before `before` (memory s), the film cuts to its frame at `to` (its own seconds) and
+   * holds it as it goes back into the wall: the frame the wall's pencil draws.
+   */
+  leave?: { before: number; to: number };
+  /**
+   * Its close shots (memory s, from–to), when there are any: the room frames them as close (its
+   * vignette centred and further out), and frames them by their own
+   * focus: `upright`, on a screen narrower than it is tall; `coverAt`, on any other.
+   */
+  close?: {
+    spans: [number, number][];
+    /** The same, in the film's frames: the room frames by the frame on the screen, not the clock. */
+    frames: [number, number][];
+    upright: [number, number];
+    coverAt: (aspect: number) => [number, number];
+  };
+}
+
 export const WOODLAND_FILM_SPEC: FilmSpec = {
-  // The wides as the rig's: centred; upright, the column between his face and her hand (both heads
+  // The wides: centred; upright, the column between his face and her hand (both heads
   // in it on a 9:19.5 phone: the interaction designer's review, 2026-10-18).
   cover: { wide: [0.5, 0.5], upright: [0.385, 0.5], ultra: [0.5, 0.5] },
   // (Let go before the cut, the film goes back to its first frame, the painting's own, both of them

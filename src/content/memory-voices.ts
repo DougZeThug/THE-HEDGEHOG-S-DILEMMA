@@ -13,7 +13,7 @@
  * Pure data and pure functions. The words live in memory-voices.json and nowhere else.
  */
 import DATA from './memory-voices.json';
-import { lineOf, matchesRule, readingTake, type Speaker, type VLine, type VariantContext, type VariantRule } from './vignettes';
+import { matchesRule, readingTake, type Speaker, type VLine, type VariantContext, type VariantRule } from './vignettes';
 import type { Cue, CueSheet, Place } from '../memory/cueSheet';
 import type { Marker } from '../memory/types';
 
@@ -32,7 +32,7 @@ export interface Beat {
   end?: 'complete' | 'cut';
 }
 
-interface Version {
+export interface Version {
   beats: Beat[];
   /** The memory's own sound markers left out of this version (the laugh, when nobody laughs). */
   mute?: string[];
@@ -40,7 +40,7 @@ interface Version {
   gains?: Record<string, number>;
 }
 
-interface VariantVoices {
+export interface VariantVoices {
   /**
    * Where no voice may sound (sequence seconds, [from, to]): the picture's own beats (its forming,
    * a light lifting, a curtain, the sun arriving) are left to it. Checked by the tests.
@@ -52,8 +52,8 @@ interface VariantVoices {
   rules?: { when: VariantRule['when']; version: string }[];
 }
 
-interface MemoryVoicesDef {
-  /** The painted memory's id (src/memory/memories/). */
+export interface MemoryVoicesDef {
+  /** The painted memory's id (src/memory/defs.ts). */
   id: string;
   speakers: Record<string, Speaker>;
   lines: VLine[];
@@ -61,8 +61,11 @@ interface MemoryVoicesDef {
   variants: Record<string, VariantVoices>;
 }
 
-export const MEMORY_VOICES: MemoryVoicesDef[] = (DATA as unknown as { memories: MemoryVoicesDef[] }).memories;
-const MEMORY_VOICES_BY_ID = new Map(MEMORY_VOICES.map((m) => [m.id, m]));
+// JSON's inferred types are wider than these (arrays, not tuples): the file is data, its shape is
+// checked by tests/memory-voices.test.ts, and it is read through `unknown`, once.
+const RAW: unknown = DATA;
+export const MEMORY_VOICES: MemoryVoicesDef[] = (RAW as { memories: MemoryVoicesDef[] }).memories;
+export const MEMORY_VOICES_BY_ID = new Map(MEMORY_VOICES.map((m) => [m.id, m]));
 
 /** The manifest key of a line's recordings (the vignettes' namespace: one recording pipeline). */
 export function memoryLineKey(def: MemoryVoicesDef, line: VLine): string {
@@ -77,22 +80,19 @@ export function chooseVoices(id: string, variant: string, ctx: VariantContext): 
   return vv.versions.default ? 'default' : Object.keys(vv.versions)[0] ?? null;
 }
 
-function versionOf(id: string, variant: string, version: string | null | undefined): Version | null {
+export function versionOf(id: string, variant: string, version: string | null | undefined): Version | null {
   return (version && MEMORY_VOICES_BY_ID.get(id)?.variants[variant]?.versions[version]) || null;
 }
 
-/**
- * About how long a line takes to say (s), before a take exists: a hold, never a cue time. The one
- * estimate (the Voices' own copy, src/audio/Voices.ts, should read this).
- */
-function estimateSpeech(text: string): number {
+/** About how long a line takes to say (s), before a take exists: a hold, never a cue time. */
+export function saidFor(text: string): number {
   return 0.5 + 0.38 * text.split(/\s+/).length;
 }
 
 /** When a version's first line begins (sequence seconds; Infinity: it has none). */
 export function voicesStart(id: string, variant: string, version: string | null | undefined): number {
   const v = versionOf(id, variant, version);
-  return v && v.beats.length ? Math.min(...v.beats.map((b) => b.at)) : Infinity;
+  return v?.beats.length ? Math.min(...v.beats.map((b) => b.at)) : Infinity;
 }
 
 /** When a version's last line will have been said (sequence seconds; 0: it has none). */
@@ -100,7 +100,7 @@ export function voicesEnd(id: string, variant: string, version: string | null | 
   const def = MEMORY_VOICES_BY_ID.get(id);
   const v = versionOf(id, variant, version);
   if (!def || !v) return 0;
-  return Math.max(0, ...v.beats.map((b) => b.at + (b.stopAfter ?? estimateSpeech(lineOf(def, b.line)?.text ?? ''))));
+  return Math.max(0, ...v.beats.map((b) => b.at + (b.stopAfter ?? saidFor(def.lines.find((l) => l.id === b.line)?.text ?? ''))));
 }
 
 /** How a version is named among what may speak (`MemoryDirector.setAvailable`). */
@@ -117,7 +117,7 @@ export function versionKeys(id: string, variant: string, version: string | null 
   const v = versionOf(id, variant, version);
   if (!def || !v) return [];
   return [...new Set(v.beats.flatMap((b) => {
-    const l = lineOf(def, b.line);
+    const l = def.lines.find((x) => x.id === b.line);
     return l ? [memoryLineKey(def, l)] : [];
   }))];
 }
@@ -142,24 +142,27 @@ export function withVoices(
   // Captions tell two people apart by which side of the painting each speaks from (phones play
   // one channel: the caption is how a phone visitor knows who). One voice alone is centred.
   const order: string[] = Object.keys(def.speakers);
-  const at = (speaker: string) => v.beats.find((b) => lineOf(def, b.line)?.speaker === speaker)?.place.u ?? 0;
-  const side = (speaker: string): 'left' | 'right' | undefined => (order.length < 2 ? undefined : at(speaker) < 0 ? 'left' : 'right');
+  const at = (speaker: string) => v.beats.find((b) => def.lines.find((l) => l.id === b.line)?.speaker === speaker)?.place.u ?? 0;
+  const side = (speaker: string): 'left' | 'right' | undefined => {
+    if (order.length < 2) return undefined;
+    return at(speaker) < 0 ? 'left' : 'right';
+  };
   const mute = new Set(v.mute ?? []);
   const cues: Record<string, Cue> = { ...sheet.cues };
   for (const [label, gainDb] of Object.entries(v.gains ?? {})) if (cues[label]) cues[label] = { ...cues[label], gainDb };
   const out = markers.filter((m) => !mute.has(m.label));
-  v.beats.forEach((b, i) => {
-    const line = lineOf(def, b.line);
-    if (!line) return;
+  for (const [i, b] of v.beats.entries()) {
+    const line = def.lines.find((l) => l.id === b.line);
+    if (!line) continue;
     const label = `voice:${line.id}@${i}`;
     const asset = memoryLineKey(def, line);
     const cut = b.end === 'cut';
     cues[label] = {
       asset, take: b.reading ? readingTake(filesOf(asset), b.reading) : undefined, gainDb: b.gainDb ?? 0, place: b.place, lowpass: b.lowpass, highpass: b.highpass,
-      stopAfter: b.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker), cutOnInterrupt: true,
+      stopAfter: b.stopAfter, text: cut && !/[—-]$/.test(line.text) ? `${line.text.replace(/[.…]+$/, '')}—` : line.text, side: side(line.speaker),
     };
     out.push({ label, position: b.at });
-  });
+  }
   out.sort((a, b) => a.position - b.position);
   return { sheet: { ...sheet, cues }, markers: out };
 }

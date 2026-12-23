@@ -1,19 +1,8 @@
+import { soundLag } from '../audio/AudioEngine';
 import type { AudioSink } from './MemoryPlaybackController';
 import type { Due } from './cueDispatch';
-import { CaptionTimers } from './captionTimers';
-import { cueGraph } from './cueGraph';
-import { cueKind, type AnyPlace, type Cue, type CueKind, type CueSheet } from './cueSheet';
+import { cueKind, isSpot, soundOf, type AnyPlace, type CueSheet, type Sound, type VoiceCue } from './cueSheet';
 import type { Marker } from './types';
-
-/**
- * Web Audio throws `InvalidAccessError` for a node already disconnected and `InvalidStateError`
- * for a source already stopped or never started: both mean "already done". Anything else is a bug.
- */
-function expectedAudioError(e: unknown): void {
-  const name = (e as { name?: string } | null)?.name;
-  if (name !== 'InvalidAccessError' && name !== 'InvalidStateError') console.warn('memory audio:', e);
-}
-
 
 /**
  * A memory's sound, played through Web Audio on the AudioContext's clock.
@@ -45,18 +34,15 @@ export interface MemoryAudioHost {
   intensity: number;
   /** A window-local place (or a place in the room, for a vignette) → world position. */
   where(p: AnyPlace): [number, number, number];
-  /** A caption: a sound's description, or (`speech`) the words being said, and by whom. */
-  caption?(text: string, seconds: number, speech?: boolean, side?: 'left' | 'right'): void;
+  /** A caption: a sound's description, or (`words`) the words being said, and by whom. */
+  caption?(text: string, seconds: number, words?: { side?: 'left' | 'right' | undefined }): void;
   /** A voice with no recording (previews only): said some other way, `delay` seconds from now. */
-  fallback?(cue: Cue, delay: number): void;
+  fallback?(cue: VoiceCue, delay: number): void;
   /** A gain that brings a recording to a common level (spoken lines; 1 if absent). */
   level?(asset: string, buf: AudioBuffer): number;
 }
 
-interface Live {
-  label: string;
-  kind: CueKind;
-  cue: Cue;
+type Live = Sound & {
   src: AudioBufferSourceNode;
   gain: GainNode;
   nodes: AudioNode[];
@@ -65,15 +51,18 @@ interface Live {
   /** Seconds into the file at `at`. */
   from: number;
   marker: Marker;
-}
+};
 
 const SILENT = 1e-4;
 
+/** Where a sound stops by itself, seconds into its file (a bed loops on). */
+const stopAfterOf = (s: Sound) => (s.kind === 'bed' ? undefined : s.cue.stopAfter);
+
 export class MemoryAudio implements AudioSink {
-  private buffers = new Map<string, AudioBuffer>();
-  private live = new Set<Live>();
-  private room: ConvolverNode;
-  private wet: GainNode;
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly live = new Set<Live>();
+  private readonly room: ConvolverNode;
+  private readonly wet: GainNode;
   private released = false;
   /** Let go at its natural close (not interrupted): its going's own cues still begin. */
   private releasedNaturally = false;
@@ -82,14 +71,20 @@ export class MemoryAudio implements AudioSink {
   private paused: { marker: Marker; at: number; wait: number }[] = [];
   /** Sentences of a released memory that played on through a pause: their words, shown again for
    *  what is left of them when the pause ends (the caption's own time ran on while it lasted). */
-  private spoken: { text: string; side: Cue['side']; end: number }[] = [];
+  private spoken: { text: string; side: VoiceCue['side']; end: number }[] = [];
   private disposed = false;
   /** Captions still to come, each with its sound: kept, shown or dropped with it. */
-  private captions = new CaptionTimers<Live>();
+  private readonly timers = new Map<ReturnType<typeof setTimeout>, { f: () => void; l: Live }>();
   /** Sources fading out for a pause. */
-  private fading = new Set<Live>();
+  private readonly fading = new Set<Live>();
 
-  constructor(private host: MemoryAudioHost, private sheet: CueSheet, private markers: Marker[], seed = 1) {
+  private readonly host: MemoryAudioHost;
+  private readonly sheet: CueSheet;
+  private markers: Marker[];
+  constructor(host: MemoryAudioHost, sheet: CueSheet, markers: Marker[], seed = 1) {
+    this.host = host;
+    this.sheet = sheet;
+    this.markers = markers;
     const c = host.ctx;
     this.room = c.createConvolver();
     this.room.buffer = host.impulse(sheet.room[0], sheet.room[1], seed);
@@ -148,10 +143,8 @@ export class MemoryAudio implements AudioSink {
   }
 
   /**
-   * How far ahead of the picture the sound is sent: its own way to the ear (the context's
-   * buffering and the output's latency, where the browser reports them: 0.09 s in a headless
-   * Chromium, 0.15–0.3 s through earbuds), less the picture's own way to the screen (about a frame
-   * and a half), never more than 0.3 s. Read once, when the first sound is scheduled, and kept for
+   * How far ahead of the picture the sound is sent: as far as it would be heard behind it
+   * (`soundLag`), never more than 0.3 s. Read once, when the first sound is scheduled, and kept for
    * the whole memory (a lead that changed half-way would part its cut from its evening).
    */
   private lead = 0;
@@ -159,9 +152,7 @@ export class MemoryAudio implements AudioSink {
   private readLead(): void {
     if (this.leadRead) return;
     this.leadRead = true;
-    const c = this.host.ctx as BaseAudioContext & { baseLatency?: number; outputLatency?: number };
-    const way = (Number.isFinite(c.baseLatency) ? c.baseLatency! : 0) + (Number.isFinite(c.outputLatency) ? c.outputLatency! : 0);
-    this.lead = Math.max(0, Math.min(0.3, way - 0.025));
+    this.lead = Math.min(0.3, soundLag(this.host.ctx));
   }
 
   /**
@@ -178,25 +169,25 @@ export class MemoryAudio implements AudioSink {
     for (const d of due) {
       // Joined part-way after a stall: brought in over 0.3 s, or its own shorter fade (the
       // evening comes up in 40 ms, late or not).
-      const fade = d.late ? Math.min(0.3, this.sheet.cues[d.marker.label]?.fadeIn ?? 0.3) : undefined;
+      const fade = d.late ? Math.min(0.3, soundOf(this.sheet.cues, d.marker.label)?.cue.fadeIn ?? 0.3) : undefined;
       this.start(d.marker, now - this.lead + d.delay, d.late ?? 0, fade, true);
     }
     return [];
   }
 
   /** Start one marker's cue at context time `at`, `into` seconds into its own timeline. */
-  private start(marker: Marker, at: number, into: number, fade?: number, caption = false): void {
-    const label = marker.label;
-    const kind = cueKind(label);
-    const cue = this.sheet.cues[label];
-    const buf = this.buffers.get(label);
-    if (!kind || !cue) return;
+  private start(marker: Marker, atAsked: number, intoAsked: number, fade?: number, caption = false): void {
+    let at = atAsked, into = intoAsked;
+    const sound = soundOf(this.sheet.cues, marker.label);
+    const buf = this.buffers.get(marker.label);
+    if (!sound) return;
     if (!buf) {
-      if (kind === 'voice' && into === 0 && !this.released) this.host.fallback?.(cue, Math.max(0, at - this.now));
+      if (sound.kind === 'voice' && into === 0 && !this.released) this.host.fallback?.(sound.cue, Math.max(0, at - this.now));
       return;
     }
+    const { kind, cue } = sound;
     // Nothing new to stay once the memory lets go; but a natural going may have sounds of its own.
-    if (this.released && kind !== 'sfx' && !(cue.inWithdrawal && this.releasedNaturally)) return;
+    if (this.released && kind !== 'sfx' && !(sound.kind === 'music' && sound.cue.inWithdrawal && this.releasedNaturally)) return;
     // Seconds from now until the picture reaches the point `into` of this cue (it sees what is
     // heard), and where that was, for its caption.
     const shown = at + this.lead - this.now, into0 = into;
@@ -212,7 +203,7 @@ export class MemoryAudio implements AudioSink {
     const c = this.host.ctx;
     const src = c.createBufferSource();
     src.buffer = buf;
-    let from = into + (kind === 'music' ? cue.offset ?? 0 : 0);
+    let from = into + (sound.kind === 'music' ? sound.cue.offset ?? 0 : 0);
     if (kind === 'bed') {
       // Trim the ends (MP3 priming and padding) so the loop doesn't click. A bed made in the
       // engine is seamless where it wraps: trimmed, it would skip a tenth of a second each time.
@@ -234,7 +225,8 @@ export class MemoryAudio implements AudioSink {
       gain.channelCountMode = 'explicit';
     }
     const level = Math.pow(10, cue.gainDb / 20) * (0.55 + 0.45 * this.host.intensity) * (kind === 'voice' ? this.host.level?.(cue.asset, buf) ?? 1 : 1);
-    const stop = Math.min(cue.stopAfter !== undefined && kind !== 'bed' ? Math.max(0.05, cue.stopAfter - from) : Infinity, until);
+    const stopAfter = stopAfterOf(sound);
+    const stop = Math.min(stopAfter !== undefined ? Math.max(0.05, stopAfter - from) : Infinity, until);
     const dur = kind === 'bed' ? stop : Math.min(buf.duration - from, stop);
     const cut = Number.isFinite(stop) && (kind === 'bed' || stop < buf.duration - from);
     // A fade-in that a cut comes into (a resume just before it) rises only until the cut begins,
@@ -245,14 +237,66 @@ export class MemoryAudio implements AudioSink {
     const reached = fadeIn > 0 ? level * Math.min(1, rise / fadeIn) : level;
     gain.gain.setValueAtTime(fadeIn > 0 ? 0 : level, at);
     if (fadeIn > 0) gain.gain.linearRampToValueAtTime(reached, at + rise);
+    const nodes: AudioNode[] = [src, gain];
+    let node: AudioNode = gain;
     src.connect(gain);
     if (cut) {
       // Cut off, not faded: a sentence that stops, but without a click.
       gain.gain.setValueAtTime(reached, at + stop - 0.04);
       gain.gain.linearRampToValueAtTime(SILENT, at + stop);
     }
-    const nodes: AudioNode[] = [src, gain, ...cueGraph(this.host, this.room, gain, cue, kind, at, dur)];
-    const live: Live = { label, kind, cue, src, gain, nodes, at, from, marker };
+    if (cue.lowpass) {
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.5;
+      lp.frequency.setValueAtTime(cue.lowpass, at);
+      if (cue.lowpassTo && Number.isFinite(dur)) lp.frequency.exponentialRampToValueAtTime(cue.lowpassTo, at + dur);
+      node.connect(lp);
+      node = lp;
+      nodes.push(lp);
+    }
+    if (cue.highpass) {
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.Q.value = 0.7;
+      hp.frequency.setValueAtTime(cue.highpass, at);
+      node.connect(hp);
+      node = hp;
+      nodes.push(hp);
+    }
+    let out: AudioNode;
+    if (sound.kind === 'bed' || (sound.kind === 'music' && sound.cue.wide)) {
+      // A bed is the place's air: wide, leaning toward the window, not a point (and music
+      // marked wide is the place's air laid along the timeline).
+      const sp = c.createStereoPanner();
+      const pan = isSpot(cue.place) ? { left: -0.5, right: 0.5 }[cue.place.at as 'left'] ?? 0 : cue.place.u * 0.6;
+      sp.pan.value = Math.max(-1, Math.min(1, pan));
+      out = sp;
+    } else {
+      const [x, y, z] = this.host.where(cue.place);
+      const p = c.createPanner();
+      p.panningModel = 'HRTF';
+      p.distanceModel = 'inverse';
+      // A voice falls off as the room's speech does (it stays intelligible a few metres away).
+      p.refDistance = kind === 'voice' ? 2 : 1.5;
+      p.rolloffFactor = kind === 'voice' ? 0.6 : 0.8;
+      p.maxDistance = 30;
+      p.positionX.setValueAtTime(x, at);
+      p.positionY.setValueAtTime(y, at);
+      p.positionZ.setValueAtTime(z, at);
+      if (cue.to && Number.isFinite(dur)) {
+        const [x2, y2, z2] = this.host.where(cue.to);
+        p.positionX.linearRampToValueAtTime(x2, at + dur);
+        p.positionY.linearRampToValueAtTime(y2, at + dur);
+        p.positionZ.linearRampToValueAtTime(z2, at + dur);
+      }
+      out = p;
+    }
+    node.connect(out);
+    nodes.push(out);
+    out.connect(this.host.out);
+    if (!cue.dry) out.connect(this.room);
+    const live: Live = { ...sound, src, gain, nodes, at, from, marker };
     src.onended = () => this.drop(live);
     this.live.add(live);
     src.start(at, from);
@@ -260,36 +304,55 @@ export class MemoryAudio implements AudioSink {
     // Every caption is shown as its sound is heard, with the picture: a cue is handed out ahead of
     // both, by up to the dispatch's lookahead (QA, 2026-10-20: a caption without its own moment came
     // up 0.75 s before its sound).
-    if (kind === 'voice') {
+    if (sound.kind === 'voice') {
       // The words, for as long as they are said (a sentence that is cut off ends in a dash).
-      const text = cue.text;
-      if (text && (into === 0 || caption)) this.captions.later(shown, () => this.host.caption?.(text, dur, true, cue.side), live);
+      const { text, side } = sound.cue;
+      if (text && (into === 0 || caption)) this.later(shown, () => this.host.caption?.(text, dur, { side }), live);
       return;
     }
     // A caption says what began, briefly (a bed or music isn't captioned for its whole length).
     // (Also when it starts late or part-way in, after a stall: the caption is what a deaf visitor
     // has of it. Not when it comes back after a pause or a seek, unless its caption, given a
     // moment into it (`captionAt`), was still to come.)
-    const said = [...(cue.caption ? [{ at: cue.captionAt ?? 0, text: cue.caption }] : []), ...(cue.captions ?? [])];
+    const c0 = sound.cue;
+    const said = [...(c0.caption ? [{ at: c0.captionAt ?? 0, text: c0.caption }] : []), ...(c0.captions ?? [])];
     for (const { at: when, text } of said) {
       const due = when - into0;
       if (!(into0 === 0 || caption || due > 0)) continue;
       const seconds = kind === 'sfx' ? Math.min(dur, 4) : 2.5;
-      this.captions.later(shown + Math.max(0, due), () => this.host.caption?.(text, seconds), live);
+      this.later(shown + Math.max(0, due), () => this.host.caption?.(text, seconds), live);
+    }
+  }
+
+  /** A caption `seconds` from now, as its sound `l` is heard (with the picture). */
+  private later(seconds: number, f: () => void, l: Live): void {
+    if (seconds <= 0.02 || typeof setTimeout !== 'function') return f();
+    const h = setTimeout(() => {
+      this.timers.delete(h);
+      f();
+    }, seconds * 1000);
+    this.timers.set(h, { f, l });
+  }
+
+  /**
+   * The captions still to come, when the memory lets go, pauses, seeks or ends: those whose sound
+   * will still be heard as it was (`keep`) wait for it; those whose sound has begun and is heard on
+   * a moment more (`now`) are shown at once; the rest go with their sound (QA, 2026-10-20: a
+   * sentence let go gracefully just before it was said was heard, uncaptioned).
+   */
+  private settleLater(keep: (l: Live) => boolean = () => false, now: (l: Live) => boolean = () => false): void {
+    for (const [h, t] of [...this.timers]) {
+      if (keep(t.l)) continue;
+      clearTimeout(h);
+      this.timers.delete(h);
+      if (now(t.l)) t.f();
     }
   }
 
   private drop(l: Live): void {
     if (!this.live.delete(l)) return;
     l.src.onended = null;
-    for (const n of l.nodes) {
-      try {
-        n.disconnect();
-      } catch (e) {
-        // (Already disconnected.)
-        expectedAudioError(e);
-      }
-    }
+    for (const n of l.nodes) n.disconnect();
   }
 
   /** Fade one source out over `fade` seconds from now and stop it there. */
@@ -297,12 +360,7 @@ export class MemoryAudio implements AudioSink {
     const t = this.now;
     if (l.at > t + 0.005) {
       // Scheduled but not yet sounding: it never will.
-      try {
-        l.src.stop();
-      } catch (e) {
-        // (Never started.)
-        expectedAudioError(e);
-      }
+      l.src.stop();
       this.drop(l);
       return;
     }
@@ -310,12 +368,7 @@ export class MemoryAudio implements AudioSink {
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
     g.linearRampToValueAtTime(SILENT, t + Math.max(0.02, fade));
-    try {
-      l.src.stop(t + Math.max(0.02, fade) + 0.02);
-    } catch (e) {
-      // (Already stopped.)
-      expectedAudioError(e);
-    }
+    l.src.stop(t + Math.max(0.02, fade) + 0.02);
   }
 
   /**
@@ -349,8 +402,8 @@ export class MemoryAudio implements AudioSink {
     // Let go naturally, a sentence or a one-shot plays on (begun or not), captioned as it is heard;
     // interrupted, one that has begun is heard a moment more, and captioned at once.
     const begun = (l: Live) => (l.kind === 'voice' || l.kind === 'sfx') && l.at <= this.now + 0.005;
-    if (mode === 'natural') this.captions.settle((l) => l.kind === 'voice' || l.kind === 'sfx');
-    else this.captions.settle(undefined, begun);
+    if (mode === 'natural') this.settleLater((l) => l.kind === 'voice' || l.kind === 'sfx');
+    else this.settleLater(undefined, begun);
     for (const l of [...this.live]) {
       // Interrupted, a bed or music the picture hasn't reached yet (sent ahead of it by the lead:
       // the evening, let go in the last instant before the cut) goes at once, unseen.
@@ -397,7 +450,7 @@ export class MemoryAudio implements AudioSink {
     this.spoken = [];
     // (A one-shot already ringing finishes, and so does a sentence of a released memory: captioned at once. What is taken back, or said again,
     // is captioned when it is.)
-    this.captions.settle(undefined, (l) => (l.kind === 'sfx' || (l.kind === 'voice' && this.released)) && l.at <= t + 0.005);
+    this.settleLater(undefined, (l) => (l.kind === 'sfx' || (l.kind === 'voice' && this.released)) && l.at <= t + 0.005);
     for (const l of [...this.live]) {
       if (l.at > t + 0.005) {
         back.push(l.marker);
@@ -456,12 +509,12 @@ export class MemoryAudio implements AudioSink {
     }
     this.paused = [];
     // A sentence that played on through the pause: its words again, for what is left of it.
-    for (const w of this.spoken) if (w.end - this.now > 0.3) this.host.caption?.(w.text, w.end - this.now, true, w.side);
+    for (const w of this.spoken) if (w.end - this.now > 0.3) this.host.caption?.(w.text, w.end - this.now, { side: w.side });
     this.spoken = [];
   }
 
   /**
-   * The sequence was moved by hand (the editor, a held capture): it is silent while held, so
+   * The sequence was moved by hand (a held capture): it is silent while held, so
    * everything fades and nothing new is scheduled. `resync` brings back what should be sounding
    * when it plays on.
    */
@@ -469,7 +522,7 @@ export class MemoryAudio implements AudioSink {
     if (this.disposed) return;
     this.released = this.releasedNaturally = false;
     this.paused = [];
-    this.captions.settle();
+    this.settleLater();
     for (const l of [...this.live]) this.fadeOut(l, l.kind === 'sfx' ? 0.05 : 0.3);
   }
 
@@ -493,20 +546,16 @@ export class MemoryAudio implements AudioSink {
     if (this.disposed) return;
     this.disposed = true;
     this.paused = [];
-    this.captions.settle();
+    this.settleLater();
     for (const l of [...this.live]) this.fadeOut(l, fade);
     const room = this.room, wet = this.wet;
     const done = () => {
       for (const l of [...this.live]) this.drop(l);
-      try {
-        room.disconnect();
-        wet.disconnect();
-      } catch (e) {
-        // (Already disconnected.)
-        expectedAudioError(e);
-      }
+      room.disconnect();
+      wet.disconnect();
     };
     // Sources disconnect themselves when they end; the room goes once its tail has rung out.
-    setTimeout(done, (fade + this.sheet.room[0] + 0.2) * 1000);
+    if (typeof setTimeout === 'function') setTimeout(done, (fade + this.sheet.room[0] + 0.2) * 1000);
+    else done();
   }
 }

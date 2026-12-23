@@ -1,4 +1,5 @@
 import type { Timing } from './handwriting';
+import { listAt } from '../core/must';
 
 /**
  * Stroke order for handwriting that was drawn with a font.
@@ -41,6 +42,23 @@ export interface Bake {
 
 const LIFT = 0.05;
 const DOT = 0.07;
+
+/** Pen-down: top-left of the piece (a 'y' starts at its bowl, not its tail); also its leftmost
+ *  column and the sum of its rows. */
+function penDown(px: number[], W: number, yTop: number): { start: number; minX: number; sy: number } {
+  let start = px[0], best = Infinity, minX = Infinity, sy = 0;
+  for (const p of px) {
+    const py = (p / W) | 0, pxx = p - py * W;
+    const s = pxx + 0.5 * (py - yTop);
+    if (s < best) {
+      best = s;
+      start = p;
+    }
+    if (pxx < minX) minX = pxx;
+    sy += py;
+  }
+  return { start, minX, sy };
+}
 
 /**
  * Times for every pixel. `alpha` is the canvas's alpha channel (W×H), `boxes` the characters'
@@ -97,59 +115,24 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const seed = y * W + x;
       if (owner[seed] !== b || comp[seed] >= 0) continue;
-      // Flood the piece.
       const id = pieces.length + mine.length;
-      const px: number[] = [];
-      let qh = 0, qt = 0;
-      queue[qt++] = seed;
       comp[seed] = id;
-      while (qh < qt) {
-        const p = queue[qh++];
-        px.push(p);
-        const py = (p / W) | 0, pxx = p - py * W;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = pxx + dx, ny = py + dy;
-          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-          const q = ny * W + nx;
-          if (owner[q] === b && comp[q] < 0) {
-            comp[q] = id;
-            queue[qt++] = q;
-          }
-        }
-      }
-      // Pen-down: top-left of the piece (a 'y' starts at its bowl, not its tail).
-      let start = px[0], best = Infinity, minX = Infinity, sy = 0;
-      for (const p of px) {
-        const py = (p / W) | 0, pxx = p - py * W;
-        const s = pxx + 0.5 * (py - bx.yTop);
-        if (s < best) {
-          best = s;
-          start = p;
-        }
-        if (pxx < minX) minX = pxx;
-        sy += py;
-      }
+      const n = flood(queue, seed, W, H, (q) => {
+        if (owner[q] !== b || comp[q] >= 0) return false;
+        comp[q] = id;
+        return true;
+      });
+      const px = Array.from(queue.subarray(0, n));
+      const { start, minX, sy } = penDown(px, W, bx.yTop);
       // Distance along the ink from there (8-neighbour steps; each pixel visited once).
       let len = 0;
-      qh = 0;
-      qt = 0;
-      queue[qt++] = start;
       dist[start] = 0;
-      while (qh < qt) {
-        const p = queue[qh++];
-        const py = (p / W) | 0, pxx = p - py * W;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = pxx + dx, ny = py + dy;
-          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-          const q = ny * W + nx;
-          if (comp[q] !== id || dist[q] >= 0) continue;
-          dist[q] = dist[p] + 1;
-          if (dist[q] > len) len = dist[q];
-          queue[qt++] = q;
-        }
-      }
+      flood(queue, start, W, H, (q, p) => {
+        if (comp[q] !== id || dist[q] >= 0) return false;
+        dist[q] = dist[p] + 1;
+        len = Math.max(len, dist[q]);
+        return true;
+      });
       mine.push({ box: b, pixels: px, length: Math.max(1, len), minX, cy: sy / px.length, deferred: false });
     }
     if (mine.length) {
@@ -164,11 +147,11 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
   // lift between; small marks above the letters come once the word is finished, and the words
   // after wait for them.
   const byBox = new Map<number, Piece[]>();
-  for (const pc of pieces) (byBox.get(pc.box) ?? byBox.set(pc.box, []).get(pc.box)!).push(pc);
+  for (const pc of pieces) listAt(byBox, pc.box).push(pc);
   const boxesOfWord = new Map<number, number[]>();
   for (let b = 0; b < boxes.length; b++) {
     const w = wordOf(boxes[b].i);
-    (boxesOfWord.get(w) ?? boxesOfWord.set(w, []).get(w)!).push(b);
+    listAt(boxesOfWord, w).push(b);
   }
   const words: [number, number][] = [];
   let shift = 0;
@@ -212,6 +195,22 @@ export function bakeStrokes(alpha: Uint8ClampedArray | Uint8Array, W: number, H:
   return { time, words, duration };
 }
 
+/** Breadth-first from `seed` over the 8 neighbours `take(q, from)` accepts (and marks): how many were reached, in order, in `queue`. */
+function flood(queue: Int32Array, seed: number, W: number, H: number, take: (q: number, from: number) => boolean): number {
+  let qh = 0, qt = 0;
+  queue[qt++] = seed;
+  while (qh < qt) {
+    const p = queue[qh++];
+    const py = (p / W) | 0, px = p - py * W;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = px + dx, ny = py + dy;
+        if ((dx || dy) && nx >= 0 && ny >= 0 && nx < W && ny < H && take(ny * W + nx, p)) queue[qt++] = ny * W + nx;
+      }
+  }
+  return qt;
+}
+
 /** Multi-source flood: every unset pixel takes the time of the nearest set one. */
 export function nearestFill(time: Float32Array, W: number, H: number, queue: Int32Array) {
   let qh = 0, qt = 0;
@@ -239,4 +238,18 @@ export function nearestFill(time: Float32Array, W: number, H: number, queue: Int
       queue[qt++] = p + W;
     }
   }
+}
+
+/** Writing's (and drawings') texture bytes: rows bottom-up, red = when the hand gets there (of `duration`), alpha = ink (0–255). */
+export function packInk(W: number, H: number, time: Float32Array, duration: number, alpha: (p: number) => number): Uint8Array<ArrayBuffer> {
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    const src = y * W, dst = (H - 1 - y) * W;
+    for (let x = 0; x < W; x++) {
+      const o = (dst + x) * 4;
+      data[o] = Math.round(Math.min(1, Math.max(0, time[src + x] / duration)) * 255);
+      data[o + 3] = alpha(src + x);
+    }
+  }
+  return data;
 }

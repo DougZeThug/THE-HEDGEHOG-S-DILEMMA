@@ -17,7 +17,7 @@ export interface Frame {
   gazeChair: boolean;
   kneeling: boolean;
   /** A tap on this phrase / on the chair, this tick. */
-  tap?: { phrase?: string; chair?: boolean };
+  tap?: { phrase?: string | undefined; chair?: boolean } | undefined;
 }
 
 export interface Persona {
@@ -28,7 +28,7 @@ export interface Persona {
   frame(t: number): Frame;
 }
 
-// Where the opening leaves the visitor (CameraRig.OPENING_POS; an upright phone a little nearer).
+// Where the opening leaves the visitor (CameraRig.OPENING_POS).
 const SPAWN = { x: 0, z: 2.85 };
 /** Yaw that faces each wall (0 = north, +π/2 = west). */
 const YAW: Record<Surface, number> = { north: 0, west: Math.PI / 2, south: Math.PI, east: -Math.PI / 2, floor: 0, ceiling: 0 };

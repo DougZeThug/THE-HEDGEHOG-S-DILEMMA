@@ -1,27 +1,12 @@
 import * as THREE from 'three';
-import { WALLS, type Surface, type Wall } from '../content/types';
-import { surfaceSize } from './layout';
-import { ROOM } from '../core/room';
-
-import { wallMaps, floorMaps, ceilingMaps, ceilingGlowMap, weatheringMap } from './surfaces';
-import type { Quality } from './quality';
-import { handMarks } from './marks';
-import { ceilingFor, panelFor, type Look } from './Style';
+import type { Surface } from '../content/types';
+import { ROOM, PANEL, surfaceSize } from './layout';
+import { wallMaps, floorMaps, ceilingMaps, surfaceDetail, handMarks, weatheringMap } from './surfaces';
+import { panelFor, type Look } from './Style';
 import { makeNoise } from './noise';
-import { canvas } from './canvas';
-
-/** Where the frosted panel hangs: north of the chair, so the chair's shadow falls toward whoever arrives. */
-export const PANEL = { x: 0.1, z: -0.95 };
-
-/** Seeds of each surface's painted texture, and of the writer's hand marks under the lines on the walls. */
-const SURFACE_SEED: Record<Wall, { texture: number; hand: number }> & Record<'floor' | 'ceiling', { texture: number }> = {
-  north: { texture: 11, hand: 101 },
-  east: { texture: 23, hand: 103 },
-  south: { texture: 37, hand: 107 },
-  west: { texture: 41, hand: 109 },
-  floor: { texture: 53 },
-  ceiling: { texture: 67 },
-};
+import { canvas } from './textures';
+import { inTheRoom, setRelief } from './surfaceLight';
+import { reliefTexture } from './relief';
 
 const SKIRT = 0.1;
 /** The skylight: frosted glass set back in a square well, its sides splaying out to the ceiling. */
@@ -89,7 +74,7 @@ function wellGeometry(): THREE.BufferGeometry {
     const corner = (r: number, t: number, y: number) =>
       alongX ? [t * r, y, dz * r] : [dx * r, y, t * r];
     const g0 = corner(a, -1, h), g1 = corner(a, 1, h), c0 = corner(b, -1, 0), c1 = corner(b, 1, 0);
-    const top = 0.95 * k, low = 0.3 * k;
+    const top = 0.95 * k, low = 0.5 * k;
     for (const [p, v] of [[g0, top], [g1, top], [c1, low], [g0, top], [c1, low], [c0, low]] as [number[], number][]) {
       pos.push(...p);
       col.push(v, v, v);
@@ -101,12 +86,12 @@ function wellGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** The opening's lip: three square loops (feather, edge, feather), alpha 0 → 0.85 → 0. */
+/** The opening's lip: three square loops, darkest at the edge itself and gone two centimetres out from it. */
 function lipGeometry(): THREE.BufferGeometry {
   const loops = [
-    [OPENING / 2 - 0.008, 0],
-    [OPENING / 2, 0.85],
-    [OPENING / 2 + 0.012, 0],
+    [OPENING / 2, 0.7],
+    [OPENING / 2 + 0.006, 0.55],
+    [OPENING / 2 + 0.018, 0],
   ] as const;
   const pos: number[] = [], col: number[] = [];
   const corner = (r: number, k: number) => [[-r, -r], [r, -r], [r, r], [-r, r]][k % 4];
@@ -126,7 +111,7 @@ function lipGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-interface SurfaceFrame {
+export interface SurfaceFrame {
   surface: Surface;
   /** Positioned on the surface plane: local +x = u direction, +y = v direction, +z = into the room. */
   group: THREE.Group;
@@ -147,14 +132,23 @@ export class Room {
   readonly panel: THREE.Mesh;
   scale = 1;
 
-  constructor(private readonly quality: Quality = 'medium') {
+  constructor(quality: 'low' | 'medium' | 'high' = 'medium') {
+    surfaceDetail(quality);
+    setRelief(reliefTexture());
     const H = ROOM.height;
-    for (const s of [...WALLS, 'floor', 'ceiling'] as Surface[]) {
+    const wallSurfaces: Surface[] = ['north', 'east', 'south', 'west'];
+    const seeds: Record<Surface, number> = { north: 11, east: 23, south: 37, west: 41, floor: 53, ceiling: 67 };
+    for (const s of [...wallSurfaces, 'floor', 'ceiling'] as Surface[]) {
       const size = surfaceSize(s);
       const isFloor = s === 'floor';
       const isCeil = s === 'ceiling';
-      const tex = isFloor ? floorMaps(SURFACE_SEED[s].texture, size.w, size.h, quality) : isCeil ? ceilingMaps(SURFACE_SEED[s].texture, size.w, size.h, quality) : wallMaps(s, SURFACE_SEED[s].texture, size.w, size.h, quality);
-      const mat = new THREE.MeshStandardMaterial({
+      const maps = () => {
+        if (isFloor) return floorMaps(seeds[s], size.w, size.h);
+        if (isCeil) return ceilingMaps(seeds[s], size.w, size.h);
+        return wallMaps(s, seeds[s], size.w, size.h);
+      };
+      const tex = maps();
+      const mat = inTheRoom(new THREE.MeshStandardMaterial({
         map: tex.map,
         bumpMap: tex.bump,
         bumpScale: isFloor ? 0.5 : 0.9,
@@ -162,11 +156,7 @@ export class Room {
         roughness: isFloor ? 1 : 0.95,
         metalness: 0,
         color: 0xffffff,
-        // A white ceiling is lit only by bounce; a little self-light stands in for it, strongest
-        // round the panel and falling away to the walls (a flat grey lid reads as an office).
-        emissive: isCeil ? ceilingFor(0) : new THREE.Color(0x000000),
-        emissiveMap: isCeil ? ceilingGlowMap(size.w, size.h, PANEL) : null,
-      });
+      }), { floor: isFloor, relief: true });
       // The ceiling has the skylight's opening cut in it (it stays put as the room scales).
       const mesh = new THREE.Mesh(isCeil ? ceilingGeometry() : new THREE.PlaneGeometry(size.w, size.h), mat);
       mesh.receiveShadow = true;
@@ -174,17 +164,18 @@ export class Room {
       group.name = s;
       group.add(mesh);
       const writing = new THREE.Group();
-      writing.position.z = 0.004;
+      // (On the wall: a millimetre, with what each piece adds, is as near as a depth buffer can tell.)
+      writing.position.z = 0.0006;
       group.add(writing);
       if (!isFloor && !isCeil) {
         this.addSkirting(group, size.w, size.h);
         // Weathering over the plaster, under the writing; its strength is the look's.
-        const wm = new THREE.MeshStandardMaterial({ color: 0x6a6259, roughness: 0.95, alphaMap: weatheringMap(s, size.w, size.h, SURFACE_SEED[s].texture + 500), transparent: true, depthWrite: false, opacity: 0 });
+        const wm = inTheRoom(new THREE.MeshStandardMaterial({ color: 0x6a6259, roughness: 0.95, alphaMap: weatheringMap(s, size.w, size.h, seeds[s] + 500), transparent: true, depthWrite: false, opacity: 0 }));
         const weather = new THREE.Mesh(new THREE.PlaneGeometry(size.w, size.h), wm);
-        weather.position.z = 0.002;
+        weather.position.z = 0.0005;
         weather.receiveShadow = true;
-        weather.name = 'weathering';
         group.add(weather);
+        this.stretched.push(weather);
         this.weathering.push(wm);
       }
       this.group.add(group);
@@ -217,7 +208,7 @@ export class Room {
     pg.putImageData(frost, 0, 0);
     const ptex = new THREE.CanvasTexture(pc);
     ptex.colorSpace = THREE.SRGBColorSpace;
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: panelFor(0), emissiveMap: ptex, emissiveIntensity: PANEL_GLOW, roughness: 1 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: ptex, emissiveIntensity: PANEL_GLOW, roughness: 1 });
     this.panel = new THREE.Mesh(new THREE.PlaneGeometry(GLASS, GLASS), panelMat);
     this.panel.rotation.x = Math.PI / 2;
     this.panel.position.set(PANEL.x, H + WELL_DEPTH - 0.001, PANEL.z);
@@ -229,7 +220,7 @@ export class Room {
     // render without antialiasing). Lit by the room, so it dims with it.
     const lip = new THREE.Mesh(
       lipGeometry(),
-      new THREE.MeshStandardMaterial({ color: 0x5f5a54, roughness: 0.95, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      inTheRoom(new THREE.MeshStandardMaterial({ color: 0x5f5a54, roughness: 0.95, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })),
     );
     lip.position.set(PANEL.x, H - 0.0005, PANEL.z);
     lip.renderOrder = 2;
@@ -238,14 +229,11 @@ export class Room {
     this.setScale(1);
   }
 
-  private well: THREE.Mesh;
-  private wellColour = panelFor(0);
-  private ceilingEmissive = ceilingFor(0);
-  private ceilingLit = 1;
+  private readonly well: THREE.Mesh;
+  private readonly wellColour = new THREE.Color(0xffffff);
 
-  /** The look's share of the room: the ceiling's bounce, the plaster's relief. */
+  /** The look's share of the room: the skylight's glass, the walls' stains, the plaster's relief. */
   setLook(look: Look) {
-    this.ceilingBounce = look.ceiling;
     this.panelGlow = look.panel;
     for (const m of this.weathering) m.opacity = look.stains;
     for (const s of Object.keys(this.frames) as Surface[]) {
@@ -254,30 +242,29 @@ export class Room {
     }
     this.setWarmth(this.warmth);
   }
-  private ceilingBounce = 1;
   private panelGlow = 1;
-  private weathering: THREE.MeshStandardMaterial[] = [];
+  private readonly weathering: THREE.MeshStandardMaterial[] = [];
+  /** What stretches along a wall as the room's scale changes (the trim and the weathering), and the corner seams kept at the walls' ends. */
+  private readonly stretched: THREE.Object3D[] = [];
+  private readonly corners: { mesh: THREE.Mesh; side: number; halfW: number }[] = [];
   private warmth = 0;
 
-  /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass, its well, the ceiling's bounce. */
+  /** The light's warmth as it is now (Lighting.warmthNow): the panel's glass and its well. */
   setWarmth(w: number) {
     this.warmth = w;
-    ceilingFor(w, this.ceilingEmissive).multiplyScalar(this.ceilingBounce);
     (this.panel.material as THREE.MeshStandardMaterial).emissive.copy(panelFor(w));
     panelFor(w, this.wellColour).multiplyScalar(WELL_GLOW);
-    this.setLit(this.panelLit, this.ceilingLit);
+    this.setLit(this.panelLit);
   }
   private panelLit = 1;
   /**
-   * The opening's light: how lit the panel looks (0 dark, 1 as built) and how much of the
-   * ceiling's stand-in bounce there is. Only intensities change: no light is added or removed,
-   * so no shader recompiles while the room comes up.
+   * How lit the panel looks (0 dark, 1 as built). Only intensities change: no light is added or
+   * removed, so no shader recompiles while the room comes up.
    */
-  setLit(panel: number, ceiling: number) {
+  setLit(panel: number) {
     this.panelLit = panel;
-    this.ceilingLit = ceiling;
-    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = PANEL_GLOW * this.panelGlow * panel;
-    (this.frames.ceiling.mesh.material as THREE.MeshStandardMaterial).emissive.copy(this.ceilingEmissive).multiplyScalar(ceiling);
+    // (White is white: brighter than this only turns the edges it is seen past into a staircase.)
+    (this.panel.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.min(PANEL_GLOW * this.panelGlow * panel, 1.6);
     (this.well.material as THREE.MeshBasicMaterial).color.copy(this.wellColour).multiplyScalar(this.panelGlow * panel);
   }
 
@@ -289,40 +276,34 @@ export class Room {
    * its top catches the light as a lit edge.
    */
   private addSkirting(group: THREE.Group, w: number, h: number) {
-    const trim = new THREE.MeshStandardMaterial({ color: 0xaba69e, roughness: 0.6 });
+    const trim = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xbfbab1, roughness: 0.6 }), { relief: true });
     const sk = new THREE.Mesh(new THREE.BoxGeometry(w, SKIRT, 0.015), trim);
     sk.position.set(0, -h / 2 + SKIRT / 2, 0.0075);
     sk.receiveShadow = true;
-    sk.name = 'skirting';
     const above = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('bottom'));
     above.position.set(0, -h / 2 + SKIRT + SEAM / 2, 0.0015);
-    above.name = 'skirting';
     // On the board's face, where it meets the floor.
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM * 0.6), Room.seam('contact'));
     contact.position.set(0, -h / 2 + SEAM * 0.3, 0.0155);
-    contact.name = 'skirting';
     // The board's rounded top edge catches the light: a lit lip a few millimetres deep.
     const lit = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.005), Room.lipMaterial);
     lit.position.set(0, -h / 2 + SKIRT - 0.0025, 0.0152);
-    lit.name = 'skirting';
-    group.add(lit);
+    lit.receiveShadow = true;
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w, SEAM), Room.seam('top'));
     top.position.set(0, h / 2 - SEAM / 2, 0.0015);
-    top.name = 'skirting';
-    group.add(sk, above, contact, top);
+    group.add(lit, sk, above, contact, top);
+    this.stretched.push(lit, sk, above, contact, top);
     // Down each corner (kept at the wall's ends as the room scales: `setScale`).
     for (const side of [-1, 1]) {
       const corner = new THREE.Mesh(new THREE.PlaneGeometry(SEAM, h), Room.seam(side < 0 ? 'left' : 'right'));
       corner.position.set((side * (w - SEAM)) / 2, 0, 0.0016);
-      corner.name = 'corner';
-      corner.userData.side = side;
-      corner.userData.halfW = w / 2;
       group.add(corner);
+      this.corners.push({ mesh: corner, side, halfW: w / 2 });
     }
   }
 
   /** A line darkest at one edge, fading out across the strip: a crisp core, gone by its far side. */
-  private static lipMaterial = new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 });
+  private static readonly lipMaterial = inTheRoom(new THREE.MeshStandardMaterial({ color: 0xcdc8bf, roughness: 0.5 }));
   private static seams: Partial<Record<'top' | 'bottom' | 'left' | 'right' | 'contact', THREE.MeshStandardMaterial>> = {};
   private static seam(which: 'top' | 'bottom' | 'left' | 'right' | 'contact'): THREE.MeshStandardMaterial {
     const cached = Room.seams[which];
@@ -342,7 +323,7 @@ export class Room {
     g.fillStyle = grd;
     g.fillRect(0, 0, c.width, c.height);
     const t = new THREE.CanvasTexture(c);
-    const m = new THREE.MeshStandardMaterial({ color: which === 'contact' ? 0x4f4b46 : 0x7d7872, roughness: 0.95, alphaMap: t, transparent: true, depthWrite: false });
+    const m = inTheRoom(new THREE.MeshStandardMaterial({ color: which === 'contact' ? 0x4f4b46 : 0x7d7872, roughness: 0.95, alphaMap: t, transparent: true, depthWrite: false }));
     Room.seams[which] = m;
     return m;
   }
@@ -365,13 +346,9 @@ export class Room {
     f.south.group.position.set(0, H / 2, ROOM.halfD * s);
     f.east.group.position.set(ROOM.halfW * s, H / 2, 0);
     f.west.group.position.set(-ROOM.halfW * s, H / 2, 0);
-    for (const k of WALLS) {
-      f[k].mesh.scale.x = s;
-      for (const o of f[k].group.children) {
-        if (o.name === 'skirting' || o.name === 'weathering') o.scale.x = s;
-        else if (o.name === 'corner') o.position.x = o.userData.side * (o.userData.halfW * s - SEAM / 2);
-      }
-    }
+    for (const k of ['north', 'south', 'east', 'west'] as const) f[k].mesh.scale.x = s;
+    for (const o of this.stretched) o.scale.x = s;
+    for (const c of this.corners) c.mesh.position.x = c.side * (c.halfW * s - SEAM / 2);
     f.floor.mesh.scale.set(s, s, 1);
     if (s !== this.ceilingAt) {
       this.ceilingAt = s;
@@ -381,10 +358,11 @@ export class Room {
 
   /** The writer's hand under the lines on the walls (graphite drags and thumbs, painted once). */
   handMarks(lines: { surface: Surface; u: number; v: number; w: number; h: number }[]) {
-    for (const s of WALLS) {
+    const seeds: Record<string, number> = { north: 101, east: 103, south: 107, west: 109 };
+    for (const s of ['north', 'east', 'south', 'west'] as Surface[]) {
       const own = lines.filter((l) => l.surface === s);
       const map = (this.frames[s].mesh.material as THREE.MeshStandardMaterial).map as THREE.CanvasTexture | null;
-      if (own.length && map) handMarks(map, own, SURFACE_SEED[s].hand, this.quality);
+      if (own.length && map) handMarks(map, this.frames[s].size.w, own, seeds[s]);
     }
   }
 
@@ -395,16 +373,6 @@ export class Room {
     if (surface === 'floor') return new THREE.Vector2((u - size.w / 2) * s, (size.h / 2 - v) * s);
     if (surface === 'ceiling') return new THREE.Vector2((u - size.w / 2) * s, (v - size.h / 2) * s);
     return new THREE.Vector2((u - size.w / 2) * s, v - size.h / 2);
-  }
-
-  /** The layout (u, v) of a surface-local point (metres, centred): the inverse of `local`. */
-  uvOf(surface: Surface, p: { x: number; y: number }): { u: number; v: number } {
-    const size = this.frames[surface].size;
-    const s = this.scale;
-    const u = p.x / s + size.w / 2;
-    if (surface === 'floor') return { u, v: size.h / 2 - p.y / s };
-    if (surface === 'ceiling') return { u, v: p.y / s + size.h / 2 };
-    return { u, v: p.y + size.h / 2 };
   }
 
   /** World position of a layout point on a surface. */

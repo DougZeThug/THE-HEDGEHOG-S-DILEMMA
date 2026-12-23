@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MEMORIES } from '../src/memory/registry';
+import { MEMORIES } from '../src/memory/defs';
 import { SCENE_MEMORIES } from '../src/content/memories';
 import { PHRASE_BY_ID } from '../src/content/phrases';
 
@@ -45,7 +45,7 @@ describe.each(living.map((def) => [def.id, def] as const))('the living memory %s
 
     it(`${variant}: each caption is up long enough to read before the next (0.4 s a word, at least 1.2 s)`, () => {
       for (const [label, cue] of Object.entries(def.cues(variant).cues)) {
-        if (!cue.caption && !cue.captions) continue;
+        if (!('caption' in cue) || (!cue.caption && !cue.captions)) continue;
         const all = [...(cue.caption ? [{ at: cue.captionAt ?? 0, text: cue.caption }] : []), ...(cue.captions ?? [])].sort((a, b) => a.at - b.at);
         for (let i = 1; i < all.length; i++)
           expect(all[i].at - all[i - 1].at, `${label}: ${all[i - 1].text} → ${all[i].text}`).toBeGreaterThanOrEqual(Math.max(1.2, 0.4 * words(all[i - 1].text)) - 1e-6);

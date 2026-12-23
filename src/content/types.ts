@@ -20,11 +20,6 @@ export type Dimension = (typeof DIMENSIONS)[number];
 export type DimVector = Partial<Record<Dimension, number>>;
 
 export type Surface = 'north' | 'east' | 'south' | 'west' | 'floor' | 'ceiling';
-
-export type Wall = 'north' | 'east' | 'south' | 'west';
-export const WALLS: readonly Wall[] = ['north', 'east', 'south', 'west'];
-export const isSideWall = (s: Surface): s is 'east' | 'west' => s === 'east' || s === 'west';
-export const oppositeWall = (w: Wall): Wall => ({ north: 'south', south: 'north', east: 'west', west: 'east' }[w] as Wall);
 export type Hand = 'pencil' | 'pen' | 'marker' | 'typed' | 'child' | 'faint' | 'crayon' | 'cyan' | 'visitor';
 export type Size = 'xs' | 's' | 'm' | 'l' | 'xl';
 export type Kind = 'word' | 'fragment' | 'question' | 'statement' | 'passage';
@@ -42,7 +37,6 @@ export type Kind = 'word' | 'fragment' | 'question' | 'statement' | 'passage';
 export type Tier = 'arrival' | 'familiar' | 'contradiction' | 'transform' | 'still' | 'near' | 'annotation';
 
 export type VoiceStyle = 'whisper' | 'tender' | 'flat' | 'distant' | 'child';
-export type VoiceKind = VoiceStyle | 'laugh' | 'murmur' | 'breath' | 'hum';
 
 export interface Phrase {
   id: string;
@@ -54,18 +48,15 @@ export interface Phrase {
   hand: Hand;
   size: Size;
   /** Authored anchor: u (0..1 across the surface, left→right as seen from inside), v (height in metres, or depth fraction on floor/ceiling). */
-  at?: [number, number];
+  at?: [number, number] | undefined;
   /** Can be voiced, and in which manner by default. */
-  voice?: VoiceStyle;
+  voice?: VoiceStyle | undefined;
   /** Fades when looked at directly; legible only in peripheral vision. */
-  shy?: boolean;
-  echoes?: string[];
-  contradicts?: string[];
-  keywords?: string[];
+  shy?: boolean | undefined;
+  echoes: string[];
+  contradicts: string[];
+  keywords: string[];
 }
 
-export type Phase = 'arrival' | 'familiar' | 'contradiction' | 'transform';
-
-/** Patterns the room notices across a visit (state/Memory.ts tracks them; content refers to them). */
-export const MOTIFS = ['hesitation', 'closeness', 'distance', 'stillness', 'warmth', 'wandering', 'reading', 'contributor'] as const;
-export type Motif = (typeof MOTIFS)[number];
+export const PHASES = ['arrival', 'familiar', 'contradiction', 'transform'] as const;
+export type Phase = (typeof PHASES)[number];
