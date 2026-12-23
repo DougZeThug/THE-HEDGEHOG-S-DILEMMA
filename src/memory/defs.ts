@@ -1121,8 +1121,9 @@ export const DRIVE: MemoryDef = {
       tracks: {
         // The dusk's reach, on order.py's clocks (tests/memory-defs.test.ts): no pencil, so the two are one.
         'window.sketch': [[0.6, 0, 'linear'], [3.0, 1]],
-        // (Going, the dark draws in from its edges to where the tail lamps are.)
-        'window.reveal': [[0.6, 0, 'linear'], [3.0, 1], [S.exit + 1, 1, 'linear'], [S.exit + 3, 0.62, 'linear'], [S.residue, 0.15]],
+        'window.reveal': [[0.6, 0, 'linear'], [3.0, 1]],
+        // Going, the dark draws in from its edges to where the tail lamps are.
+        'window.drawn': [[S.exit + 1, 0, 'linear'], [S.exit + 3, 0.38, 'linear'], [S.residue, 0.85]],
         // What the passing light leaves found (the order map's B): a little more as each crosses.
         'window.found': [[0, 0, 'hold'], [P[0][0] + 0.6, 0, 'linear'], [P[0][1], 0.3, 'hold'], [P[1][0] + 0.6, 0.3, 'linear'], [P[1][1], 0.62, 'hold'], [P[2][0] + 0.6, 0.62, 'linear'], [P[2][1], 1]],
         // Not yet found, the picture is the dark of a car at night.

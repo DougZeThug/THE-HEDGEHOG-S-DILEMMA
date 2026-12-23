@@ -19,6 +19,8 @@ export const WINDOW: Schema[string] = {
   offsetY: [0, -0.6, 0.6],
   sketch: [0, 0, 1],
   reveal: [0, 0, 1],
+  /** How far its dark has drawn in again (The Drive Home, going). */
+  drawn: [0, 0, 1],
   presence: [1, 0, 1],
   parallax: [1, 0, 1],
   // The room's writing under the painting held washed (with the pencil: src/world/living/wash.ts).

@@ -8,6 +8,7 @@ import type { Values } from './types';
  *
  *   opacity   = base × emerge × exit × presence
  *   reveal    = base × (1 − dissolve / 0.7)               (the light recedes, taking the colour)
+ *             × (1 − drawn × motion)                 (The Drive Home's dark, drawing in as it goes)
  *   sketch    = base × (1 − (dissolve − 0.65) / 0.35)     (the drawing stands alone, then sinks)
  *   offsets   = base + envelope offset × motion           (motion 0 under reduced motion)
  *   parallax  = base × parallaxWeight                     (0.25 under reduced motion)
@@ -111,6 +112,8 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
   // The window's reveal is authored (the mask's growth); the dissolve takes it back.
   // The arrival in reverse: the colour goes with the light, leaving the drawing alone a moment.
   if ('window.reveal' in base) out['window.reveal'] = clamp01(base['window.reveal'] * (1 - clamp01(dissolve / 0.7)));
+  // (Its dark drawing in is a movement across the wall: none under reduced motion, where it only fades.)
+  if ('window.drawn' in base) out['window.reveal'] *= 1 - clamp01(base['window.drawn'] * w.motion);
   if ('window.sketch' in base) out['window.sketch'] = clamp01(base['window.sketch'] * (1 - clamp01((dissolve - 0.65) / 0.35)));
   return out;
 }

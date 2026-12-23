@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { MEMORIES } from '../src/memory/defs';
+import { compose, weightsFor } from '../src/memory/compose';
 import { FILMED, onWall, PAINTED, presenceOf } from '../src/world/living/Bleed';
 import { frontOf } from '../src/world/living/Inside';
 import { Lighting } from '../src/world/Lighting';
@@ -34,6 +35,20 @@ describe("a memory's light in the room", () => {
     expect(presenceOf(v, 0)).toBeGreaterThan(0.2);
     expect(presenceOf(v, 1)).toBeGreaterThan(2 * presenceOf(v, 0));
     expect(presenceOf({ ...v, 'window.presence': 0 }, 1)).toBe(0);
+  });
+
+  it.each([['almost', 'film', 20], ['drive', 'film', 8], ['cereal', 'first', 9]] as const)('gentle, it is 0.6 of itself (%s)', (id, v, t) => {
+    const at = (gentle: boolean) => presenceOf(compose(valuesAt(MEMORIES[id].seed(v).tracks as Tracks, t), { emerge: 1 }, weightsFor(false, gentle), MEMORIES[id].living), MEMORIES[id].living ? 1 : null);
+    expect(at(false)).toBeGreaterThan(0.2);
+    expect(at(true) / at(false)).toBeCloseTo(0.6, 6);
+  });
+
+  it("the Drive's dark draws in as it goes, and under reduced motion only fades where it is", () => {
+    const { seed, sections: S } = MEMORIES.drive;
+    const at = (t: number, reduced: boolean) => compose(valuesAt(seed('film').tracks as Tracks, t), { emerge: 1 }, weightsFor(reduced, false), true);
+    expect(at(S.residue - 0.5, false)['window.reveal']).toBeLessThan(0.35);
+    for (let t = S.exit; t <= S.residue; t += 0.5) expect(at(t, true)['window.reveal']).toBe(1);
+    expect(at(S.residue, true)['layer:scene.opacity']).toBe(0);
   });
 
   it('someone stops outside the door, and the light it gives the room goes down with it', () => {

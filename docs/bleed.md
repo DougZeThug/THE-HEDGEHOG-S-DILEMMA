@@ -19,7 +19,8 @@ The decisions, what reviewers found and the numbers: `docs/reviews/2026-12-bleed
 | The way out | The same, back. The room's own light returns as the memory's goes. | as above |
 
 Under reduced motion the picture fades in and out as it did and nothing travels; the light still
-comes and goes with it. Under the gentle intensity the light is 0.6 of itself.
+comes and goes with it (and the Drive's dark fades where it is). Under the gentle intensity the
+light is 0.6 of itself.
 
 ## How the light works
 
@@ -52,14 +53,17 @@ far the room's light gives way. `night`: how far it takes light instead.
 
 The pass finds, for every pixel, the place in the room it shows (the room is a box: one ray against
 it), and how far that place is through the room from the picture's edge. The front is a distance in
-metres, with the plaster's own unevenness in it. It is up to the picture's edge as the picture
-becomes its own light, on the ceiling and the side wall before it fills the view, and over all of the
-room at the end.
+metres, and over a metre deep: a light's edge, with no outline. (The plaster's unevenness is in it on
+the picture's own wall only. As rough as it was wide, it was smoke on the ceiling.) It is up to the
+picture's edge as the picture becomes its own light, on the ceiling and the side wall before it fills
+the view, and over all of the room at the end.
 
 - **Inside the picture's own edge**: the film. Its edge is what it was: Almost's torn wool, the
-  woodland's, the shadows' soft one (`edge` in the manifest).
+  woodland's, the shadows' soft one (`edge` in the manifest), whose corners are round until it is all
+  there is.
 - **Past it**: the room, stained. The rendered plaster is multiplied by the picture's nearest colour,
-  heavily blurred. Continuing the picture past its edge was tried first and dropped: mirrored it read
+  heavily blurred, the colours running together further out. The stain comes up as its front goes out,
+  and has thinned away before it is back at the picture. Continuing the picture past its edge was tried first and dropped: mirrored it read
   as smoke or a reflection, smeared it left streaks.
 
 ## Authoring

@@ -40,9 +40,9 @@ export function presenceOf(v: Record<string, number>, shown: number | null): num
   return onWall(v) * (0.45 + 0.55 * shown);
 }
 
-/** How much of a film's picture there is on its wall (0..1). */
+/** How much of a film's picture there is on its wall (0..1). (The lower of the two: the gentle intensity, and a letting go, are in both.) */
 export function onWall(v: Record<string, number>): number {
-  return clamp(v['window.reveal'] ?? 0) * clamp(v['window.presence'] ?? 1) * clamp(v['layer:scene.opacity'] ?? 1);
+  return clamp(v['window.reveal'] ?? 0) * clamp(Math.min(v['window.presence'] ?? 1, v['layer:scene.opacity'] ?? 1));
 }
 
 const COLS = 4, ROWS = 2;

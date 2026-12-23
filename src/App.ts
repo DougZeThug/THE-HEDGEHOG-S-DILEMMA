@@ -1279,8 +1279,8 @@ export class App {
   private lightRoom(l: Living, f: LivingFrame, band: ReturnType<StreetLight['update']>, dt: number) {
     const { living, def } = l.memory.prepared;
     const spill = { ...(living ? FILMED : PAINTED), ...def.spill };
-    const amount = presenceOf(f.final, living ? this.inside.light : null) * this.gentle(0.6);
-    const dark = living ? onWall(f.final) * this.gentle(0.6) : 0;
+    const amount = presenceOf(f.final, living ? this.inside.light : null);
+    const dark = living ? onWall(f.final) : 0;
     const rect = this.memoryWindow.rect;
     this.lighting.giveWay = spill.give * Math.min(1, amount);
     this.bleed.update(this.renderer, {

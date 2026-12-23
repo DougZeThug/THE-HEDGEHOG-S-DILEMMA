@@ -97,28 +97,33 @@ const ImmersionShader = {
       // (Its corners rounded by 40 cm: a square one was seen as it went back.)
       vec2 e = abs(m) - vec2(hw, hh) + 0.4;
       float d = length(vec3(max(e, 0.0), off)) + min(max(e.x, e.y), 0.0) - 0.4;
-      float ragged = min(1.0, uSoft * 2.0) * (1.0 - 0.85 * uShade);
       // (Further than it can have come yet.)
-      if (d > uFront + uSoft + 0.5 * ragged) { gl_FragColor = room; return; }
-      // (The plaster's own unevenness goes round the corner as the front does, and less of it.)
-      m += sign(m) * (tt.y < min(tt.x, tt.z) ? vec2(0.0, off) : vec2(off, 0.0));
-      ragged *= 1.0 - 0.5 * smoothstep(0.0, 0.6, off);
+      float wide = max(uSoft, 0.55);
+      if (d > uFront + wide + 0.2) { gl_FragColor = room; return; }
+      // The plaster's own unevenness, and only on the picture's own wall. It is a light's edge, with
+      // no outline: as rough as it is wide, it was smoke on the ceiling (cinematic review, Dec 2026).
+      float ragged = (1.0 - 0.85 * uShade) * (1.0 - smoothstep(0.0, 0.25, off));
       float n = texture2D(uNoise, m * 0.55 + uSeed).r, n2 = texture2D(uNoise, m * 2.3 - uSeed).r, n3 = texture2D(uNoise, m * 7.0 + uSeed).r;
-      d += ((n - 0.5) * 0.7 + (n2 - 0.5) * 0.16 + (n3 - 0.5) * 0.04) * ragged;
-      float a = uShow * (1.0 - smoothstep(uFront - uSoft, uFront + uSoft, d));
+      d += ((n - 0.5) * 0.24 + (n2 - 0.5) * 0.12 + (n3 - 0.5) * 0.04) * ragged;
       // The picture, as far as its own edge.
       vec2 qc = clamp(uZoom.xy + (clamp(q, 0.0, 1.0) - uZoom.xy) / uZoom.z, 0.0, 1.0);
       vec3 p = texture2D(uScene, (qc - uView.xy) / uView.zw).rgb;
-      float s = min(inside.x * uAspect, inside.y) - ((1.0 - n2) * 0.5 + (1.0 - n3) * 0.25) * uEdge * (1.0 - uShade);
+      // (A shade has no corners, until it is all there is: The Drive's night drew back as a rectangle.)
+      float bend = 2.5 * uEdge * uShade;
+      vec2 c = bend - inside * vec2(uAspect, 1.0);
+      float s = bend - length(max(c, 0.0)) - min(max(c.x, c.y), 0.0) - ((1.0 - n2) * 0.5 + (1.0 - n3) * 0.25) * uEdge * (1.0 - uShade);
       float there = mix(smoothstep(0.0, uEdge, s), smoothstep(uEdge * 0.2, uEdge * 0.32, s), uTorn);
       // Past it the room is still the room, and takes the colour of what is next to it, as plaster
       // takes a stain: its corners, its grain and its writing stay. (The picture itself carried on
       // out there, however blurred, was a television's glow: the skeptic's review.)
       vec2 near_ = clamp((clamp(q, 0.14, 0.86) - uView.xy) / uView.zw, 0.06, 0.94);
       // (And the further out, the more it is all of its colours: one carried on by itself was a beam.)
-      vec3 dye = mix(textureLod(uScene, near_, 6.5).rgb, textureLod(uScene, vec2(0.5), 12.0).rgb, 0.45 + 0.45 * smoothstep(-0.1, 0.8, d));
+      vec3 dye = mix(textureLod(uScene, near_, 6.5).rgb, textureLod(uScene, vec2(0.5), 12.0).rgb, 0.5 + 0.5 * smoothstep(-0.1, 0.6, d));
       // (A shade is all of what is there; a colour lets the plaster through.)
-      p = mix(mix(room.rgb * min(0.15 + dye / 0.7, vec3(1.2)), dye, 0.5 * uShade), p, there);
+      p = mix(mix(room.rgb * min(0.3 + dye / 0.8, vec3(1.2)), dye, 0.5 * uShade), p, there);
+      // The stain comes up as its front goes out, and has thinned away before it is back at the picture.
+      float stain = (1.0 - smoothstep(uFront - wide, uFront + wide, d)) * mix(smoothstep(-0.1, 1.3, uFront), 1.0, uShade);
+      float a = uShow * mix(stain, 1.0 - smoothstep(uFront - uSoft, uFront + uSoft, d), there);
       // Mixed as densities, as pigment goes in, not a sheet laid over it. (Opaque: while it covers
       // the view the room isn't drawn, and its buffer's alpha, zero after a resize, let the page's
       // paper through: QA, 2026-10-18.)
