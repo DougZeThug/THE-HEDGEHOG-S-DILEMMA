@@ -78,7 +78,12 @@ const ImmersionShader = {
       if (uShow <= 0.0) { gl_FragColor = room; return; }
       vec3 h = uH * vec3(vUv, 1.0);
       if (h.z <= 0.0) { gl_FragColor = room; return; }
-      vec2 q = h.xy / h.z;
+      vec2 q = h.xy / h.z, inside = 0.5 - abs(q - 0.5);
+      // All the way in, and well inside its edge: the picture, and nothing to work out.
+      if (uShow >= 1.0 && uFront > 14.0 && min(inside.x * uAspect, inside.y) > 1.8 * uEdge) {
+        gl_FragColor = vec4(texture2D(uScene, (uZoom.xy + (q - uZoom.xy) / uZoom.z - uView.xy) / uView.zw).rgb, 1.0);
+        return;
+      }
       // Where this is in the room (a box), and how far that is from the painting's edge (m, less
       // inside it): round the corners it goes on over the ceiling and the walls beside, unbroken.
       vec4 far = uBack * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
@@ -104,7 +109,6 @@ const ImmersionShader = {
       // The picture, as far as its own edge.
       vec2 qc = clamp(uZoom.xy + (clamp(q, 0.0, 1.0) - uZoom.xy) / uZoom.z, 0.0, 1.0);
       vec3 p = texture2D(uScene, (qc - uView.xy) / uView.zw).rgb;
-      vec2 inside = 0.5 - abs(q - 0.5);
       float s = min(inside.x * uAspect, inside.y) - ((1.0 - n2) * 0.5 + (1.0 - n3) * 0.25) * uEdge * (1.0 - uShade);
       float there = mix(smoothstep(0.0, uEdge, s), smoothstep(uEdge * 0.2, uEdge * 0.32, s), uTorn);
       // Past it the room is still the room, and takes the colour of what is next to it, as plaster
