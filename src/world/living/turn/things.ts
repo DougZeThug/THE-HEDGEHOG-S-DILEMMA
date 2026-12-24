@@ -81,6 +81,7 @@ float left_( vec2 at, float d ) {
 }
 
 vec4 turned( Place s, vec3 room ) {
+  if ( behind && uIn >= 1.0 && uOut <= 0.0 ) { joined = shown = 1.0; return vec4( 0.0 ); }
   gx = dFdx( s.at ); gy = dFdy( s.at );
   if ( max( length( gx ), length( gy ) ) > 0.3 ) gx = gy = vec2( 0.0 );
   bool wall = s.face <= FAR;

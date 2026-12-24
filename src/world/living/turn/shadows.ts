@@ -42,6 +42,7 @@ vec4 turned( Place s, vec3 room ) {
   // The film's pool of light stays about the picture; away from it the dusk is deeper.
   float pool = smoothstep( 1.9, - 0.7, max( s.d, uFilm > 0.5 ? 0.0 : - 1.0 ) );
   shown = smoothstep( 0.45, 1.0, uIn ) * ( 1.0 - smoothstep( 0.0, 0.6, uOut ) );
+  if ( behind && shown >= 1.0 ) return vec4( 0.0 );
   // (Beside the picture its wall is lit as the picture's is, with nothing between it and the light:
   // the chair's shadow stopped short at the film's edge. They come and go together.)
   if ( s.face == OWN && uFilm > 0.5 ) room = mix( room, vec3( 0.60, 0.59, 0.575 ), shown * smoothstep( 1.5, 0.2, s.d ) * step( 0.0, s.d ) );

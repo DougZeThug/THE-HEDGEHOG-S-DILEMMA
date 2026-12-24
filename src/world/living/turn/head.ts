@@ -155,6 +155,8 @@ float shown = 0.0, joined = 0.0;
 float grain = 0.02;
 /** And how much of them at most, for a room that is nearly the picture there: a line of the two not quite in one place is no colour of it. */
 float most = 9.0;
+/** The film is here, if it is there at all, and nothing beside it: once it is (\`shown\`), what is behind it needn't be worked out. */
+bool behind = false;
 vec4 turned( Place s, vec3 room );
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room );
 #include <the-memory>
@@ -228,7 +230,9 @@ void main() {
   if ( uFilm > 0.5 && s.face == OWN ) {
     // (A pixel its edge goes through is all of what is beside it, which has its colours there. Shared
     // out between the two, what is behind the film came through as a hairline all round it.)
-    if ( s.d > - 0.7 * length( vec2( length( dx ), length( dy ) ) ) ) s.d = max( s.d, 0.0 );
+    float pixel = length( vec2( length( dx ), length( dy ) ) );
+    if ( s.d > - 0.7 * pixel ) s.d = max( s.d, 0.0 );
+    behind = uAmount >= 1.0 && s.d < - 3.0 * pixel;
   }
   vec4 w = turned( s, was );
   if ( uFilm > 0.5 ) {

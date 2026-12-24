@@ -105,6 +105,8 @@ vec3 boughs( vec2 q, vec2 up ) {
 }
 
 vec4 turned( Place s, vec3 room ) {
+  // (The film has the room's own grass over its foot, and leaves over its top.)
+  if ( behind && uIn >= 1.0 && uOut <= 0.0 && s.at.y - uPic.x + uPic.z > 0.35 && uBox.z - s.p.y > 0.55 ) { joined = shown = 1.0; return vec4( 0.0 ); }
   // (The picture's own colour sets out from the two of them, left of its middle: the room's follows it.)
   float late = s.face <= FAR ? 0.9 * sat( s.at.x / 1.6 ) * smoothstep( 9.0, 6.0, s.at.x ) : 0.0;
   s.at.x = s.face <= FAR ? round_( s ) : s.at.x;

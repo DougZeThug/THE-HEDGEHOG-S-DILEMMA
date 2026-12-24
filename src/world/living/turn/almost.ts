@@ -57,11 +57,6 @@ vec2 boardAt( vec3 p, out vec2 down ) {
   float meet = uPic.x + BOARDS;
   return vec2( floor_.z, mix( down.x / ( meet - down.y ), floor_.x / meet, smoothstep( 0.45, 1.0, floor_.z / uEye.z ) ) / WIDE );
 }
-vec3 boardsAt( vec2 board ) {
-  vec2 uv = board / vec2( 1.6, 8.0 ), dx = dFdx( uv ), dy = dFdy( uv );
-  if ( max( length( dx ), length( dy ) ) > 0.2 ) dx = dy = vec2( 0.0 );
-  return textureGrad( uBoards, uv, dx, dy ).rgb;
-}
 
 /** The other walls, as in a white room: the paper, and under it the set's boards, which come down from
     the height of its own floor to the room's as the eye comes round the corner. From where, for each place. */
@@ -78,13 +73,19 @@ vec3 paperOf( Place s, vec2 at, vec2 dx, vec2 dy ) {
 }
 
 vec4 turned( Place s, vec3 room ) {
+  if ( behind && lampOn() >= 1.0 ) { joined = shown = 1.0; return vec4( 0.0 ); }
   bool wall = s.face <= FAR, roof = s.face == CEILING;
   // The pieces, torn: whose place this is, and whose it nearly is.
-  vec2 q = s.at + 0.075 * ( vec2( noise( s.at * 0.37 ), noise( s.at.yx * 0.37 + 0.5 ) ) - 0.5 ) + 0.022 * ( vec2( noise( s.at * 2.1 ), noise( s.at.yx * 2.1 + 0.5 ) ) - 0.5 );
-  vec2 g = floor( q / PIECE ), one = vec2( 0.0 ), two = one;
+  vec2 one = vec2( 0.0 ), two = one;
   float a = 9.0, b = 9.0;
   // (Once it is all there, there are no pieces.)
-  if ( uIn < 1.0 && uStill < 0.5 ) for ( int j = - 1; j <= 1; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
+  bool pieces = uIn < 0.8 && uStill < 0.5;
+  vec2 q = s.at, g = q;
+  if ( pieces ) {
+    q += 0.075 * ( vec2( noise( s.at * 0.37 ), noise( s.at.yx * 0.37 + 0.5 ) ) - 0.5 ) + 0.022 * ( vec2( noise( s.at * 2.1 ), noise( s.at.yx * 2.1 + 0.5 ) ) - 0.5 );
+    g = floor( q / PIECE );
+  }
+  if ( pieces ) for ( int j = - 1; j <= 1; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
     vec2 id = g + vec2( i, j );
     vec2 c = ( id + 0.5 + 0.8 * ( vec2( hash2( id ), hash2( id + 71.3 ) ) - 0.5 ) ) * PIECE;
     float d = length( q - c );
@@ -111,8 +112,7 @@ vec4 turned( Place s, vec3 room ) {
   // How far down past the wall's foot the photograph goes (m); and where in it this is. On the floor
   // that is where the eye would see it if the wall went on down: no line in it bends at the foot.
   float reach_ = 2.75 - uPic.x;
-  vec2 down = vec2( 0.0 );
-  vec3 plank = vec3( 0.0 );
+  vec2 down = vec2( 0.0 ), board = down;
   // (Its floor comes up the foot of the walls, as far as it does in it: 1 there, and on the floor.)
   float under = 0.0;
   if ( wall ) {
@@ -125,7 +125,7 @@ vec4 turned( Place s, vec3 room ) {
     // (From behind the picture comes only paper: they stay where they are.)
     float only = step( 0.001, fall ) * ( s.face == OWN ? step( max( abs( q.x ) - uPic.y, abs( q.y - uPic.x ) - uPic.z ), 0.0 ) : 0.0 );
     under = smoothstep( 0.002, - 0.002, q.y - uPic.x - footOf( s ) ) * ( 1.0 - only );
-    plank = boardsAt( boardAt( s.p + vec3( 0.0, fall, 0.0 ), down ) );
+    board = boardAt( s.p + vec3( 0.0, fall, 0.0 ), down );
     c = paperOf( s, q, dx, dy );
     // (Past the photograph's ends its lamplight goes on, and round the corner.)
     lit = textureLod( uLamp, onWall( vec2( clamp( q.x, - 2.35, 2.35 ), q.y ) ), 5.0 ).rgb * ( s.face == OWN ? 1.0 : smoothstep( 1.6, 0.0, s.p.z ) );
@@ -138,18 +138,20 @@ vec4 turned( Place s, vec3 room ) {
     gone = step( uPic.x + TOP, s.at.y + fall ) * step( 0.001, fall );
   } else if ( ! roof ) {
     // (They go away under the feet, the outer ones first.)
-    vec2 board = boardAt( s.p, down );
+    board = boardAt( s.p, down );
     float which = floor( board.y ), off = sat( ( back - 0.18 - 0.5 * ( 1.0 - sat( abs( which + 0.5 ) / 26.0 ) ) * ( 0.65 + 0.5 * hash( which + 40.0 ) ) ) / 0.3 );
     off = off * off * ( uBox.w + 0.1 );
     if ( off > 0.0 ) {
       board.x = boardAt( s.p - vec3( 0.0, 0.0, off ), down ).x;
       down.x = board.y * WIDE * ( uPic.x + BOARDS - down.y );
     }
-    plank = boardsAt( board );
     under = 1.0;
     gone = step( s.p.z, off - 0.001 );
     cut = 1.0;
   } else cut = 0.0;
+  board /= vec2( 1.6, 8.0 );
+  vec2 bx = dFdx( board ), by = dFdy( board );
+  if ( max( length( bx ), length( by ) ) > 0.2 ) bx = by = vec2( 0.0 );
 
   float shade = s.face == OWN || roof ? 0.0 : chairBetween( s.p + s.n * 0.01, LAMP );
   // What it is lit by: the white room, while it is put together and taken down; then the lamp.
@@ -173,16 +175,24 @@ vec4 turned( Place s, vec3 room ) {
   // (Where the film is about to be, only the first: it brings the lamp's with it.)
   float dark = s.face == OWN && s.d < 0.0 ? 0.0 : lamp;
   vec3 light = mix( daily, night, dark );
-  vec3 bare = vec3( 0.86, 0.83, 0.76 ) * ( 0.80 + 0.45 * noise( at * vec2( 0.9, 5.3 ) + r1 ) * noise( at.yx * vec2( 1.3, 4.1 ) + r1 ) );
+  vec3 bare = vec3( 0.86, 0.83, 0.76 );
+  if ( pieces ) bare *= ( 0.80 + 0.45 * noise( at * vec2( 0.9, 5.3 ) + r1 ) * noise( at.yx * vec2( 1.3, 4.1 ) + r1 ) );
   vec3 col = mix( c, bare, wool ) * light + lit * dark;
   if ( under > 0.0 ) {
     // The table goes on over the floor as it is in the photograph, to its near edge, and its shadow
     // under it; past that the room's own boards, lit first as the nearest of those are, then as the floor is.
     float photo = smoothstep( 0.98, 0.55, - down.y / reach_ ) * smoothstep( 2.5, 1.9, abs( down.x ) ) * step( s.ray.z, - 1e-3 );
     vec2 last = onWall( clamp( s.ray.z < - 1e-3 ? down : vec2( 9.0 * sign( s.ray.x ), - 9.0 ), vec2( - 2.2, - 0.9 * reach_ ), vec2( 2.2, uPic.x + FOOT ) ) );
-    vec3 there = mix( textureLod( uDay, last, 5.0 ).rgb * daily, textureLod( uLamp, last, 5.0 ).rgb + 0.012, dark ) / textureLod( uBoards, vec2( 0.5 ), 9.0 ).rgb;
-    vec3 usual = mix( daily, lampLight( vec3( s.p.x, 0.0, s.p.z ), vec3( 0.0, 1.0, 0.0 ), 1.0 - 0.85 * shade ) * 1.2, dark );
-    vec3 ground = mix( plank, bare, wool ) * mix( there * ( 1.0 - 0.6 * shade * dark ), usual, smoothstep( 0.6 * reach_, 3.2, s.p.z ) );
+    vec3 usual = light;
+    if ( wall ) usual = mix( daily, lampLight( vec3( s.p.x, 0.0, s.p.z ), vec3( 0.0, 1.0, 0.0 ), 1.0 - 0.85 * shade ) * 1.2, dark );
+    vec3 ground = usual;
+    float near = smoothstep( 3.2, 0.6 * reach_, s.p.z );
+    if ( near > 0.0 ) {
+      vec3 there = mix( textureLod( uDay, last, 5.0 ).rgb * daily, textureLod( uLamp, last, 5.0 ).rgb + 0.012, dark ) / textureLod( uBoards, vec2( 0.5 ), 9.0 ).rgb;
+      ground = mix( ground, there * ( 1.0 - 0.6 * shade * dark ), near );
+    }
+    // (Bare wool has none of the boards' colour yet: by the edges of the photograph it was blue.)
+    if ( photo < 1.0 ) ground = mix( textureGrad( uBoards, board, bx, by ).rgb * ground, bare * usual, wool );
     if ( photo > 0.0 ) {
       vec2 ox = dFdx( down ) * per, oy = dFdy( down ) * per;
       if ( max( length( ox ), length( oy ) ) > 0.05 ) ox = oy = vec2( 0.0 );
