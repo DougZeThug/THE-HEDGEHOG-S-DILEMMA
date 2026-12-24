@@ -82,7 +82,7 @@ describe('The Drive Home on its timeline', () => {
   it('goes back into the wall: carried out as the car goes, the tail lamps into the plaster, the relay on while the night lifts, then the light to the visitor', () => {
     const S = DRIVE_SECTIONS;
     expect(at('scene.immerse', S.exit)).toBe(1);
-    expect(at('scene.immerse', DRIVE_BEATS.away + 4.5)).toBe(0);
+    expect(at('scene.immerse', DRIVE_BEATS.away + 5.3)).toBeCloseTo(0, 9);
     expect(at('layer:scene.opacity', S.residue)).toBe(0);
     const relay = DRIVE.markers.find((m) => m.label === 'music:relay')!.position;
     // The relay comes in under the film's fade (48.4) and runs on alone past the picture.

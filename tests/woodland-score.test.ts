@@ -48,7 +48,12 @@ interface Retimed {
   sha256: string;
 }
 const score = JSON.parse(readFileSync('scripts/woodland-score/notes.json', 'utf8')) as Score;
-const re = JSON.parse(readFileSync('scripts/woodland-score/retimed.json', 'utf8')) as Retimed;
+/** How much later than it was made for it plays, with the film (the way in is longer since 2026-12-24): its file is as it was. */
+const LATER = WOODLAND_FILM.at - 9.5;
+const made = JSON.parse(readFileSync('scripts/woodland-score/retimed.json', 'utf8')) as Retimed;
+const late = <T extends { t: number }>(xs: T[]): T[] => xs.map((x) => ({ ...x, t: x.t + LATER }));
+/** As it plays: on the memory's own seconds. */
+const re = { ...made, from: made.from + LATER, cut: made.cut + LATER, notes: late(made.notes), crackle: late(made.crackle), mechanism: late(made.mechanism) };
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 16);
 const melody = score.notes.filter((n) => n.hand === 'r');
 const played = re.notes.filter((n) => n.hand === 'r');
@@ -57,22 +62,22 @@ const [S1, S2] = score.statements;
 const G = WOODLAND_FILM.glance;
 /** The film's moments, as its shots show them: no note begins in one. */
 const moments: [number, number, string][] = [
-  [9.6, 10.0, 'the way in coming to rest'],
+  [WOODLAND_FILM.at + 0.1, WOODLAND_FILM.at + 0.5, 'the film beginning'],
   // (The turn's first note comes 0.28 s after this cut: the price of her glance's place in the
   // high note. Nothing comes in the 0.7 s before it, nor the first quarter second after.)
   [SHOTS.two - 0.7, SHOTS.two + 0.25, 'the cut to the two of them'],
   [G.eyes - 0.2, G.turned + 0.15, 'her glance'],
   [SHOTS.wideAgain - 0.7, SHOTS.wideAgain + 0.7, 'the cut back to the wide'],
-  [TIMES.near[2][0] - 0.2, TIMES.near[2][0] + 0.2, "the near cicada's return"],
+  [TIMES.near[3][0] - 0.2, TIMES.near[3][0] + 0.2, "the near cicada's return"],
   [CUT - 0.5, CUT, 'the stillness before the cut'],
 ];
 
 describe("the woodland's score", () => {
   it('the render is the file its notes describe; the memory plays it joined, from where its cue begins to the cut, and nothing after it', () => {
     expect(sha('audition/woodland/woodland-score-53s.mp3')).toBe(score.sha256);
-    expect(score.from).toBe(SCORE_FROM);
+    expect(score.from).toBe(SCORE_FROM - LATER);
     expect(score.cut).toBe(34.5);
-    for (const n of score.ringing) expect(SCORE_FROM - n.t).toBeLessThan(1.5);
+    for (const n of score.ringing) expect(score.from - n.t).toBeLessThan(1.5);
     expect(re.source_sha256).toBe(score.sha256);
     expect(sha('public/music/woodland-score.mp3')).toBe(re.sha256);
     expect(re.from).toBe(SCORE_FROM);
@@ -94,7 +99,7 @@ describe("the woodland's score", () => {
     expect(re.given.level_db).toBeLessThan(-40);
     expect(re.given.ratio).toBeLessThan(1.2);
     expect(re.join.to - re.join.from - re.given.seconds).toBeCloseTo(re.shift_after, 6);
-    expect(re.shift_after).toBeCloseTo(34.5 - CUT, 6);
+    expect(re.shift_after).toBeCloseTo(34.5 - (CUT - LATER), 6);
     // Only beat 4's chord and its F were taken (the long F of the first time).
     expect(re.dropped.map((n) => n.midi).sort()).toEqual([41, 61, 77]);
     for (const n of re.dropped) expect(n.t >= re.join.from && n.t < re.join.to).toBe(true);
@@ -104,7 +109,7 @@ describe("the woodland's score", () => {
     expect(re.notes.length).toBe(kept.length);
     kept.forEach((n, i) => {
       expect(re.notes[i].midi).toBe(n.midi);
-      expect(re.notes[i].t).toBeCloseTo(map(n.t), 3);
+      expect(made.notes[i].t).toBeCloseTo(map(n.t), 3);
     });
     // (Nothing is struck while the decay is being given back.)
     for (const n of score.notes) expect(n.t >= re.given.from && n.t < re.given.to, `${n.t}`).toBe(false);
@@ -182,7 +187,7 @@ describe("the woodland's score", () => {
     expect(CUT - last.t).toBeGreaterThan(0.5);
     expect(CUT - last.t).toBeLessThan(0.7);
     const homeThen = melody.find((n) => n.midi === HOME)!.t;
-    const due = S2 + (homeThen - S1) - re.shift_after;
+    const due = S2 + (homeThen - S1) - re.shift_after + LATER;
     expect(due).toBeGreaterThan(CUT + 0.15);
     expect(due).toBeLessThan(CUT + 0.5);
     // The note before home is the one before it the first time.

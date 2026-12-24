@@ -77,24 +77,24 @@ export const SCENE_MEMORIES: SceneMemory[] = [
   {
     // (seenAt: her head turning to him, defs.ts WOODLAND_FILM.glance.head; maxHold and span the
     // afternoon's exit and end; tested.)
-    id: 'woodland', phraseId: 'more-minutes', earliest: 200, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 12, seenAt: 20.2, maxHold: 38.5, span: 47.5,
+    id: 'woodland', phraseId: 'more-minutes', earliest: 200, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 18, seenAt: 26.2, maxHold: 44.5, span: 62,
     variants: { first: 'afternoon', revisit: ['empty'] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120 }, reserved: true, last: true,
   },
   // Almost (docs/almost.md): a felt film, two people side by side at a kitchen table at night; a
   // hand that reaches, a start, a hand taken back, an arm laid nearer too late. Offered once
   // another memory has been, as the room begins to contradict itself. It counts as seen once it
-  // has been entered and played to the startle (defs.ts FILM_AT + FILM_BEATS.startle, 17.1 s). A
+  // has been entered and played to the startle (defs.ts FILM_AT + FILM_BEATS.startle, 22.1 s). A
   // return visit plays it again.
   {
-    id: 'almost', phraseId: 'your-hand', earliest: 170, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 12, seenAt: 18, maxHold: 37.5, span: 47.5,
+    id: 'almost', phraseId: 'your-hand', earliest: 170, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 17.5, seenAt: 23, maxHold: 42.5, span: 60.5,
     variants: { first: 'film', revisit: [] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120 }, reserved: true,
   },
   // Things I Should Have Said (docs/things.md): a charcoal drawing of a goodbye at a door, tried
   // again in pencil and erased. It opens from "I didn't know what to say." Offered once another
   // memory has been, as the room begins to contradict itself; seen once it has been entered and
-  // played to his almost (defs.ts THINGS_AT + THINGS_BEATS.found, 23.8 s).
+  // played to his almost (defs.ts THINGS_AT + THINGS_BEATS.found, 24.8 s).
   {
-    id: 'things', phraseId: 'didnt-know-say', earliest: 210, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 12, seenAt: 26, maxHold: 53.0, span: 63.0,
+    id: 'things', phraseId: 'didnt-know-say', earliest: 210, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 14, seenAt: 27, maxHold: 54.0, span: 72.5,
     variants: { first: 'film', revisit: [] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120 }, reserved: true,
   },
   // Memory VII, The Shape of Someone (docs/shadows.md): the chair's shadow climbs the wall, shade
@@ -103,7 +103,7 @@ export const SCENE_MEMORIES: SceneMemory[] = [
   // Offered once another memory has been, as the room begins to contradict itself; seen once it
   // has been entered and played to their meeting (defs.ts SHADOWS_AT + SHADOWS_BEATS.meet, 18.1 s).
   {
-    id: 'shadows', phraseId: 'understood-minute', earliest: 190, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 12, seenAt: 18, maxHold: 30.5, span: 44.0,
+    id: 'shadows', phraseId: 'understood-minute', earliest: 190, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 13, seenAt: 18, maxHold: 30.5, span: 44.0,
     variants: { first: 'film', revisit: [] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120 }, reserved: true,
   },
   // The Drive Home (docs/drive-home.md): two brothers drive home at night, angry; without looking,
@@ -118,7 +118,7 @@ export const SCENE_MEMORIES: SceneMemory[] = [
   },
   // Peace with a cost: the longest, once the room has begun to contradict itself.
   {
-    id: 'bedroom', phraseId: 'happiest-unneeded', earliest: 150, arm: 2.5, commit: 1.0, minHold: 12, maxHold: 26,
+    id: 'bedroom', phraseId: 'happiest-unneeded', earliest: 150, arm: 2.5, commit: 1.0, minHold: 12, maxHold: 26, span: 38,
     // Offered as the answer to the room's long dark silence (or, if there was none, from 200 s).
     variants: { first: 'morning', revisit: ['dusk'] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120, afterDark: true },
   },
@@ -126,12 +126,20 @@ export const SCENE_MEMORIES: SceneMemory[] = [
   // beneath that drawing when the visitor faces it, once another memory has been. Someone comes
   // to the door and stops; a return visit, they only pass.
   {
-    id: 'door', phraseId: 'door-open', earliest: 240, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 9, maxHold: 18,
+    id: 'door', phraseId: 'door-open', earliest: 240, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 10, maxHold: 19.5,
     variants: { first: 'approach', revisit: ['passing'] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120, wall: 'south' }, reserved: true,
   },
 ];
 
 export const SCENE_BY_PHRASE = new Map(SCENE_MEMORIES.map((m) => [m.phraseId, m]));
+
+/**
+ * Where a memory counts as seen, in the variant that plays: where its heart is (`seenAt`), or, if that
+ * variant is over before then (the woodland's revisit), where it begins to go.
+ */
+export function seenFrom(seenAt: number | undefined, exit: number): number | undefined {
+  return seenAt === undefined ? undefined : Math.min(seenAt, exit);
+}
 
 /** The vignettes, as memories the MemoryDirector can open (what they are is in vignettes.ts). */
 export const VIGNETTE_MEMORIES: SceneMemory[] = VIGNETTES.map((v) => ({

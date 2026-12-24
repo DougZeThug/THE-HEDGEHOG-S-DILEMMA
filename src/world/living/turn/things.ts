@@ -75,7 +75,8 @@ float left_( vec2 at, float d ) {
   if ( uOut <= 0.0 ) return 1.0;
   float ragged = 0.30 * ( noise( at * 0.10 ) - 0.5 ) + 0.05 * ( noise( at * 1.9 ) - 0.5 );
   float band = clamp( 5.0 - floor( ( d + ragged * 0.5 ) / 1.15 ), 0.0, 5.0 );
-  float k = sat( uOut * 6.4 - band );
+  // (A hand: it sets out slowly and slows to its end.)
+  float k = smoothstep( 0.0, 1.0, uOut * 6.4 - band );
   float along = mod( band, 2.0 ) < 0.5 ? at.y : 3.6 - at.y;
   return smoothstep( - 0.03, 0.03, along + ragged - ( k * 4.4 - 0.4 ) );
 }
@@ -93,7 +94,7 @@ vec4 turned( Place s, vec3 room ) {
 
   float dark = 0.0, ruled = 0.0;
   // Hatched where the room had its shade, once there is something to shade.
-  float shaded = uStill > 0.5 ? 1.0 : smoothstep( 0.0, 0.8, reach( ( uIn - 0.22 ) * 1.22 ) - s.d - 1.2 * noise( s.at * 0.17 ) );
+  float shaded = uStill > 0.5 ? 1.0 : smoothstep( 0.0, 0.8, reach( sat( ( uIn - 0.24 ) * 1.32 ) ) - s.d - 1.2 * noise( s.at * 0.17 ) );
   dark = shaded * ( 0.66 * g.x * smoothstep( 0.76, 0.40, light ) + 0.66 * g.y * smoothstep( 0.48, 0.20, light ) );
   if ( wall ) {
     float round = abs( s.at.x ), way = max( round - 0.4, 0.0 );
@@ -124,8 +125,9 @@ vec4 turned( Place s, vec3 room ) {
   }
   dark = max( dark, outline() );
   vec3 c = mix( paper, GRAPHITE, sat( dark ) );
-  // (All of the plaster goes to paper nearly at once: a front of white read as smoke.)
-  float on = uStill > 0.5 ? 1.0 : smoothstep( 0.0, 0.40, uIn * 1.3 - s.d * 0.05 );
+  // (All of the plaster goes to paper nearly at once: a front of white read as smoke. Slowly: over most
+  // of the time the pencil takes.)
+  float on = uStill > 0.5 ? 1.0 : smoothstep( 0.0, 0.85, uIn * 1.45 - s.d * 0.045 );
   // The drawing was made on plaster: now it is on paper.
   if ( s.face == OWN && s.d < 0.0 ) {
     // (Less light is on the wall once it has been entered.)

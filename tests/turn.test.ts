@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
-import { MEMORIES } from '../src/memory/defs';
+import { DRIVE_BEATS, FILM_AT, FILM_BEATS, MEMORIES, SHADOWS_AT, SHADOWS_BEATS, THINGS_AT, THINGS_BEATS, WOODLAND_FILM } from '../src/memory/defs';
+import { leaveEnv } from '../src/memory/behaviours';
 import { compose, weightsFor } from '../src/memory/compose';
 import { coverQuad, lensTo, projectQuad } from '../src/world/living/Immersion';
 import { colourLeft, TURNS } from '../src/world/living/turn';
@@ -28,7 +29,7 @@ describe('the room becomes the place a memory is of', () => {
 
   it.each(played)('$def.id ($v): the plain room before it and after it, and the whole of its place between', ({ def, tracks }) => {
     const [into, back] = [tracks['turn.in'], tracks['turn.out']];
-    for (const t of [0, 1]) expect(valueAt(into, t)).toBe(0);
+    for (const t of [0, 0.7]) expect(valueAt(into, t)).toBe(0);
     expect(valueAt(back, def.sections.end)).toBe(1);
     let was = 0;
     for (let t = 0; t <= def.sections.end; t += 0.1) {
@@ -43,11 +44,36 @@ describe('the room becomes the place a memory is of', () => {
 
   it.each(played.filter(({ tracks }) => tracks['scene.immerse']?.some(([, v]) => v === 1)))('$def.id ($v): it is all there before the picture opens, and still there as they come back out', ({ tracks }) => {
     const open = tracks['scene.immerse'];
-    const opens = open.find(([, v]) => v === 0.68)![0], out = open.filter(([, v]) => v === 1).pop()![0];
+    // (0.68: from there on it opens; and on the way back it is within its own edge again, the room seen round it.)
+    const opens = open.find(([, v]) => v === 0.68)![0], covers = open.find(([, v]) => v === 1)![0], out = open.filter(([, v]) => v === 1).pop()![0];
+    const seen = open.find(([t, v]) => t > out && v === 0.68)![0];
     expect(valueAt(tracks['turn.in'], opens)).toBe(1);
-    // (0.72: the picture is back within its own edge, and the room is seen round it.)
-    const seen = open.find(([t, v]) => t > out && v === 0.72)![0];
     expect(valueAt(tracks['turn.out'], seen)).toBe(0);
+    // The pace (the artist, 2026-12-24: "more build up, room to breath, and ease out"): they stand in
+    // it, whole, a while; the opening takes its time; so does the way back; and what goes, goes slowly.
+    const full = tracks['turn.in'].find(([, v]) => v === 1)![0], takes = open.filter(([t, v]) => t < covers && v === 0).pop()![0];
+    expect(opens - full).toBeGreaterThanOrEqual(1.4);
+    expect(covers - opens).toBeGreaterThanOrEqual(3);
+    expect(seen - out).toBeGreaterThanOrEqual(3);
+    // Before they are taken their look is their own, and their body has come less than a third of the way.
+    const body = valueAt(tracks['scene.approach'], takes), eased = Math.pow(body * body * (3 - 2 * body), 1.3);
+    expect(takes).toBeGreaterThanOrEqual(full);
+    expect(eased).toBeLessThan(1 / 3);
+    const back = tracks['turn.out'];
+    expect(back[back.length - 1][0] - back[0][0]).toBeGreaterThanOrEqual(5);
+  });
+
+  it('someone who was looking elsewhere may still be taken in, but never over what a film is about to do', () => {
+    // (The first thing in each that a move over it would spoil: a cut, or a beat.)
+    const first: Record<string, number> = {
+      woodland: WOODLAND_FILM.shots.close, almost: FILM_AT + FILM_BEATS.touch, things: THINGS_AT + THINGS_BEATS.lift,
+      shadows: SHADOWS_AT + SHADOWS_BEATS.meet, drive: DRIVE_BEATS.hands,
+    };
+    for (const { def, tracks } of played.filter((p) => p.tracks['scene.immerse']?.some(([, v]) => v === 1))) {
+      const takes = tracks['scene.immerse'].filter(([, v]) => v === 0)[1][0];
+      expect(def.takesUntil!, def.id).toBeGreaterThan(takes + 2);
+      expect(def.takesUntil! + 3, def.id).toBeLessThanOrEqual(first[def.id]);
+    }
   });
 
   it.each(played)('$def.id ($v): its images are there, at both sizes, and its program asks for each', ({ def, v }) => {
@@ -64,13 +90,16 @@ describe('the room becomes the place a memory is of', () => {
   });
 
   it('let go early, it turns back as it does at the end, and never forward again', () => {
-    const at = (exit: number) => compose({ 'turn.in': 0.8, 'turn.out': 0 }, { emerge: 1, exit }, weightsFor(false, false), true);
-    expect(at(1)['turn.out']).toBe(0);
+    // (Its picture in 3 s; the room, that is all round them, in 5.)
+    const at = (since: number) => compose({ 'turn.in': 0.8, 'turn.out': 0 }, { emerge: 1, ...leaveEnv(since, { mode: 'interrupt', seconds: 3, all: 5 }) }, weightsFor(false, false), true);
+    expect(at(0)['turn.out']).toBe(0);
     let was = 0;
-    for (let i = 20; i >= 0; i--) {
-      const v = at(i / 20);
+    for (let t = 0; t <= 5; t += 0.25) {
+      const v = at(t);
       expect(v['turn.in']).toBe(0.8);
       expect(v['turn.out']).toBeGreaterThanOrEqual(was);
+      // (Never much of it at once.)
+      expect(v['turn.out'] - was).toBeLessThan(0.1);
       was = v['turn.out'];
     }
     expect(was).toBe(1);

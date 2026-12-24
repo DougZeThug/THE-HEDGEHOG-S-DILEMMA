@@ -35,7 +35,8 @@ float hem( vec2 q ) {
 }
 /** How far from the picture it has been drawn (m); going, how far it has been drawn off, over them and behind; and how much of its folds are left. */
 float drawn() { return uOut > 0.0 ? 9.0 : reach( uIn ) - 0.1; }
-float off_() { return - 0.6 + 10.0 * pow( smoothstep( 0.12, 1.0, uOut ), 1.5 ); }
+// (At a walk for as far as they see it go, and quicker once it is over their head.)
+float off_() { float x = sat( uOut * 1.1 - 0.1 ); return - 0.6 + 4.2 * x * x / ( x + 0.08 ) + 6.1 * x * x * x * x * x; }
 float folded() { return 1.0 - 0.85 * smoothstep( 0.0, 0.4, uOut ); }
 
 /** Its edge, as it is drawn up: slack here, taut there. */

@@ -139,10 +139,12 @@ python3 scripts/almost/emergence.py film/stills/0000.png film/mask.png
   - **Autoplay refused:** the video is stepped frame by frame, paused.
 - **Its texture is updated** when the frame shown changes or a seek lands, never on a timer.
 - **Its first frame is held** while the fibres and the colour come and the visitor is carried in.
-  It starts at 10.3 s, half a second after they are inside, and the exit begins on its last second.
+  It starts at 15.3 s, as the picture opens round them, and the exit begins on its last second.
 - **Its sound is two cues on the memory's audio, not the video's.**
   - The kitchen (the fridge, the clock, the room's air) from 0.6 s, heard through the wall first.
-  - The film's material sounds from 10.3 s.
+    It comes nearer as the lamp comes on, opens as the picture does, and goes back behind the wall
+    as they are carried home (`NEARNESS`).
+  - The film's material sounds from 15.3 s.
   - Both are laid by `sound.py` at the same levels as the film's own mix, and the clock's ticks
     fall on the same seconds in both.
 - **Crops.** The film is one open-matte frame (1280×1440). Covering a wide screen shows a band
@@ -161,7 +163,7 @@ python3 scripts/almost/emergence.py film/stills/0000.png film/mask.png
   - **The order map** says when each strand grows, root to tip: the lamp first by the words, then
     the room, the two of them a little later, their hands last.
   - **The colour** comes up through the wool over the whole picture together, a little unevenly, as
-    a print in the developer (5.0-8.0 s on the timeline, most of it 5.7-7.0), and then the wool
+    a print in the developer (7.8-10.8 s on the timeline, with the lamp), and then the wool
     sinks into the picture. (Out from the lamp by the words, it read as a brown stain.)
   - **On the way out** nothing runs in order. The colour sinks back into the wool all at once, then
     the wool into the plaster, on the layers' opacities. (Run backwards, the two of them went first

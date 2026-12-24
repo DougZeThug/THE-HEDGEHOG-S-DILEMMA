@@ -176,7 +176,11 @@ export class Immersion {
     // (`scale`: closer than just covering, e.g. a portrait phone's view of a drawing that is wider than tall)
     const full = coverQuad(o.aspect, o.paint, o.focus, 1.06 * (o.scale ?? 1));
     const from = o.wall ?? full.map((p) => p.clone().sub(new THREE.Vector2(0.5, 0.5)).multiplyScalar(0.3).add(new THREE.Vector2(0.5, 0.5)));
-    for (let i = 0; i < 4; i++) this.quad[i].copy(from[i]).lerp(full[i], k);
+    // (It grows by so much of itself a second, not by so many pixels: evenly in pixels, a small picture
+    // rushed at them at first, and shrank from them fastest as it came to rest. Dec 2026.)
+    const grows = full[0].distanceTo(full[2]) / Math.max(1e-3, from[0].distanceTo(from[2]));
+    const way = grows > 1.001 ? (Math.pow(grows, k) - 1) / (grows - 1) : k;
+    for (let i = 0; i < 4; i++) this.quad[i].copy(from[i]).lerp(full[i], way);
     // (The room goes with it: what is beside the picture on its wall stays beside it. Opened by
     // itself, it lifted off its wall, and every line that went on past its edge broke. Dec 2026.)
     if (o.wall && k > 0) lensTo(o.camera, o.wall, this.quad);

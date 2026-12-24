@@ -4,7 +4,7 @@ import type { Turn } from './head';
  * The Drive Home: the room is the inside of the car. Flat night blues and an inked line, as the film
  * is drawn (scripts/rooms/car.py): its windows go on from the picture, round the corners, and the
  * town goes by in them, slowly, in toward the picture. Each of the three streetlights that cross
- * the room leaves a third more of it. The floor, the chair and they themselves keep quite still.
+ * the room leaves more of it: its dusk, its dark, the town outside. The floor, the chair and they themselves keep quite still.
  */
 export const DRIVE_TURN: Turn = {
   images: { uCar: 'room/car', uTown: 'room/lights' },
@@ -66,7 +66,8 @@ vec4 turned( Place s, vec3 room ) {
   float x = wall ? s.at.x + 0.22 * s.at.y : s.face == CEILING ? s.p.x + 0.22 * uBox.z + 0.34 * s.p.z : s.p.x - 0.26 * s.p.z;
   // The picture is behind the windscreen's edge, which comes a little over its own all round and
   // draws back as they go in: whatever the film's frame cut off goes behind something.
-  float over = 0.07 - 0.20 * uOpen;
+  // (Only once both are past the screen's edge: sooner, the film's own cut edge stood inside it, in black.)
+  float over = 0.07 - 0.20 * smoothstep( 0.9, 1.0, uOpen );
   vec2 rim = abs( s.p.xy + 1.6 * shake - vec2( 0.0, uPic.x ) ) - uPic.yz + over + 0.16;
   float sill = length( max( rim, 0.0 ) ) + min( max( rim.x, rim.y ), 0.0 ) - 0.16;
   float through = s.face == OWN && uFilm > 0.5 ? smoothstep( 0.004, - 0.004, sill ) : 0.0;
@@ -123,8 +124,14 @@ vec4 turned( Place s, vec3 room ) {
   if ( film > 0.0 && uFilm > 0.5 ) film *= smoothstep( 0.05, 0.16, lum( textureLod( uScene, ( onPicture( s.at ) - uView.xy ) / uView.zw, 3.0 ).rgb ) );
   c = mix( c, sodium( BLACK_, on ), smoothstep( 0.0, - 0.05, s.d ) * ( 1.0 - gone ) );
   c += sat( ( room.r - max( room.g, room.b ) - 0.016 ) * 22.0 ) * vec3( 0.95, 0.12, 0.07 ) * step( s.d, - 0.1 ) * gone;
-  float laid = max( one, on.y ) * ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) );
-  pale = laid;
+  // (The first leaves it dusk, the plain room still there in it; only the second, the dark. All of it at the
+  // first, the white room was gone in half a second.)
+  // (The windscreen's dark goes a little before the rest: last, it was a grey sheet on the wall.)
+  float going = ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, mix( 0.86, 1.0, smoothstep( - 0.1, 0.1, s.d ) ), uOut ) );
+  float laid = max( mix( 0.62, 1.0, two ) * one, on.y ) * going;
+  pale = max( one, on.y ) * going;
+  // (Its lamp has gone by: the room's own softer one behind it would be a second. The faces keep theirs.)
+  room = mix( room, min( room, room.b * vec3( 1.0, 1.02, 1.0 ) ), one * going );
   return vec4( mix( room, c, laid ), 1.0 );
 }
 

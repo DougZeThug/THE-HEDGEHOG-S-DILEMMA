@@ -47,7 +47,7 @@ import VOICE_TIMINGS from './content/voice-timings.json';
 import { Captions, SOUND } from './ui/Captions';
 import { clearHint, flashHint } from './ui/hint';
 import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpeningSeen, writeOpeningSeen, readMemoryCounts, writeMemoryCounts, readTrace, writeTrace, readHeartAnswer, writeHeartAnswer, firstTouchHint, type Prefs } from './ui/prefs';
-import { SCENE_BY_PHRASE, SCENE_MEMORIES } from './content/memories';
+import { SCENE_BY_PHRASE, SCENE_MEMORIES, seenFrom } from './content/memories';
 import { interpret } from './interpret/interpret';
 import { clamp, smoothstep } from './core/math';
 import { hashString } from './core/rng';
@@ -117,6 +117,10 @@ interface Living extends Held, Watching {
   seenAt?: number | undefined;
   reached: number;
   deep: boolean;
+  /** They look at its picture now, not past its edge. */
+  facing: boolean;
+  /** The room's own sound has been let back. */
+  unhushed: boolean;
   /** Why it was let go. */
   why: string | null;
   /** Let go early (a film's `leave`): the film held on the frame it cut to, to the end. */
@@ -626,14 +630,14 @@ export class App {
     });
     const sm = SCENE_BY_PHRASE.get(phraseId);
     const minHold = Math.max(sm?.minHold ?? 8, prepared.voices ? voicesEnd(id, prepared.variant, prepared.voices.version) + 1 : 0);
-    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, from: Infinity, minHold, seenAt: sm?.seenAt,
-      reached: 0, deep: false, why: null, leftEarly: false, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
+    this.living = mine = { memory, id, key: a.key, anchor: a, bled: false, hiddenSince: null, held: false, leaned: false, awayFor: 0, watched: 0, from: Infinity, minHold, seenAt: seenFrom(sm?.seenAt, memory.controller.sections.exit),
+      reached: 0, deep: false, facing: false, unhushed: false, why: null, leftEarly: false, away: false, told: 0, washed: new Set(), downSince: null, gaveUp: false, coda: false, preview };
     this.memoryClock.reset();
     // The room hushes round it (and its music stops), until it lets go. For the door the white
     // room itself goes to evening, so the landing's light is the brightest thing there. Nothing
     // passes outside and the drone keeps its chord while it plays (a swell or a chord change under
     // it is a score cue: the sound designer's and the skeptic's reviews, 2026-10-18).
-    this.audio?.memoryHush(prepared.def.hush, 1.4);
+    this.audio?.memoryHush(prepared.def.hush, 3);
     this.ambience?.hold(this.time + prepared.def.sections.end);
     // A memory whose music is the room's last: no chord of the room's under it (its reverb isn't
     // hushed, and four of its five chords are a semitone from the woodland's key).
@@ -646,6 +650,13 @@ export class App {
     this.memoryClock.prime(performance.now() / 1000, ctx?.currentTime ?? 0, ctx?.state === 'running');
     memory.start(ctx?.currentTime);
     return true;
+  }
+
+  /** The room's own sound comes back, slowly: from when it begins to be the room again. */
+  private unhush(l: Living) {
+    if (l.unhushed) return;
+    l.unhushed = true;
+    this.audio?.memoryHush(0, 20);
   }
 
   /** A memory's wall as it was: its window and streetlights gone, its writing given back. */
@@ -686,10 +697,8 @@ export class App {
     // Letting go early: the room's own light comes back with it (over about 4 s; Memory VII's
     // keeps the room down while its shade goes back into the wall: `roomDimOut`).
     if (s === 'withdrawing' && l.memory.prepared.def.roomDim) this.lighting.dimToChair(l.memory.prepared.def.roomDim, l.memory.prepared.def.roomDimOut ?? 4, this.time);
-    if (s === 'residue' || s === 'complete') {
-      // The room comes back as the memory lets go (issued now, never precomputed).
-      this.audio?.memoryHush(0, 20);
-    }
+    // The room comes back as the memory lets go (issued now, never precomputed; sooner where the room has begun to: `turnRoom`).
+    if (s === 'residue' || s === 'complete') this.unhush(l);
 
     if (s === 'complete') {
       // Its line where the painting was, if one long frame went past its moment (QA, 2026-10-20).
@@ -1131,6 +1140,7 @@ export class App {
     const fwd = cam.getWorldDirection(new THREE.Vector3());
     const f = c.frame?.final;
     const look = { angle: fwd.angleTo(to), half: Math.atan2(mesh.scale.x / 2, Math.max(0.1, dist)), dist, turned: l.memory.prepared.turn && f ? (f['turn.in'] ?? 0) * (1 - (f['turn.out'] ?? 0)) : 0 };
+    l.facing = look.angle < Math.max(0.35, look.half);
     // Inside it, it is all there is: watched, never looked away from (leaving is a turn: Inside.ts).
     const why = letsGo(l, this.inside.eff > 0.02 ? { ...look, angle: 0 } : look, dt, { early: c.t < l.minHold, touch: this.touch });
     if (why) this.endLivingMemory(why);
@@ -1238,6 +1248,7 @@ export class App {
       held: l.held,
       enter: pl.immerse,
       away: l.away,
+      late: l.facing && f.position < (l.memory.prepared.def.takesUntil ?? 0),
       leavingNaturally: f.state === 'withdrawing' || f.state === 'residue',
       approach: f.final['scene.approach'] ?? 0,
       edge: pl.edge,
@@ -1248,8 +1259,8 @@ export class App {
     this.memoryWindow.update(f.final);
     // Inside the painting the white room's hum goes further down (it is not in the clearing), and
     // comes back as the painting goes back to the wall (the sound designer's review, 2026-10-18).
-    const deep = this.inside.entered && (f.final['scene.immerse'] ?? 0) >= 0.9;
-    if (deep !== l.deep && f.state !== 'residue' && f.state !== 'complete') {
+    const deep = this.inside.entered && this.inside.locked && (f.final['scene.immerse'] ?? 0) >= 0.9;
+    if (deep !== l.deep && !l.unhushed && f.state !== 'residue' && f.state !== 'complete') {
       l.deep = deep;
       this.audio?.memoryHush(deep ? DEEP_HUSH : l.memory.prepared.def.hush, deep ? 2.5 : 4.5);
     }
@@ -1305,6 +1316,7 @@ export class App {
     if (!turn) return;
     const { presence: faint } = l.memory.controller.weights, reduced = this.prefs.reducedMotion;
     const into = f.final['turn.in'] ?? 0, back = f.final['turn.out'] ?? 0;
+    if (back > 0 && f.state !== 'emerging' && f.state !== 'active') this.unhush(l);
     // (Under the gentle setting it is fainter, until its picture opens: they come up to their full strength together.)
     const presence = faint + (1 - faint) * smoothstep(0, 0.6, this.inside.open);
     this.turn.set({
@@ -2291,6 +2303,13 @@ export class App {
         (pos >= voicesStart(l.id, l.memory.prepared.variant, pv.version) && pos < voicesEnd(l.id, l.memory.prepared.variant, pv.version)));
       if (onWindow || speaking) {
         l.awayFor = 0;
+        return;
+      }
+      // Once the room is its place there is nothing in it to go to: they turn to what they touched.
+      const f = l.memory.controller.frame;
+      if (f && this.turnedBy(l, f) > 0.5) {
+        const at = this.raycaster.intersectObjects(Object.values(this.room.frames).map((w) => w.mesh), false)[0];
+        if (at) this.rig.faceToward(at.point.clone());
         return;
       }
       this.endLivingMemory('interrupt');

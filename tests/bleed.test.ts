@@ -31,7 +31,7 @@ describe("a memory's light in the room", () => {
   });
 
   it('a film gives more once it is its own light, and nothing when it is let go', () => {
-    const v = valuesAt(MEMORIES.almost.seed('film').tracks as Tracks, 7.5);
+    const v = valuesAt(MEMORIES.almost.seed('film').tracks as Tracks, 10.3);
     expect(presenceOf(v, 0)).toBeGreaterThan(0.2);
     expect(presenceOf(v, 1)).toBeGreaterThan(2 * presenceOf(v, 0));
     expect(presenceOf({ ...v, 'window.presence': 0 }, 1)).toBe(0);
@@ -53,11 +53,11 @@ describe("a memory's light in the room", () => {
 
   it('someone stops outside the door, and the light it gives the room goes down with it', () => {
     const at = (t: number) => presenceOf(valuesAt(MEMORIES.door.seed('approach').tracks as Tracks, t), null);
-    expect(at(12)).toBeLessThan(0.6 * at(7));
+    expect(at(13.5)).toBeLessThan(0.6 * at(8.5));
     // Passing, they cross it, and it comes back.
     const by = (t: number) => presenceOf(valuesAt(MEMORIES.door.seed('passing').tracks as Tracks, t), null);
-    expect(Math.min(by(8.3), by(8.4), by(8.5))).toBeLessThan(0.7 * by(7));
-    expect(by(9.3)).toBeGreaterThan(0.9 * by(7));
+    expect(Math.min(by(9.8), by(9.9), by(10))).toBeLessThan(0.7 * by(8.5));
+    expect(by(10.8)).toBeGreaterThan(0.9 * by(8.5));
   });
 
   it('only a night takes light; a shadow play, lit by the room itself, gives none', () => {

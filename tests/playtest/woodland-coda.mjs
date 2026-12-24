@@ -80,7 +80,7 @@ await page.evaluate(() => {
     requestAnimationFrame(probe);
   };
   requestAnimationFrame(probe);
-  a.heldAt(41.3);
+  a.heldAt(56);
   a.heldAt(null);
 });
 await page.waitForFunction(() => !window.__hedgehog.living, null, { timeout: 240000 });

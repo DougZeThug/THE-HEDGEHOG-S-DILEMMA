@@ -27,7 +27,7 @@ const W = Number(process.env.W ?? 1280), H = Number(process.env.H ?? 720);
 const VARIANT = process.env.VARIANT ?? 'afternoon';
 const OUT = process.env.OUT ?? 'test-output/review/woodland/film';
 const PRE = 2; // seconds of the room before it begins
-const LAST = VARIANT === 'empty' ? 28 : 47.5;
+const LAST = VARIANT === 'empty' ? 24 : 62;
 const START = Number(process.env.START ?? 0);
 const END = Number(process.env.END ?? LAST);
 const frames = `${OUT}/frames-${PROFILE}-${VARIANT}`;
@@ -118,7 +118,7 @@ const holdExactly = (p) => page.evaluate(async (pos) => {
   throw new Error(`the film never landed on frame ${want} at ${pos.toFixed(3)} s`);
 }, p);
 const landed = [];
-// TWOS='0:9.5,38.5:99': memory spans captured on twos (every other frame drawn, each kept for two):
+// TWOS='0:15.5,44.5:99': memory spans captured on twos (every other frame drawn, each kept for two):
 // where a film is held still (its way in and out), so software GL's slow frames go to the film.
 const twos = (process.env.TWOS ?? '').split(',').filter(Boolean).map((r) => r.split(':').map(Number));
 const onTwos = (t) => twos.some(([a, b]) => t >= a && t < b);

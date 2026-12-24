@@ -89,8 +89,29 @@ export interface MemoryDef {
    * colour comes and come back with the pencil (src/App.ts).
    */
   living?: boolean;
+  /**
+   * Someone looking elsewhere when the picture would take them in may still be, once they turn to it,
+   * until this moment (sequence seconds): so that they are inside well before the film's first cut,
+   * or what it is about. After it the picture stays on its wall for them.
+   */
+  takesUntil?: number;
 }
 
+/**
+ * The way into a living memory and back, as one breath (Inside.ts shapes it; docs/entrances.md, "The
+ * pace"). In: the body drifts from `from`, less than a third of the way by the time the room has all
+ * become its place (`turned`), hardly more while they stand in it; at `takes` they are taken, the
+ * picture's own light comes up, and from `opens` to `covers` it opens until it is all there is, the
+ * body carried with it. Back, from `exit`: the body and the picture together, quickest in the first
+ * half, over `home` seconds, and at rest before anything in the room begins to go.
+ */
+function wayInAndBack(t: { from: number; turned: number; takes: number; opens: number; covers: number; exit: number; home: number }): Pick<SheetSeed['tracks'], string> {
+  return {
+    'scene.approach': [[t.from, 0, 'linear'], [t.turned, 0.39, 'linear'], [t.takes, 0.44], [t.covers + 1, 1, 'hold'], [t.exit, 1, 'linear'], [t.exit + t.home, 0]],
+    // (0.68 to 1 is the opening: Inside.ts.)
+    'scene.immerse': [[0, 0, 'hold'], [t.takes, 0, 'linear'], [t.opens, 0.68, 'linear'], [t.covers, 1, 'hold'], [t.exit, 1, 'linear'], [t.exit + 0.85 * t.home, 0.68, 'linear'], [t.exit + t.home, 0]],
+  };
+}
 
 /**
  * Cereal: 22 s from the first graphite to the withdrawal, then the light goes down.
@@ -213,11 +234,12 @@ export const CEREAL: MemoryDef = {
  *   7–24     living: the morning gets on. The sun's pane slides along the bed and reaches the
  *            pillow's dent (where someone slept) at about 22; at 10.4 the curtain lifts once, on
  *            its sound, and the window brightens with it
- *   26–32    the light recedes, taking the colour; the drawing alone; the piano rings out
+ *   26–35    the light recedes, taking the colour, the drawing alone, the piano rings out; the sheet
+ *            is drawn off last, slowly
  *
  * At dusk (a revisit): no birds, no piano; the sun lies on the wall above the bed and goes down.
  */
-const BEDROOM_SECTIONS: Sections = { active: 7, exit: 26, residue: 32, end: 35 };
+const BEDROOM_SECTIONS: Sections = { active: 7, exit: 26, residue: 33, end: 37 };
 
 export const BEDROOM: MemoryDef = {
   id: 'bedroom',
@@ -260,10 +282,11 @@ export const BEDROOM: MemoryDef = {
         'layer:room.opacity': [[0, 1]],
         'layer:curtain.opacity': [[0, 1]],
         'layer:bed.opacity': [[0, 1]],
-        // Under the sheet: drawn up over the room, once lifted as the curtain is, and drawn off.
-        'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
+        // Under the sheet: drawn up over the room, settled as the piano's first note comes through the
+        // floor (8.0), once lifted as the curtain is, and drawn off.
+        'turn.in': [[1.4, 0, 'linear'], [8.0, 1]],
         'turn.beat': dusk ? [[12, 0, 'linear'], [15.2, 1]] : [[10.4, 0, 'linear'], [13.4, 1]],
-        'turn.out': [[27, 0, 'linear'], [31.5, 1]],
+        'turn.out': [[27, 0, 'linear'], [35, 1]],
       },
       markers: [
         { label: 'active', position: BEDROOM_SECTIONS.active },
@@ -279,13 +302,13 @@ export const BEDROOM: MemoryDef = {
     room: [0.3, 2, 0.12],
     // Levels set from the files as measured (mean: bird −23, curtain −36, piano −21).
     cues: {
-      'bed:air': { asset: 'synth:air', take: 3, gainDb: variant === 'dusk' ? -6 : -2, place: { u: 0.3, v: 0, d: 1 }, fadeIn: 3, fadeOut: 5 },
+      'bed:air': { asset: 'synth:air', take: 3, gainDb: variant === 'dusk' ? -6 : -2, place: { u: 0.3, v: 0, d: 1 }, fadeIn: 3, fadeOut: 9 },
       // A bird outside, beyond the window: distance made here, not in the recording.
       'sfx:bird-1': { asset: 'mem:bird', take: 0, gainDb: -10, place: { u: 0.3, v: 0.1, d: 4 }, lowpass: 6000, fadeIn: 0.04, caption: '[a bird outside]' },
       'sfx:curtain': { asset: 'mem:curtain-breeze', gainDb: 3, place: { u: 0.13, v: 0, d: 0.4 }, caption: '[the curtain stirs]' },
       // Someone downstairs, playing for themselves: below, muffled by the floor. The first note
       // is heard, not faded in.
-      'music:piano': { asset: 'music/memory-bedroom.mp3', gainDb: -14, place: { u: -0.1, v: -1.3, d: 2 }, lowpass: 1000, fadeIn: 0.3, fadeOut: 6, caption: '[a piano, downstairs]' },
+      'music:piano': { asset: 'music/memory-bedroom.mp3', gainDb: -14, place: { u: -0.1, v: -1.3, d: 2 }, lowpass: 1000, fadeIn: 0.3, fadeOut: 8, caption: '[a piano, downstairs]' },
     },
   }),
   // The curtain at rest, barely breathing at its foot (none under reduced motion).
@@ -300,19 +323,20 @@ export const BEDROOM: MemoryDef = {
 };
 
 /**
- * The door ("the door, slightly open"), opened from the room's own drawn door. About 18 s.
+ * The door ("the door, slightly open"), opened from the room's own drawn door. About 20 s.
  *
  * Approach (the first meeting):
- *   0–4.5    the white room goes to evening; the light finds the gap in the door (its two lines
- *            first), then the door, the floor, the blanket's edge
- *   5        footsteps on the landing, coming nearer
- *   ≈9.5     they stop outside; their shadow comes into the light and stays there
- *   14       a floorboard, just outside: someone shifting their weight
- *   18       the light recedes while they are still there. Nobody comes in. The door never closes.
+ *   0–6      the white room goes to evening, then to dark; the light finds the gap in the door (its two
+ *            lines first), then the door, the floor, the blanket's edge
+ *   6.8      after a moment of nothing, footsteps on the landing, coming nearer
+ *   ≈11      they stop outside; their shadow comes into the light and stays there
+ *   15.5     a floorboard, just outside: someone shifting their weight
+ *   19.5–25  the light recedes while they are still there, the dark after it. Nobody comes in. The door
+ *            never closes.
  *
  * Passing (a return visit): someone walks along the landing; their shadow crosses the light.
  */
-const DOOR_SECTIONS: Sections = { active: 4.5, exit: 18, residue: 22, end: 24 };
+const DOOR_SECTIONS: Sections = { active: 6, exit: 19.5, residue: 24, end: 26.5 };
 
 export const DOOR: MemoryDef = {
   id: 'door',
@@ -321,51 +345,51 @@ export const DOOR: MemoryDef = {
   layers: ['room', 'door', 'pencil', 'strip', 'shadow'],
   sections: DOOR_SECTIONS,
   markers: [
-    { label: 'sfx:steps', position: 5 },
-    { label: 'sfx:settle', position: 14 },
+    { label: 'sfx:steps', position: 6.8 },
+    { label: 'sfx:settle', position: 15.5 },
   ],
   seed: (variant) => {
     const passing = variant === 'passing';
     const exit = DOOR_SECTIONS.exit;
     return {
       tracks: {
-        'window.sketch': [[0.6, 0], [3, 1]],
-        'window.reveal': [[1.4, 0], [4.5, 1]],
+        'window.sketch': [[0.6, 0], [3.6, 1]],
+        'window.reveal': [[1.4, 0], [6, 1]],
         'window.presence': [[0, 1]],
         'window.parallax': [[0, 0]],
         // The light starts at the gap.
-        'light.x': [[0, 0.13], [4.5, 0.1]],
-        'light.y': [[0, 0.05], [4.5, -0.05]],
-        'light.radius': [[0, 0.1], [4.5, 0.55]],
+        'light.x': [[0, 0.13], [6, 0.1]],
+        'light.y': [[0, 0.05], [6, -0.05]],
+        'light.radius': [[0, 0.1], [6, 0.55]],
         'light.soft': [[0, 0.12]],
         // The landing's bulb: warm, and brighter than the evening room around it.
         'light.warmth': [[0, 2900]],
         'light.intensity': passing
-          ? [[0, 0], [3, 1.6], [8.1, 1.6], [8.4, 1.25], [9.3, 1.6], [16, 1.5], [20, 0]]
-          : [[0, 0], [3, 1.6], [18, 1.5], [22, 0]],
+          ? [[0, 0], [4, 1.6], [9.6, 1.6], [9.9, 1.25], [10.8, 1.6], [17.5, 1.5], [22, 0]]
+          : [[0, 0], [4, 1.6], [exit, 1.5], [exit + 4.5, 0]],
         // The shadow: approach comes into the light and stays (it is still there as the light
         // goes); passing crosses it, left to right, with the steps.
-        'layer:shadow.x': passing ? [[0, -0.3, 'linear'], [7.7, -0.3, 'linear'], [9.1, 0.32]] : [[0, -0.3], [8.8, -0.3], [10.1, 0], [14, 0.006], [14.6, 0]],
-        'layer:shadow.opacity': passing ? [[0, 0], [7.6, 0], [7.8, 0.8], [9.1, 0.8], [9.3, 0]] : [[0, 0], [8.7, 0], [9.6, 0.75]],
-        'layer:strip.opacity': [[0, 0], [2.5, 1]],
+        'layer:shadow.x': passing ? [[0, -0.3, 'linear'], [9.2, -0.3, 'linear'], [10.6, 0.32]] : [[0, -0.3], [10.3, -0.3], [11.6, 0], [15.5, 0.006], [16.1, 0]],
+        'layer:shadow.opacity': passing ? [[0, 0], [9.1, 0], [9.3, 0.8], [10.6, 0.8], [10.8, 0]] : [[0, 0], [10.2, 0], [11.1, 0.75]],
+        'layer:strip.opacity': [[0, 0], [3.2, 1]],
         'layer:pencil.opacity': [[0, 0.9]],
         'layer:room.opacity': [[0, 1]],
         'layer:door.opacity': [[0, 1]],
         // The room dark, and a door in it open a little: its light dims when they stop outside,
         // and stays dim (passing: it dims, and comes back). The light goes first, then the dark.
-        'turn.in': [[1.5, 0, 'linear'], [4.5, 1]],
-        'turn.beat': passing ? [[7.6, 0], [8.3, 1], [8.6, 1], [9.4, 0]] : [[8.7, 0], [9.8, 1]],
-        'turn.out': passing ? [[16, 0, 'linear'], [20, 1]] : [[18, 0, 'linear'], [22, 1]],
+        'turn.in': [[1.0, 0, 'linear'], [6.0, 1]],
+        'turn.beat': passing ? [[9.1, 0], [9.8, 1], [10.1, 1], [10.9, 0]] : [[10.2, 0], [11.3, 1]],
+        'turn.out': passing ? [[17.5, 0, 'linear'], [23, 1]] : [[exit, 0, 'linear'], [exit + 5.5, 1]],
       },
       markers: [
         { label: 'active', position: DOOR_SECTIONS.active },
         { label: 'exit', position: exit },
-        { label: 'residue', position: exit + 4 },
-        { label: 'end', position: exit + 6 },
-        // (The approach's last step lands at about 9.7, as the shadow arrives; passing, the
+        { label: 'residue', position: DOOR_SECTIONS.residue },
+        { label: 'end', position: DOOR_SECTIONS.end },
+        // (The approach's last step lands at about 11.2, as the shadow arrives; passing, the
         // loudest steps fall either side of the gap, at the light's lowest.)
-        { label: 'sfx:steps', position: passing ? 7 : 5.3 },
-        { label: 'sfx:settle', position: passing ? 13 : 14 },
+        { label: 'sfx:steps', position: passing ? 8.5 : 6.8 },
+        { label: 'sfx:settle', position: passing ? 14.5 : 15.5 },
       ],
     };
   },
@@ -390,11 +414,13 @@ export const DOOR: MemoryDef = {
   },
   sways: [],
   exit: 2,
-  maxHold: 18,
+  maxHold: 19.5,
   tail: 2,
   hush: 0.75,
   opensFrom: 'ghost-door',
   roomDim: 0.55,
+  // (Its evening goes after the dark has: the two rise as one.)
+  roomDimOut: 7,
   // (The light is the gap's, not the drawing's: what is round the door on its own wall stays evening.)
   spill: { light: 1.1, glow: 0.08 },
   describe: (v) => v === 'passing'
@@ -408,47 +434,48 @@ export const DOOR: MemoryDef = {
  * animated shots, precomposed into the painting's own frame (scripts/woodland-film/,
  * references/woodland/film/), played as Almost's is (src/memory/living/FilmScene.ts), on the
  * 48.25 s editorial timeline the artist approved (the old 53 s one less 1.75 s of the two-shot's
- * tail, 2.25 s of the second wide's head, and 1.5 s of the ghost text's return; 0.75 s of the room
- * before it begins is not the memory's). 47.5 s and a cicada after:
+ * tail, 2.25 s of the second wide's head, and 1.5 s of the ghost text's return). The film is that
+ * edit's, shot for shot; the way into it and back is slower since the artist's "more build up, room
+ * to breath, and ease out" (2026-12-24: docs/entrances.md, "The pace"). 62 s and a cicada after:
  *
  *   0–6       1 the room remembers: a cicada beyond the wall (1.2); the pencil finds the clearing
  *             from the line outward from 2.0 (light lines first, the two of them last), the room's
  *             writing with it, while the visitor drifts toward the wall (their look
- *             their own; a look away holds it, a step held lets it go; they are taken in if they
- *             are looking at it when it would take them)
- *   5.4–9.5   2 crossing in: the drawing whole, the colour comes, from between the two of them
- *             outward as one light wash, the room's writing going to a trace just ahead of it;
- *             its light comes up (7.1–8.3), and the same move carries them on, square to it; it
- *             opens out until it is all there is (8.9–10.6). The film holds its first frame through
- *             all of it: what the wall resolves into is the opening shot itself. As it opens, a
- *             piano, already playing (8.5): someone at an upright, for nobody, a plain tune going
- *             round in its own time (scripts/woodland-score/)
- *   9.5–15.0  3 the film begins: an ordinary afternoon, the wide, both resting, looking up;
- *             cicadas in the trees, a far bird
- *   15.0–25.25 4 cut: the two of them close. Both looking up. Her eyes go to him (19.3) and her
- *             head follows (20.2–21.5), privately; he stays looking at the sky. She stays there.
+ *             their own; a look away holds it, a step held lets it go)
+ *   6.5–10.5  2 the wood: the drawing whole, the colour comes, from between the two of them outward,
+ *             dab by dab, over the wall and on round the room, the room's writing going to a trace
+ *             just ahead of it; the day's other insects come up with it
+ *   10.5–12.2 they stand in it. Nothing is asked of them; the light moves in the leaves
+ *   12.2–17.9 3 crossing in: the picture's light comes up, and it opens out until it is all there is
+ *             (13.4–17.9), carrying them on, square to it (someone looking elsewhere is taken if they
+ *             turn to it by 17.5). As it opens, a piano, already playing (14.5): someone at an
+ *             upright, for nobody, a plain tune going round in its own time (scripts/woodland-score/)
+ *   15.5–21.0 the film begins in the opening: an ordinary afternoon, the wide, both resting, looking
+ *             up; cicadas in the trees, a far bird
+ *   21.0–31.25 4 cut: the two of them close. Both looking up. Her eyes go to him (25.3) and her
+ *             head follows (26.2–27.5), privately; he stays looking at the sky. She stays there.
  *             (The cicada over them, and the two either side, are quiet through it; the tune comes
  *             home once before her look, and her look falls inside its long high note.)
- *   25.25–30.5 5 the wide again, cut while she is already looking at him and he at the sky (no
+ *   31.25–36.5 5 the wide again, cut while she is already looking at him and he at the sky (no
  *             second turn); the cicada over them again; a far bird; the tune going round again,
  *             toward home
- *   30.5      6 a hard cut, on one frame: the same clearing, the same view, at dusk, and nobody
+ *   36.5      6 a hard cut, on one frame: the same clearing, the same view, at dusk, and nobody
  *             there. The piano stops on it, a note before home, with everything of the afternoon's
  *             (its insects); the evening's cicadas are already singing, far off in the trees (the
  *             artist's brief of 2026-10-19; no wind)
- *   30.5–39.0 the empty clearing at dusk, its own small movement; the evening cicadas; no music
- *   38.5–43.5 out (the film's last half second under it): carried back, its last frame gathering
- *             itself to the wall
- *   41.8–43.8 the colour goes, the empty clearing's pencil alone a while; the graphite sinks and
- *             the room's writing comes back with it (44.7–45.8)
- *   44.2      one evening cicada, far off, heard in the white room
+ *   36.5–45.0 the empty clearing at dusk, its own small movement; the evening cicadas; no music
+ *   44.5–49.8 out (the film's last half second under it): carried back, its last frame gathering
+ *             itself to the wall, the wood round them at dusk, empty; a breath in it
+ *   51.0–56.3 the colour goes, from the far corners in; the empty clearing's pencil alone a while;
+ *             the graphite sinks and the room's writing comes back with it (57.6–59.6)
+ *   57.0      one evening cicada, far off, heard in the white room
  *
  * What they might have said, never said (no line is spoken, written or captioned):
  *   "We should probably go." / "Yeah." / … / "Five more minutes?" (not answered)
  *
  * The revisit (empty): the same clearing at dusk, nobody in it, and it stays in the wall.
  */
-const WOODLAND_SECTIONS: Sections = { active: 6, exit: 38.5, residue: 44.6, end: 47.5 };
+const WOODLAND_SECTIONS: Sections = { active: 6, exit: 44.5, residue: 57.2, end: 62 };
 /**
  * The afternoon's film (scripts/woodland-film/assemble.py; references/woodland/film/film.json): when
  * it begins on the timeline (the opening wide, as the way in settles), its frames, and its shots
@@ -457,11 +484,11 @@ const WOODLAND_SECTIONS: Sections = { active: 6, exit: 38.5, residue: 44.6, end:
  * in, her head 5.2–6.5 s, settled by 6.8 s).
  */
 export const WOODLAND_FILM = {
-  at: 9.5,
+  at: 15.5,
   fps: 24,
   frames: 708,
-  shots: { opening: 9.5, close: 15.0, wideAgain: 25.25, dusk: 30.5, end: 39.0 },
-  glance: { eyes: 19.3, head: 20.2, turned: 21.5, settled: 21.8 },
+  shots: { opening: 15.5, close: 21.0, wideAgain: 31.25, dusk: 36.5, end: 45.0 },
+  glance: { eyes: 25.3, head: 26.2, turned: 27.5, settled: 27.8 },
 };
 /** The cut: the people gone and the evening come, on the same frame (the film's frame 504). */
 export const CUT = WOODLAND_FILM.shots.dusk;
@@ -470,9 +497,9 @@ export const CUT = WOODLAND_FILM.shots.dusk;
  *  (past an MP3's first moments). */
 export const EVENING_AT = CUT - 0.04;
 export const EVENING_OFFSET = 0.03;
-/** Where the score's file begins (its first note, the turnaround of a go-round already under way,
- *  falls at 8.5, as the painting opens out: scripts/woodland-score/score.py). */
-export const SCORE_FROM = 8.2;
+/** Where the score's file begins: 1.3 s before the film (its first note, the turnaround of a go-round
+ *  already under way, falls at 14.5, as the painting opens out: scripts/woodland-score/score.py). */
+export const SCORE_FROM = WOODLAND_FILM.at - 1.3;
 /**
  * The afternoon's shots as the room plays them (its film's): the cut to the two of them close, and
  * back to the wide. The sound reads its times from here (synthWoods.ts `TIMES`).
@@ -496,12 +523,12 @@ export const WOODLAND: MemoryDef = {
     { label: 'music:cicadas', position: 0.05 },
     { label: 'music:woods', position: 0.05 },
     { label: 'music:score', position: SCORE_FROM },
-    { label: 'sfx:bird-1', position: 10.9 },
+    { label: 'sfx:bird-1', position: WOODLAND_FILM.at + 1.4 },
     // (One far bird, in the first wide. The second, in the second wide, is gone with its length: in
     // the film's 5.25 s it sang over the piano's last phrase and its call's end emptied the clearing
     // before the cut did: the sound designer, 2026-10-24.)
     { label: 'music:evening', position: EVENING_AT },
-    { label: 'sfx:cicada-last', position: 44.2 },
+    { label: 'sfx:cicada-last', position: 57.0 },
   ],
   seed: (variant): SheetSeed => {
     if (variant === 'empty') {
@@ -524,8 +551,8 @@ export const WOODLAND: MemoryDef = {
           'light.intensity': [[0, 0], [4, 0.35], [16, 0.2], [21, 0]],
           'light.roomSpill': [[0, 0]],
           // The clearing at dusk, all round, for as long as its picture is there.
-          'turn.in': [[1.5, 0, 'linear'], [3.4, 0.5, 'linear'], [6.4, 1]],
-          'turn.out': [[S.exit, 0, 'linear'], [S.residue, 1]],
+          'turn.in': [[1.5, 0, 'linear'], [4.2, 0.5, 'linear'], [8.2, 1]],
+          'turn.out': [[S.exit, 0, 'linear'], [S.exit + 6.5, 1]],
           'layer:scene.opacity': [[0, 1]],
           'layer:sketch.opacity': [[0, 0.9]],
           'layer:sketch-after.opacity': [[0, 0]],
@@ -555,18 +582,18 @@ export const WOODLAND: MemoryDef = {
         // (The cicada first, beyond the wall (1.2 s); then the first stroke (2.0); the two of them
         // are found last, ~4.2–5.0: cinematic review. The colour waits for them. The two clocks are
         // scripts/stroke-order.py's too: tests/memory-defs.test.ts.)
-        // (The way back is the 53 s timeline's, retimed as the artist's 48.25 s edit retimed it: the
-        // colour gone by 43.8, the pencil alone a while, then sinking 44.7–45.8.)
-        'window.sketch': [[2.0, 0], [6.0, 1], [44.73, 1], [45.8, 0]],
+        // (The way back: they stand in the empty clearing a moment; the colour goes, 51–56; the pencil
+        // is alone a while, then sinks, 57.6–59.6. The room does the same: `turn.out`.)
+        'window.sketch': [[2.0, 0], [6.0, 1], [57.6, 1], [59.6, 0]],
         // (The colour straight: as much of the painting takes it in each moment as in any other.)
-        'window.reveal': [[5.4, 0, 'linear'], [7.6, 1], [41.8, 1], [43.78, 0]],
+        'window.reveal': [[6.5, 0, 'linear'], [10.5, 1], [51.0, 1], [56.2, 0]],
         'window.presence': [[0, 1]],
         'window.parallax': [[0, 0]],
         // The room's writing under the painting: going as the colour reaches it, then held a trace
         // until the pencil goes (src/world/living/wash.ts), so the empty clearing's pencil is
         // alone a while on the way back and the words come back to a white wall: the creative
         // director's and the skeptic's reviews, 2026-10-18.
-        'window.wash': [[0, 0, 'hold'], [7.6, 1]],
+        'window.wash': [[0, 0, 'hold'], [10.5, 1]],
         // The light finds the people first (painting metres from its centre). (Drawn in order, as the
         // film is, the pool reveals nothing: the order map does. If the film can't be had, the
         // memory is the wall's still, revealed by this pool: it opens over the whole painting as the
@@ -574,19 +601,20 @@ export const WOODLAND: MemoryDef = {
         // 2026-10-24.)
         'light.x': [[0, -0.05]],
         'light.y': [[0, -0.24]],
-        'light.radius': [[1, 0.15], [6, 0.55], [7.6, 2.2]],
+        'light.radius': [[1, 0.15], [6, 0.55], [10.5, 2.2]],
         'light.soft': [[0, 0.14]],
         // The afternoon's warmth, then (at the cut) the evening's.
         'light.warmth': [[0, 4300, 'hold'], [CUT, 2900]],
         // The painting's light (with its colour: before it, on bare plaster, it read as two pale
         // smears); low while inside; it goes last.
-        'light.intensity': [[0, 0], [1.4, 0], [2.6, 0.5], [6, 0.45], [10.5, 0.3], [S.exit, 0.2], [S.exit + 4, 0.3], [S.residue, 0]],
+        'light.intensity': [[0, 0], [1.4, 0], [2.6, 0.5], [6, 0.45], [16.5, 0.3], [S.exit, 0.2], [S.exit + 5, 0.3], [56.2, 0]],
         'light.roomSpill': [[0, 0]],
         // The room grows into the clearing (docs/entrances.md): the pencil with the wall's (0.5: all
-        // of it), then the paint with its colour, all there before the picture opens (8.9) and still
-        // there, at dusk, when they come back out; it drains, and its pencil goes with the wall's.
-        'turn.in': [[2.0, 0, 'linear'], [4.8, 0.5, 'hold'], [5.8, 0.5, 'linear'], [7.9, 1]],
-        'turn.out': [[43.0, 0, 'linear'], [45.8, 1]],
+        // of it), then the paint with its colour. They stand in it (10.5–13.4) before the picture opens;
+        // it is still there, at dusk, when they come back out, for a breath; it drains, and its pencil
+        // goes with the wall's.
+        'turn.in': [[2.0, 0, 'linear'], [5.5, 0.5, 'hold'], [6.5, 0.5, 'linear'], [10.5, 1]],
+        'turn.out': [[51.0, 0, 'linear'], [59.6, 1]],
         'layer:scene.opacity': [[0, 1]],
         'layer:sketch.opacity': [[0, 0.9, 'hold'], [CUT, 0]],
         'layer:sketch-after.opacity': [[0, 0, 'hold'], [CUT, 1]],
@@ -595,13 +623,10 @@ export const WOODLAND: MemoryDef = {
         // director, 2026-10-24).
         'layer:light.opacity': [[0, 1, 'hold'], [CUT, 0]],
         'layer:light-after.opacity': [[0, 0, 'hold'], [CUT, 1]],
-        // The way in, one move (shaped in Inside.ts): from the cicada, slowly; the body only until
-        // they are taken in (~6.2 s); the painting's own light up over it 7.1–8.3, then opening out
-        // to all there is over its own straight 1.7 s, 8.9–10.6 (cinematic review, 2026-10-18: it
-        // was the threshold's briefest phase); still by 11.2. Back: steadily (never a jolt), the
-        // plaster re-forming as they are carried back.
-        'scene.approach': [[1.2, 0, 'linear'], [11.2, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [6.2, 0, 'linear'], [7.6, 0.62, 'linear'], [8.9, 0.68, 'linear'], [10.6, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
+        // The way in, one move (shaped in Inside.ts): from the cicada, slowly, the body only; taken in
+        // as they stand in the woods (12.2), the opening 13.4–17.9 with the film begun in it. Back:
+        // steadily, the plaster re-forming as they are carried back.
+        ...wayInAndBack({ from: 1.2, turned: 10.5, takes: 12.2, opens: 13.4, covers: 17.9, exit: S.exit, home: 5.3 }),
         // The film's own time: its first frame (the opening wide) through the way in, then as a
         // clock does, its four shots at their own speed, then its last frame (the empty clearing at
         // dusk) held as it goes back to the wall. One clock: never looped, never restarted.
@@ -645,7 +670,7 @@ export const WOODLAND: MemoryDef = {
         // The rest of the day's insects: two more cicadas, the chorus in the trees. Named once, as
         // the place (the piano a part of it), when the painting has come to rest and gone again
         // before the cut to the two of them; never with a note.
-        'music:woods': { asset: 'synth:woods', gainDb: -14, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, until: CUT, fadeOut: 3, caption: '[cicadas in the trees; a piano]', captionAt: 9.85 },
+        'music:woods': { asset: 'synth:woods', gainDb: -14, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, until: CUT, fadeOut: 3, caption: '[cicadas in the trees; a piano]', captionAt: 15.85 },
         // A far bird in the trees at the clearing's edge, in the first wide (none while they are close).
         'sfx:bird-1': { asset: 'music/woodland-bird-1.mp3', gainDb: -12, place: { u: -0.4, v: 0.35, d: 14 }, lowpass: 5500, until: CUT },
         // The piano: centred, dry, coming into hearing with the clearing as the painting opens out,
@@ -656,7 +681,7 @@ export const WOODLAND: MemoryDef = {
         // cut (crossed with the afternoon's last 40 ms). Named a second and a half after the cut,
         // what is there first, the piano's absence a plain fact (a deaf visitor otherwise never
         // learns that the music ended: the reviews of 2026-10-19).
-        'music:evening': { asset: 'music/woodland-evening.mp3', gainDb: EVENING_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, offset: EVENING_OFFSET, fadeIn: CUT - EVENING_AT, fadeOut: 4, caption: '[evening cicadas, far off; no piano]', captionAt: CUT + 1.5 - EVENING_AT },
+        'music:evening': { asset: 'music/woodland-evening.mp3', gainDb: EVENING_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, offset: EVENING_OFFSET, fadeIn: CUT - EVENING_AT, fadeOut: 12, caption: '[evening cicadas, far off; no piano]', captionAt: CUT + 1.5 - EVENING_AT },
         // One evening cicada, far off, heard from the white room (as through a window): the evening's own.
         'sfx:cicada-last': { asset: 'music/woodland-cicada-last.mp3', gainDb: -41, place: { u: 0.2, v: 0.3, d: 6 }, lowpass: 5000, caption: '[an evening cicada, far off]' },
       },
@@ -669,11 +694,12 @@ export const WOODLAND: MemoryDef = {
   tail: 2,
   hush: 0.7,
   living: true,
+  takesUntil: 17.5,
   lastMusic: 'afternoon',
   // (The artist's idea, the words ours as they asked: in the afternoon's voice, saying only what
   // they had; under "five more minutes". Written as the room's writing is back, done as the
-  // aftermath begins: the skeptic, 2026-10-20; at the 53 s timeline's 52.5, retimed.)
-  coda: { variant: 'afternoon', at: 47.0, text: 'we had all afternoon' },
+  // aftermath begins: the skeptic, 2026-10-20.)
+  coda: { variant: 'afternoon', at: 60.8, text: 'we had all afternoon' },
   describe: (v) => v === 'empty'
     ? 'A painting forms in the wall by the words: a clearing in a wood at dusk, a fallen log, a tree, the grass. Nobody is there.'
     : 'A drawing forms: two young people lying in a clearing.',
@@ -681,8 +707,8 @@ export const WOODLAND: MemoryDef = {
   // QA and creative reviews. The film shows the same shots inside and on the wall, so what they do
   // is told to everyone; how it opens is told as it is seen.)
   announce: (v) => v === 'empty' ? [] : [
-    { at: 10.0, text: 'It opens until it is all there is: a summer afternoon.', inside: true },
-    { at: 10.0, text: 'The painting comes alive on the wall: a summer afternoon.', wall: true },
+    { at: WOODLAND_FILM.at + 0.5, text: 'It opens until it is all there is: a summer afternoon.', inside: true },
+    { at: WOODLAND_FILM.at + 0.5, text: 'The painting comes alive on the wall: a summer afternoon.', wall: true },
     { at: WOODLAND_FILM.shots.close, text: 'Closer: the two of them side by side in the grass, looking up.' },
     { at: WOODLAND_FILM.glance.head + 0.5, text: 'Her eyes go to him, then her head. He keeps looking up.' },
     { at: CUT, text: 'The same clearing, at dusk. Nobody is there.' },
@@ -701,11 +727,12 @@ export const WOODLAND: MemoryDef = {
  *             fibres come through the plaster from the words outward, a cloud thinning unevenly
  *             toward its edges: the lamp first, the room, the two of them late, their hands last
  *             (scripts/almost/emergence.py)
- *   5.0–8.0   the colour comes up through the wool over the whole picture together, a little
- *             unevenly, as a print in the developer (mostly 5.7–7.0); the fibres sink into it
- *   6.2–9.8   they are carried in, square to it; it opens out until it is all there is. The film
- *             holds its first frame through all of this: the opening is seen, not passed through
- *   10.3–38.6 the film, 28.3 s, once the visitor is inside (`scene.film`, its seconds; FILM_BEATS):
+ *   2.0–7.2   the room is put together round it, piece by piece, in its own light; a breath
+ *   7.8–10.8  the lamp comes on: the room's light goes down, and the colour comes up through the wool
+ *             over the whole picture together, a little unevenly, as a print in the developer; the
+ *             fibres sink into it. They sit in the kitchen at night a moment
+ *   11.9–17.4 they are carried in, square to it; it opens out until it is all there is
+ *   15.3–43.6 the film, 28.3 s, begun as the opening settles (`scene.film`, its seconds; FILM_BEATS):
  *               0     together; one slow breath each
  *               2.5   he notices the fold at her cuff
  *               3.75  he reaches, a little at a time; a hesitation
@@ -719,17 +746,19 @@ export const WOODLAND: MemoryDef = {
  *               17.3  his hand stays in his lap: one slow breath, his head turns a little toward her
  *                     and back, and nothing follows
  *               20.3  her eyes go down to the table between them; they sit, the fridge and the clock
- *   37.5–42.5 out (the film's last second under it): carried back, the picture gathers itself to
- *             the wall
- *   41.5–45.5 the colour sinks back into the wool all at once, then the wool into the plaster
+ *   42.5–47.8 out (the film's last second under it): carried back, the picture gathers itself to
+ *             the wall; a breath in the kitchen
+ *   49.3–52   the lamp goes down and the room's light comes back; the colour sinks into the wool all
+ *             at once
+ *   52–58.3   the paper comes down, strip by strip; the wool goes into the plaster
  *
  * The film has no sound of its own: its soundtrack is two cues on the memory's audio, the
  * kitchen's (the fridge, the clock: the room's two indifferent clocks) and the film's (the wool, the
  * wood, the chair), both laid by scripts/almost/sound.py.
  */
-export const ALMOST_SECTIONS: Sections = { active: 6, exit: 37.5, residue: 44.5, end: 47.5 };
-/** The film: where it begins on the timeline (half a second after the visitor is inside), and its length (s). */
-export const FILM_AT = 10.3;
+export const ALMOST_SECTIONS: Sections = { active: 6, exit: 42.5, residue: 55.5, end: 60.5 };
+/** The film: where it begins on the timeline (in the opening: its first breath is seen), and its length (s). */
+export const FILM_AT = 15.3;
 export const FILM_SECONDS = 679 / 24;
 /** Its story's moments (seconds into the film: scripts/almost/xsheet.py). */
 export const FILM_BEATS = {
@@ -762,12 +791,12 @@ export const ALMOST: MemoryDef = {
         // opacities, below). Run backwards, the two of them went first and left the lamp over an
         // empty table: the woodland's ending again (the skeptic's review, 2026-10-20).
         'window.sketch': [[1.5, 0], [5.5, 1]],
-        'window.reveal': [[5.0, 0, 'linear'], [8.0, 1]],
+        'window.reveal': [[7.8, 0, 'linear'], [10.8, 1]],
         'window.presence': [[0, 1]],
         'window.parallax': [[0, 0]],
         // The room's writing under the picture goes to a trace as the colour reaches it, and comes
         // back with the plaster.
-        'window.wash': [[0, 0, 'hold'], [7.2, 1]],
+        'window.wash': [[0, 0, 'hold'], [10.0, 1]],
         'light.x': [[0, 0]],
         'light.y': [[0, 0]],
         'light.radius': [[0, 0.6]],
@@ -775,16 +804,17 @@ export const ALMOST: MemoryDef = {
         'light.warmth': [[0, 2700]],
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
-        // The room is the film's set, put together by hand (docs/entrances.md); its paper slides down strip by strip.
-        'turn.in': [[2.0, 0, 'linear'], [6.6, 1]],
-        'turn.out': [[S.exit + 5, 0, 'linear'], [S.exit + 8, 1]],
-        'layer:scene.opacity': [[0, 1], [S.exit + 4, 1], [S.exit + 6, 0]],
+        // The room is the film's set, put together by hand (docs/entrances.md): all of it by 0.6, a
+        // breath in the room's own light, then the lamp's. Going, the lamp's light first, slowly (to
+        // 0.28), then its paper slides down strip by strip.
+        'turn.in': [[2.0, 0, 'linear'], [7.2, 0.6, 'hold'], [7.8, 0.6, 'linear'], [10.8, 1]],
+        'turn.out': [[S.exit + 6.8, 0, 'linear'], [S.exit + 15.8, 1]],
+        'layer:scene.opacity': [[0, 1], [S.exit + 7, 1], [S.exit + 9.3, 0]],
         // The wool sinks as the colour comes (the film is felt, not a drawing over it), comes back
         // up as the colour goes, and goes into the plaster after it.
-        'layer:fibres.opacity': [[0, 1], [7.2, 1], [8.6, 0], [S.exit + 4, 0], [S.exit + 5.6, 1], [S.exit + 6.5, 1], [S.exit + 8, 0]],
+        'layer:fibres.opacity': [[0, 1], [9.8, 1], [11.4, 0], [S.exit + 7, 0], [S.exit + 9.3, 1], [S.exit + 11.5, 1], [S.exit + 15, 0]],
         // The way in, one move, as the woodland's (shaped in Inside.ts).
-        'scene.approach': [[1.0, 0, 'linear'], [10.0, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [6.2, 0, 'linear'], [8.2, 0.68, 'linear'], [9.8, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
+        ...wayInAndBack({ from: 1.0, turned: 10.8, takes: 11.9, opens: 13.0, covers: 17.4, exit: S.exit, home: 5.3 }),
         // The film's own time: its first frame until it opens out, then as a clock does, then its
         // last frame held.
         'scene.film': [[0, 0, 'hold'], [FILM_AT, 0, 'linear'], [FILM_AT + FILM_SECONDS, FILM_SECONDS, 'hold']],
@@ -805,7 +835,7 @@ export const ALMOST: MemoryDef = {
       // The fridge and the clock, through the wall first (muffled in the file until the picture
       // opens), then the kitchen itself; they go on after the picture has gone, on the memory's own
       // release, until the room's hum (the same mains) takes over.
-      'music:kitchen': { asset: 'music/almost-kitchen.mp3', gainDb: KITCHEN_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeIn: 2.5, caption: '[a fridge humming; a clock ticking]', captionAt: 1.2 },
+      'music:kitchen': { asset: 'music/almost-kitchen.mp3', gainDb: KITCHEN_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeIn: 2.5, fadeOut: 16, caption: '[a fridge humming; a clock ticking]', captionAt: 1.2 },
       // The wool, the wood and the chair, laid to the film's frames (it begins with the film).
       'music:film': { asset: 'music/almost-film.mp3', gainDb: FILM_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeOut: 2, caption: '[her chair creaks]', captionAt: FILM_BEATS.startle + 0.05 },
     },
@@ -817,6 +847,7 @@ export const ALMOST: MemoryDef = {
   hush: 0.7,
   drone: false,
   living: true,
+  takesUntil: 17.5,
   describe: () => 'Wool, then colour, comes through the wall: a kitchen at night.',
   // (Only what is seen, in order, at least 3.5 s apart, never what it means; each short enough to
   // be read before the next: tests/film-scene.test.ts.)
@@ -848,13 +879,16 @@ export const ALMOST: MemoryDef = {
  *             by `window.sketch` over the order map's R, the tone by `window.reveal` over its G:
  *             scripts/things/emergence.py); the room's writing stays under the pencil until the
  *             tone reaches it
- *   7.8-11    carried in, square to it; the film holds the goodbye finished
- *   11.5-54.25 the film, 42.75 s (`scene.film`, its seconds; THINGS_BEATS): the goodbye; his walk
+ *   7.8-9     the page, all round them, the goodbye finished on it; nothing moves
+ *   8.7-13.9   carried in, square to it
+ *   12.5-55.25 the film, 42.75 s (`scene.film`, its seconds; THINGS_BEATS): the goodbye; his walk
  *             out; the door and the latch; a silence; his almost, found, turning back, his hand
  *             rising, held, taken back; a breath; hers; both of them taken; the empty doorway, six
  *             seconds still
- *   53-58     out (the film's last second and a quarter under it), its edge soft (a sheet rubbed,
- *             not torn); on the wall the drawing goes to a trace of itself, then into the plaster
+ *   54-59.3   out (the film's last second and a quarter under it), its edge soft (a sheet rubbed,
+ *             not torn); the page again, a breath
+ *   59.5-71.5 six strokes of the eraser over the room, a pause before the last; on the wall the
+ *             drawing goes to a trace of itself, then into the plaster
  *
  * The film has no sound of its own: its sound is two cues made from the same list of marks
  * (scripts/things/soundscape.py, Mix B, the artist's choice): the wall's goodbye drawing itself, close; then,
@@ -863,9 +897,9 @@ export const ALMOST: MemoryDef = {
  * heavier; two soft piano notes while his hand is held, the first alone while hers is; the people
  * taken, each erasure quieter; then the room's own hushed air, the second note not played again.
  */
-export const THINGS_SECTIONS: Sections = { active: 7.5, exit: 53.0, residue: 60.0, end: 63.0 };
-/** The film: where it begins on the timeline (half a second after the visitor is inside), and its length (s). */
-export const THINGS_AT = 11.5;
+export const THINGS_SECTIONS: Sections = { active: 7.5, exit: 54.0, residue: 68.0, end: 72.5 };
+/** The film: where it begins on the timeline (as the opening settles), and its length (s). */
+export const THINGS_AT = 12.5;
 export const THINGS_SECONDS = 1026 / 24;
 /** Its story's moments (seconds into the film: scripts/things/story.py, less the 6 s the wall draws;
  * tests/film-scene.test.ts holds them to what emergence.py read off the sheet). */
@@ -905,16 +939,16 @@ export const THINGS: MemoryDef = {
         'light.warmth': [[0, 2700]],
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
-        // The room is the page (docs/entrances.md), ruled as the wall draws; six strokes of the eraser at the end.
-        'turn.in': [[1.5, 0, 'linear'], [7.5, 1]],
-        'turn.out': [[S.exit + 5, 0, 'linear'], [S.exit + 8, 1]],
+        // The room is the page (docs/entrances.md): the paper a little before the pencil, ruled as the
+        // wall draws. At the end six strokes of the eraser (each 1 of 6.4), and a pause before the last.
+        'turn.in': [[0.8, 0, 'linear'], [7.8, 1]],
+        'turn.out': [[S.exit + 5.5, 0, 'linear'], [S.exit + 14.3, 5 / 6.4, 'hold'], [S.exit + 15.2, 5 / 6.4, 'linear'], [S.exit + 17.5, 1]],
         // Back on the wall, the drawing goes to a trace of itself, then into the plaster.
         // (At 0.14 it was gone to the eye a second after the words came back: the cinematic director.)
-        'layer:scene.opacity': [[0, 1], [S.exit + 4, 1], [S.exit + 6, 0.4], [S.end - 1, 0.28], [S.end, 0]],
+        'layer:scene.opacity': [[0, 1], [S.exit + 7, 1], [S.exit + 14.5, 0.4], [S.end - 1.5, 0.28], [S.end, 0]],
         // The wall's own pencil sinks into the film's (the same lines) once it is all there.
         'layer:lines.opacity': [[0, 1], [8.0, 1], [9.0, 0]],
-        'scene.approach': [[1.0, 0, 'linear'], [10.5, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [7.8, 0, 'linear'], [9.6, 0.68, 'linear'], [11, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 5, 0]],
+        ...wayInAndBack({ from: 1.0, turned: 7.8, takes: 8.7, opens: 9.8, covers: 13.9, exit: S.exit, home: 5.3 }),
         // The film's own time: its first frame (the goodbye finished) until it is entered, then as
         // a clock does, then its last frame held.
         'scene.film': [[0, 0, 'hold'], [THINGS_AT, 0, 'linear'], [THINGS_AT + THINGS_SECONDS, THINGS_SECONDS, 'hold']],
@@ -964,6 +998,7 @@ export const THINGS: MemoryDef = {
   // (White paper on a white wall: little for the room to take, and going it leaves nothing lit.)
   spill: { light: 0.7, give: 0.15 },
   living: true,
+  takesUntil: 18,
   describe: () => 'A charcoal drawing comes onto the wall: a goodbye.',
   // (Only what is seen, in order, at least 3.5 s apart, never what it means.)
   announce: () => [
@@ -987,7 +1022,7 @@ export const THINGS: MemoryDef = {
  * move nearer. It opens from "You understood me once, completely, for about a minute."
  *
  * The room's own shadows reveal it (the artist's brief, 2026-11-09):
- *   0.3-4     the chair's shadow, the room's one cast shadow, crosses the floor, climbs the skirting
+ *   0.3-5     the chair's shadow, the room's one cast shadow, crosses the floor, climbs the skirting
  *             and stands on the wall round the line, enlarged: the room's key has come down behind
  *             the chair, low (`room.shadow`, src/world/Lighting.ts); the room's light goes down
  *   1-7       shade gathers out from it over a 3.2 x 1.8 m patch of the wall, the corners last (the
@@ -996,12 +1031,12 @@ export const THINGS: MemoryDef = {
  *             a dim room
  *   5.5       the film begins on the wall: its warm light comes up in the gathered shade, and the
  *             chair's lamp gives way to it (`room.lamp`); her shadow is there
- *   8.5-11.7  carried in, as their shadows begin to come closer
- *   30.5-35.5 out as its light goes (the film's last second under it); the chair's lamp comes back
+ *   8.6-12.8  carried in, as their shadows begin to come closer
+ *   30.5-35.1 out as its light goes (the film's last second under it); the chair's lamp comes back
  *             as the film's light goes, its shadow alone on the wall again
- *   34-39.5   the shade goes back the way it came, draining into the chair's shadow (held a breath
+ *   34.5-39.8 the shade goes back the way it came, draining into the chair's shadow (held a breath
  *             round it), and the room's light comes back
- *   39.5-43   last, the chair's shadow slides down the wall and home under the chair
+ *   39.8-43.9 last, the chair's shadow slides down the wall and home under the chair
  *
  * Its sound: a low room tone from the start (sound before the image), then the film's own mix (the
  * approved takes: scripts/memory-vii/room-sound.sh).
@@ -1029,7 +1064,7 @@ export const SHADOWS: MemoryDef = {
         // The shade's reach, on order.py's clocks (tests/memory-defs.test.ts): no pencil, so the two are one.
         'window.sketch': [[1.0, 0, 'linear'], [4.0, 1]],
         // Out from the chair's shadow; going, back into it (order.py), held a breath round it.
-        'window.reveal': [[1.0, 0, 'linear'], [4.0, 1], [S.exit + 3.5, 1, 'linear'], [S.exit + 5.0, 0.45], [S.exit + 6.5, 0.45, 'linear'], [S.exit + 9.0, 0]],
+        'window.reveal': [[1.0, 0, 'linear'], [4.0, 1], [S.exit + 4.0, 1, 'linear'], [S.exit + 5.4, 0.45], [S.exit + 6.8, 0.45, 'linear'], [S.exit + 9.3, 0]],
         'window.presence': [[0, 1]],
         'window.parallax': [[0, 0]],
         'window.wash': [[0, 0, 'hold'], [4.0, 0.35]],
@@ -1042,15 +1077,17 @@ export const SHADOWS: MemoryDef = {
         'light.roomSpill': [[0, 0]],
         // The two of them stand in the room (docs/entrances.md); gone before the chair's shadow goes home.
         'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
-        'turn.out': [[S.exit + 2, 0, 'linear'], [S.exit + 7.5, 1]],
+        'turn.out': [[S.exit + 4.1, 0, 'linear'], [S.exit + 9.4, 1]],
         // Its darkness comes all together, as dusk does (a front of full shade read as damp: the
         // reviews of 2026-11-09), and lifts so as it goes back into the chair's shadow.
-        'layer:scene.opacity': [[0.8, 0], [7.0, 1], [S.exit + 3.5, 1], [S.exit + 5.0, 0.7], [S.exit + 6.5, 0.7], [S.exit + 9.0, 0]],
+        'layer:scene.opacity': [[0.8, 0], [7.0, 1], [S.exit + 4.0, 1], [S.exit + 5.4, 0.7], [S.exit + 6.8, 0.7], [S.exit + 9.3, 0]],
         // The chair's shadow onto the wall, and home again last; its lamp gives way to the film's light.
-        'room.shadow': [[0.3, 0], [4.0, 1], [S.exit + 9.0, 1], [S.exit + 12.5, 0]],
+        // (Evenly up the wall and down it: on one ease, all of the climb went in a second.)
+        'room.shadow': [[0.3, 0, 'linear'], [0.9, 0.1, 'linear'], [2.0, 0.48, 'linear'], [4.2, 0.9, 'linear'], [4.7, 0.97, 'linear'], [5.2, 1],
+          [S.exit + 9.3, 1, 'linear'], [S.exit + 9.7, 0.97, 'linear'], [S.exit + 10.2, 0.9, 'linear'], [S.exit + 12.3, 0.48, 'linear'], [S.exit + 13, 0.1, 'linear'], [S.exit + 13.4, 0]],
         'room.lamp': [[0, 1], [SHADOWS_AT, 1], [SHADOWS_AT + 3, 0.15], [SHADOWS_AT + SHADOWS_BEATS.dark - 0.5, 0.15], [S.exit + 0.5, 1]],
-        'scene.approach': [[1.0, 0, 'linear'], [11.5, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [8.5, 0, 'linear'], [10.3, 0.68, 'linear'], [11.7, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 1, 0.72, 'linear'], [S.exit + 1.8, 0.55, 'linear'], [S.exit + 5, 0]],
+        // (Back sooner than the others: its light has gone out, and the chair's comes back over it.)
+        ...wayInAndBack({ from: 1.0, turned: 7.0, takes: 8.6, opens: 9.7, covers: 12.8, exit: S.exit, home: 4.6 }),
         // Its first frame (the dim wall) while the shade gathers, then as a clock does, then its last.
         'scene.film': [[0, 0, 'hold'], [SHADOWS_AT, 0, 'linear'], [SHADOWS_AT + SHADOWS_SECONDS, SHADOWS_SECONDS, 'hold']],
       },
@@ -1087,6 +1124,7 @@ export const SHADOWS: MemoryDef = {
   spill: { light: 0, give: 0 },
   roomDimOut: 9,
   living: true,
+  takesUntil: 14,
   describe: () => "The chair's shadow climbs the wall, and shade gathers round it.",
   // (Only what is seen, in order, at least 3.5 s apart, never what it means.)
   announce: () => [
@@ -1119,15 +1157,15 @@ export const SHADOWS: MemoryDef = {
  *   6.0       the film begins in what they have found: the two of them side by side
  *   7.4-9     the third streetlight crosses the plaster and goes on inside the picture as the film's
  *             own (its lamp at 7.8)
- *   10.9-13.6 carried in as the passenger looks out of his window, there on the film's next lamp
- *   44-48.5   carried out as the car goes on into the dark
- *   48.5-52.5 the tail lamps fade into the plaster
+ *   9.5-13.6  carried in as the passenger looks out of his window, there on the film's next lamp
+ *   44-49.3   carried out as the car goes on into the dark
+ *   49.6-56.6 the town's lights thin out, the tail lamps fade into the plaster, the car goes
  *   47.9-57.5 the indicator's relay goes on after the picture, heard, never drawn, while the night
  *             lifts; then it stops, as when a turn is made
  *   57.5      the room's light comes back to the visitor first, before the chair (`room.lean`,
  *             Lighting.leanTo: its own release, the half minute after the memory has ended)
  */
-export const DRIVE_SECTIONS: Sections = { active: 6.0, exit: 44.0, residue: 52.5, end: 58.5 };
+export const DRIVE_SECTIONS: Sections = { active: 6.0, exit: 44.0, residue: 54.5, end: 58.5 };
 /** The film: where it begins on the timeline (in the found faces), and its length (s: the room cut). */
 export const DRIVE_AT = 6.0;
 export const DRIVE_SECONDS = 1094 / 24;
@@ -1170,7 +1208,7 @@ export const DRIVE: MemoryDef = {
         'light.intensity': [[0, 0]],
         'light.roomSpill': [[0, 0]],
         // Dark all together, as dusk is; going, the tail lamps go into the plaster with it.
-        'layer:scene.opacity': [[0.6, 0], [3.0, 1], [S.exit + 4.5, 1], [S.residue, 0]],
+        'layer:scene.opacity': [[0.6, 0], [3.0, 1], [S.exit + 6, 1], [S.residue, 0]],
         // The streetlights: each whole number is one gone by (src/world/StreetLight.ts).
         'room.street': [[0, 0, 'hold'], [P[0][0], 0, 'linear'], [P[0][1], 1, 'hold'], [P[1][0], 1, 'linear'], [P[1][1], 2, 'hold'], [P[2][0], 2, 'linear'], [P[2][1], 3, 'hold']],
         // The room's night (its light a cool moon-blue), lifting under the relay.
@@ -1180,9 +1218,9 @@ export const DRIVE: MemoryDef = {
         // The inside of the car (docs/entrances.md): a third more of it left by each streetlight as it
         // crosses; its windows' lights thin out, and it goes, with the night, after the tail lamps.
         'turn.in': [[DRIVE_PASSES[0][0], 0, 'linear'], [DRIVE_PASSES[0][1], 1 / 3, 'hold'], [DRIVE_PASSES[1][0], 1 / 3, 'linear'], [DRIVE_PASSES[1][1], 2 / 3, 'hold'], [DRIVE_PASSES[2][0], 2 / 3, 'linear'], [DRIVE_PASSES[2][1], 1]],
-        'turn.out': [[S.exit + 4.5, 0, 'linear'], [S.exit + 9, 1]],
-        'scene.approach': [[1.0, 0, 'linear'], [13.0, 1], [S.exit + 1, 1, 'linear'], [S.exit + 5, 0]],
-        'scene.immerse': [[0, 0, 'hold'], [10.9, 0, 'linear'], [12.4, 0.68, 'linear'], [13.6, 1, 'hold'], [S.exit, 1, 'linear'], [S.exit + 2, 0.72, 'linear'], [S.exit + 4.5, 0]],
+        'turn.out': [[S.exit + 5.6, 0, 'linear'], [S.exit + 12.6, 1]],
+        // (All the way in on the film's own lamp: DRIVE_BEATS.lamp2.)
+        ...wayInAndBack({ from: 1.0, turned: 9.0, takes: 9.5, opens: 10.5, covers: DRIVE_BEATS.lamp2, exit: S.exit, home: 5.3 }),
         // Its first frame (the two of them, in the dark) while the faces are found, then as a clock does.
         'scene.film': [[0, 0, 'hold'], [DRIVE_AT, 0, 'linear'], [DRIVE_AT + DRIVE_SECONDS, DRIVE_SECONDS, 'hold']],
       },
@@ -1220,6 +1258,7 @@ export const DRIVE: MemoryDef = {
   spill: { light: 0.5, glow: 0, night: 0.38 },
   roomDimOut: 13.5,
   living: true,
+  takesUntil: 14,
   // (Said as the film begins, so it holds what is there, true under reduced motion too, where no
   // streetlight crosses, and names the two the later lines call the driver and the passenger. Short
   // enough to be said before the first of those, 5.5 s after it: QA, 2026-11-09.)

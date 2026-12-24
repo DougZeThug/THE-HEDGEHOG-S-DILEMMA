@@ -154,7 +154,8 @@ export class MemoryPlaybackController {
     const slower = this.o.reduced ? 1.6 : 1;
     const going = this.mode === 'natural' ? dissolve : this.o.exit;
     // (A natural going is never hard: hard forces 'interrupt'.)
-    this.leave = { mode: this.mode, seconds: (hard ? 0.3 : going) * slower };
+    const seconds = (hard ? 0.3 : going) * slower;
+    this.leave = { mode: this.mode, seconds, all: seconds + (hard ? 0 : this.o.tail) };
     // The sound goes with the picture: under reduced motion the picture's withdrawal is slower, and so is its fade.
     this.o.audio?.release(this.mode, hard ? 0.3 : going * slower, !hard);
     this.set('withdrawing');

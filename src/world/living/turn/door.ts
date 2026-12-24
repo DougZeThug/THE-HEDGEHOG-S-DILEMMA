@@ -14,8 +14,8 @@ const vec3 BULB = vec3( 1.0, 0.80, 0.52 );
 
 float gapAt() { return uPic.y * 0.291; }
 /** How much light there is through the door now, and how dark it is without. */
-float bulb() { return smoothstep( 0.0, 0.45, uIn ) * ( 1.0 - 0.64 * uBeat ) * ( 1.0 - smoothstep( 0.0, 0.5, uOut ) ); }
-float dark() { return smoothstep( 0.0, 0.75, uIn ) * ( 1.0 - smoothstep( 0.35, 1.0, uOut ) ); }
+float bulb() { return smoothstep( 0.0, 0.5, uIn ) * ( 1.0 - 0.64 * uBeat ) * ( 1.0 - smoothstep( 0.0, 0.5, uOut ) ); }
+float dark() { return smoothstep( 0.0, 0.95, uIn ) * ( 1.0 - smoothstep( 0.35, 1.0, uOut ) ); }
 
 /** Where the bulb is on the landing: so that what comes through the gap lies toward the chair. */
 vec3 landing() {

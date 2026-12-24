@@ -117,8 +117,10 @@ vec2 onPicture( vec2 at ) { return ( at - vec2( - uPic.y, uPic.x - uPic.z ) ) / 
 /** How far round the walls it is for an image laid along them: the wall opposite comes after the right one, so the image is only cut in a corner. */
 float round_( Place s ) { return s.face == FAR ? uBox.y + uBox.w + uBox.y - s.p.x : s.at.x; }
 
-/** How far over the room something that sets out from the picture has got (m): a walk at first, then all there is. */
-float reach( float k ) { return - 0.3 + 3.3 * k + 11.0 * k * k * k * k; }
+/** How far over the room something that sets out from the picture has got (m): at a walk over all they can
+    see at once (to 3.7 m by three quarters of the way), then on round behind them. (Quickening from the
+    start, it was a flood: the last half of what is in view went in half a second.) */
+float reach( float k ) { return - 0.3 + 4.0 * k + 10.3 * pow( k, 11.0 ); }
 
 /** How much of what lies from a place toward another the chair stands in (0..1), as it is seen from here. */
 float chairBetween( vec3 from, vec3 to ) {

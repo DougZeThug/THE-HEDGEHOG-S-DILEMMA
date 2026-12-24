@@ -17,14 +17,14 @@ east wall), kept off the walls until it is offered.
 
 | Memory s | What happens | Where |
 |---|---|---|
-| 0.3–4 | The room's one cast shadow, the chair's, crosses the floor, climbs the skirting and stands on the wall round the line, enlarged: the room's key light has come down behind the chair, low, on the line from the wall through the chair, and narrowed onto the wall. The room's own light goes down (0.6). A low room tone. | `room.shadow`; `Lighting.holdShadow`, `LAMP`; `App.holdChairShadow`; `roomDim` |
+| 0.3–5 | The room's one cast shadow, the chair's, crosses the floor, climbs the skirting and stands on the wall round the line, enlarged: the room's key light has come down behind the chair, low, on the line from the wall through the chair, and narrowed onto the wall. The room's own light goes down (0.6). A low room tone. | `room.shadow`; `Lighting.holdShadow`, `LAMP`; `App.holdChairShadow`; `roomDim` |
 | 1–7 | Shade spreads out from the chair's shadow over a 3.2 × 1.8 m patch (the room's wall in proportion), its corners last, darkening all together as dusk does, its edge a 45 cm feather. | `window.reveal` over `order.webp` (G), `layer:scene.opacity`; manifest `feather` |
 | 5.5 | The film begins on the wall, in the gathered shade: its warm light comes up, her shadow is there; the chair's lamp gives way to it. | `scene.film`, `room.lamp` |
-| 8.5–11.7 | Carried in as the two shadows begin to come closer. The edge is a shadow's: no raggedness. | `scene.immerse`; manifest `edge: "shade"` (`Immersion` `uShade`) |
-| 11.7–30.5 | The film. On an upright phone the view follows her shadow while they are far apart and turns to where they meet, and stays there. | `src/memory/living/shadows.ts` `uprightAt` |
-| 30.5–35.5 | Out as its light goes, most of the way in the first 2 s, so that the chair's shadow is seen to come back. The chair's lamp comes back as the film's light goes: the chair's shadow stands alone on the wall again. | `room.lamp` |
-| 34–39.5 | The shade drains back into the chair's shadow, held a breath round it, and the room's light comes back. | `window.reveal`, `layer:scene.opacity`, `roomDimOut` |
-| 39.5–43 | Last of all, the chair's shadow slides down the wall and home under the chair. | `room.shadow` |
+| 8.6–12.8 | Carried in as the two shadows begin to come closer. The edge is a shadow's: no raggedness. | `scene.immerse`; manifest `edge: "shade"` (`Immersion` `uShade`) |
+| 12.8–30.5 | The film. On an upright phone the view follows her shadow while they are far apart and turns to where they meet, and stays there. | `src/memory/living/shadows.ts` `uprightAt` |
+| 30.5–35.1 | Out as its light goes. The chair's lamp comes back as the film's light goes: the chair's shadow stands alone on the wall again. | `room.lamp` |
+| 34.5–39.8 | The shade drains back into the chair's shadow, held a breath round it, and the room's light comes back. | `window.reveal`, `layer:scene.opacity`, `roomDimOut` |
+| 39.8–43.9 | Last of all, the chair's shadow slides down the wall and home under the chair. | `room.shadow` |
 
 Let go early, the chair's shadow goes home with the way in (`compose`: `shadow`), or eases home by
 itself if the memory ends at once (`Lighting.heldShadow`).

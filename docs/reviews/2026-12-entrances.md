@@ -154,8 +154,68 @@ A line one pixel wide along the edge is about 1, which is the films' own grain, 
 meant to be there (the skirting's under Memory VII, the table's and the windscreen's edges) and the
 woodland's grass.
 
+## Slower, and room in it (24 December, evening)
+
+**The brief** (the artist, having seen the joins mended): "They look much better but some of the
+transitions for sort of abrupt, they could use more build up, room to breath, and ease out, the player
+can really feel immersed into them". How it works now: `docs/entrances.md`, "The pace" and "Looking
+round".
+
+Every way in and back was recorded at 12 frames a second and the change from frame to frame measured
+(mean of the three channels, in levels of 255 a second, the highest half second):
+
+| | In, before | In, now | Back, before | Back, now |
+|---|---|---|---|---|
+| Woodland: the paint | 139 | 65 | 145 | 46 |
+| Almost: the pieces; the lamp going, the strips | 128 | 53 | 154 | 51 |
+| Things: the paper; the eraser | 72 | 35 | 77 | 43 |
+| Bedroom: the sheet | 91 | 56 | 102 | 65 |
+| Drive: the first streetlight | 135 | 75 | | 34 |
+| Door: the dark | 60 | 38 | | 39 |
+
+The picture's own opening (its size on the screen, by how much of itself a second): at most 0.37 for the woodland, Almost and Things, 0.45 for the other two,
+starting and ending at nothing; back, 0.43, but Memory VII's, 0.5.
+
+The cinematic director, the sound designer and the interaction designer reviewed the plan, then the
+skeptic took it apart. What was abrupt, by their reading and the measurements:
+
+| What they found | What was done |
+|---|---|
+| Nothing was ever still. The room finished turning as the picture began to open. | They stand in the finished room for 1.5 to 2.9 s first. |
+| The fronts quickened: half of what is in view turned in half a second. | A metre a second over what is in view, quicker only behind them. |
+| The opening took 1.2 to 1.6 s, and its corners went evenly in pixels, so the picture rushed at first. | 3 to 4.5 s, evenly in proportion, the body and the lens in one move. |
+| The body was walked most of the way in while the room was still coming. | Less than a third of it. |
+| On the way back the lens shut in 2.5 s and the room went at once. | 5.3 s, a breath, then the room, in 5 to 12 s. |
+| The Drive: at the first streetlight the white room was gone in half a second. | The first leaves dusk, the second the dark and the car, the third the town. |
+| Memory VII: the chair's shadow was up the wall in a second (seen in the recordings of the new times). | Two and a half, evenly. |
+| A touch anywhere in the turned room ended the memory; many weren't looking at the picture when it would have taken them; let go, the view jumped up to 80 degrees in one frame. | A touch turns them. They may be taken in late. The view comes round in 0.9 s. |
+| The room's hum dropped in 1.4 s and came back only when all was over. | 3 s, and back as the place begins to go. |
+
+Decided against, and why:
+
+- **Longer still** (the cinematic director's first times: the woodland's film at 17.5 s, held 4 s). The
+  skeptic: past about three seconds with nothing happening people think it has stopped, and Things and
+  Almost are quiet by nature. The times are between the two.
+- **The same stretch for all eight.** Memory VII, the Drive and Cereal weren't abrupt by measure, and the
+  first two begin on their films' own light. Their films and sounds didn't move.
+- **A new lead-in sound for Things** (the flat's air through the wall). The skeptic: its silence before the
+  film is seven seconds and was six and a half; silence is what that memory is about.
+- **Letting their look go half-way home** on the way back. It makes a move of two halves.
+- **Tuning every opening under one number.** A picture full of leaves changes more than a white page at
+  the same speed; what the numbers are for is to find where something rushes.
+
+Sound: the films' own mixes and every approved take are as they were. Almost's kitchen and the
+woodland's evening were laid again, longer, from the takes the artist kept (`scripts/almost/sound.py`,
+`scripts/woodland-stems.ts`); nothing was generated or bought. The woodland's insects are as loud under
+the film as before, within 2 dB.
+
+The memories are longer for it: the woodland 62 s (it was 47.5), Almost 60.5 (47.5), Things 72.5 (63),
+the bedroom 37 (35), the door 26.5 (24). In October the artist had cut the woodland's return short
+(decisions of the 48 s edit): the time after its film is longer again now, for the wood round them to go.
+
 ## Not known yet
 
 - **How it runs on a real phone.** Nothing here has a GPU. If the woodland or Things stutter as they
   come, the first thing to give back is the pass's resolution.
-- How it feels at full speed, with its sound: the artist's to judge.
+- How it feels at full speed, with its sound: the artist's to judge. Above all how long they stand in each
+  room before its picture opens, and the two sounds laid again.

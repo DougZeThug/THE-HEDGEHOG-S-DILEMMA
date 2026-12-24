@@ -26,40 +26,40 @@ const PHRASE = { cereal: 'cereal', bedroom: 'happiest-unneeded', door: 'door-ope
 // Stages: [name, sequence position or null for the untouched wall], per memory.
 const STAGES = {
   cereal: [['0-untouched', null], ['1-first-drawing', 1.8], ['2-developing', 3.8], ['3-active', 9], ['4-active-late', 20], ['5-dissolving', 24.5], ['6-drawing-alone', 26.2], ['7-residue', 29]],
-  bedroom: [['0-untouched', null], ['1-first-drawing', 2.6], ['2-developing', 5.5], ['3-active', 9], ['4-curtain', 11.4], ['5-active-late', 22], ['6-dissolving', 28.5], ['7-drawing-alone', 30.6]],
-  door: [['0-untouched', null], ['1-first-drawing', 1.6], ['2-developing', 3.4], ['3-active', 6.5], ['4-shadow', 11], ['5-weight', 14.3], ['6-dissolving', 19.5], ['7-drawing-alone', 21]],
+  bedroom: [['0-untouched', null], ['1-first-drawing', 2.6], ['2-developing', 5.5], ['3-active', 9], ['4-curtain', 11.4], ['5-active-late', 22], ['6-dissolving', 29.5], ['7-drawing-alone', 31.5]],
+  door: [['0-untouched', null], ['1-first-drawing', 1.6], ['2-developing', 3.4], ['3-active', 7], ['4-shadow', 12.5], ['5-weight', 15.8], ['6-dissolving', 21], ['7-drawing-alone', 23.5]],
   // The woodland (docs/reviews/2026-10-woodland.md): the artist's eight shots.
   woodland: VARIANT === 'empty'
     ? [['0-untouched', null], ['1-first-drawing', 2.6], ['2-developing', 5], ['3-active', 10], ['4-dissolving', 18], ['5-drawing-alone', 20.6]]
     // (The afternoon is a film since 2026-10-24: src/memory/defs.ts WOODLAND_FILM.)
-    : [['00-untouched', null], ['01-pencil', 2.5], ['02-pencil-more', 4.5], ['03-colour', 6.5], ['04-carried', 8.5], ['05-crossing', 9.6], ['06-wide', 12.3], ['07-two', 16.5], ['08-her-look', 21.9], ['09-wide-again', 27.0],
-       // The cut (30.5 s): the last frame before it and the first after it, then the empty clearing.
-       ['10-last-frame-before-cut', 30.5 - 1 / 48], ['11-first-frame-after-cut', 30.5 + 1 / 48], ['12-empty-dusk', 35.5], ['13-returning', 40.5], ['14-wall', 43.5], ['15-white-room', 46.5]],
+    : [['00-untouched', null], ['01-pencil', 2.5], ['02-pencil-more', 4.5], ['03-colour', 8.5], ['04-in-the-wood', 12.0], ['05-crossing', 15.5], ['06-wide', 18.3], ['07-two', 22.5], ['08-her-look', 27.9], ['09-wide-again', 33.0],
+       // The cut (36.5 s): the last frame before it and the first after it, then the empty clearing.
+       ['10-last-frame-before-cut', 36.5 - 1 / 48], ['11-first-frame-after-cut', 36.5 + 1 / 48], ['12-empty-dusk', 41.5], ['13-returning', 47.0], ['14-wall', 54.0], ['15-white-room', 61.0]],
   // Almost (docs/almost.md): the wool through the plaster, the colour, the way in, the film's
-  // beats (its first frame held until 10.3 s: src/memory/defs.ts FILM_BEATS), and the way back out
+  // beats (its first frame held until 15.3 s: src/memory/defs.ts FILM_BEATS), and the way back out
   // (the colour into the wool at once, then the wool into the plaster).
-  almost: [['00-untouched', null], ['01-fibres', 2.5], ['02-fibres-more', 4.5], ['03-colour', 6.3], ['04-carried', 8.5], ['05-inside', 10.0],
-    ['06-notice', 13.2], ['07-reach', 15.3], ['08-touch', 16.85], ['09-startle', 17.2], ['10-hand-in-air', 18.0], ['11-silence', 22.0],
-    ['12-her-look', 23.2], ['13-offer', 26.7], ['14-almost', 32.5], ['15-returning', 40.0], ['16-colour-going', 42.5], ['17-fibres-going', 44.8],
-    ['18-white-room', 48.5]],
+  almost: [['00-untouched', null], ['01-fibres', 2.5], ['02-fibres-more', 4.5], ['03-colour', 9.3], ['04-in-the-kitchen', 12.0], ['05-inside', 15.0],
+    ['06-notice', 18.2], ['07-reach', 20.3], ['08-touch', 21.85], ['09-startle', 22.2], ['10-hand-in-air', 23.0], ['11-silence', 27.0],
+    ['12-her-look', 28.2], ['13-offer', 31.7], ['14-almost', 37.5], ['15-returning', 45.5], ['16-lamp-going', 50.7], ['17-set-going', 55.0],
+    ['18-white-room', 60.0]],
   // Things I Should Have Said (docs/things.md): the wall draws the goodbye (the pencil, then the
-  // tone), the way in, the film's beats (its first frame held until 11.5 s: src/memory/defs.ts
+  // tone), the way in, the film's beats (its first frame held until 12.5 s: src/memory/defs.ts
   // THINGS_BEATS), the way back out (a trace, then the plaster).
-  things: [['00-untouched', null], ['01-construction', 2.2], ['02-her', 4.0], ['03-him', 6.0], ['04-tone', 7.5], ['05-carried', 9.5], ['06-inside', 11.2],
-    ['07-wave', 12.4], ['08-walk', 15.0], ['09-door', 18.3], ['10-silence', 21.0], ['11-found', 25.0], ['12-turning', 27.0], ['13-his-hand', 30.0],
-    ['14-taken-back', 33.0], ['15-hers', 39.0], ['16-erased', 46.0], ['17-empty', 50.0], ['18-returning', 55.5], ['19-trace', 59.5], ['20-white-room', 63.0]],
+  things: [['00-untouched', null], ['01-construction', 2.2], ['02-her', 4.0], ['03-him', 6.0], ['04-tone', 7.5], ['05-carried', 11.0], ['06-inside', 13.0],
+    ['07-wave', 13.4], ['08-walk', 16.0], ['09-door', 19.3], ['10-silence', 22.0], ['11-found', 26.0], ['12-turning', 28.0], ['13-his-hand', 31.0],
+    ['14-taken-back', 34.0], ['15-hers', 40.0], ['16-erased', 47.0], ['17-empty', 51.0], ['18-returning', 57.0], ['19-trace', 66.0], ['20-white-room', 72.0]],
   // Memory VII (docs/shadows.md): the chair's shadow onto the wall, the shade round it, the film's
   // light in it, the way in, the film's beats (it begins on the wall at 5.5 s: src/memory/defs.ts
   // SHADOWS_BEATS), the way out: the chair's shadow alone, the words first, the shade back, home.
-  shadows: [['00-untouched', null], ['01-chair-shadow', 2.0], ['02-on-the-wall', 4.2], ['03-gathering', 5.5], ['04-light-on-wall', 7.8], ['05-carried', 9.8], ['06-inside', 12.0],
-    ['07-bows', 14.3], ['08-meet', 18.4], ['09-hold', 21.0], ['10-thread', 24.3], ['11-dark', 30.2], ['12-returning', 33.0], ['13-chair-alone', 34.8],
-    ['14-words-first', 36.0], ['15-withdrawing', 38.0], ['16-sliding-home', 41.0], ['17-white-room', 44.0]],
+  shadows: [['00-untouched', null], ['01-chair-shadow', 2.0], ['02-on-the-wall', 4.2], ['03-gathering', 5.5], ['04-light-on-wall', 7.8], ['05-carried', 11.0], ['06-inside', 13.0],
+    ['07-bows', 14.3], ['08-meet', 18.4], ['09-hold', 21.0], ['10-thread', 24.3], ['11-dark', 30.2], ['12-returning', 33.0], ['13-chair-alone', 35.3],
+    ['14-words-first', 36.3], ['15-withdrawing', 38.0], ['16-sliding-home', 41.0], ['17-white-room', 44.0]],
   // The Drive Home (docs/drive-home.md): dusk, three streetlights finding the faces (the third on
   // into the film's own lamp), the way in, the film's beats, the way out, the tail lamps into the
   // plaster, the relay as the night lifts, the light come to the visitor, going back to the chair.
   drive: [['00-untouched', null], ['01-dusk', 2.0], ['02-first-light', 3.1], ['03-found', 4.2], ['04-second-light', 5.3], ['05-film', 6.6],
     ['06-third-light', 8.0], ['07-carried', 12.0], ['08-window', 14.5], ['09-hands', 18.5], ['10-vent', 28.8], ['11-vent-back', 36.8],
-    ['12-indicator', 39.6], ['13-town', 42.0], ['14-carried-out', 46.0], ['15-tail-lamps', 50.0], ['16-relay', 54.0],
+    ['12-indicator', 39.6], ['13-town', 42.0], ['14-carried-out', 47.0], ['15-tail-lamps', 51.0], ['16-relay', 55.0],
     ['17-light-to-you', 57.7]],
 }[MEMORY];
 mkdirSync(OUT, { recursive: true });
@@ -163,7 +163,7 @@ for (const profile of PROFILES) {
   // (The woodland's through the two-shot and her turn, so what they make is let go too: its
   // one-texel ground map leaked, a texture a play, unseen while this pass stopped at 12 s: QA,
   // 2026-10-18; it stopped before her turn's drawings until QA, 2026-10-19.)
-  for (const p of MEMORY === 'woodland' && VARIANT !== 'empty' ? [2.5, 6.5, 8.5, 9.6, 12.3, 16.5, 21.9, 27.0, 31.0] : [12]) {
+  for (const p of MEMORY === 'woodland' && VARIANT !== 'empty' ? [2.5, 8.5, 12, 15.5, 18.3, 22.5, 27.9, 33.0, 37.0] : [12]) {
     await page.evaluate((x) => window.__hedgehog.heldAt(x), p);
     await page.waitForTimeout(1200);
   }

@@ -15,7 +15,9 @@ export const ALMOST_TURN: Turn = {
   glsl: /* glsl */ `
 uniform sampler2D uLamp, uDay, uPaper, uBoards;
 
-const float PIECE = 0.24, STRIP = 0.35932, STEPS = 55.0;
+const float PIECE = 0.24, STRIP = 0.35932;
+/** Its pieces are all there by this much of the way in; and how many times, coming and going, the hand moves (twelve a second). */
+const float PUT = 0.6, STEPS = 62.0, BACK = 108.0;
 /** Up from the picture's middle: the paper's raw edge, and the foot of the set's back wall; and from there to where the set's upright lines would meet, under it (m). */
 const float TOP = 1.614, FOOT = - 0.352, MEET = 5.775;
 /** The set's floorboards: how far over the picture's middle they would meet (m), and how wide they are for each metre under that. */
@@ -23,10 +25,10 @@ const float BOARDS = 0.607, WIDE = 0.0704;
 const vec3 LAMP = vec3( 0.0, 1.60, 0.75 ), WARM = vec3( 1.0, 0.85, 0.58 ), WORKSHOP = vec3( 0.050, 0.044, 0.041 );
 
 /** On twos: the hand that puts the set together is photographed as they are. */
-float twos( float k ) { return uStill > 0.5 ? k : floor( k * STEPS + 0.001 ) / STEPS; }
+float twos( float k, float steps ) { return uStill > 0.5 ? k : floor( k * steps + 0.001 ) / steps; }
 
 /** From the room's light to the lamp's, and back (0..1). */
-float lampOn() { return smoothstep( 0.60, 0.88, uIn ) * ( 1.0 - smoothstep( 0.0, 0.22, uOut ) ); }
+float lampOn() { return smoothstep( PUT, 1.0, uIn ) * ( 1.0 - smoothstep( 0.0, 0.28, uOut ) ); }
 
 /** The hanging lamp: under its rim, warm, and not far; round it, what comes back off the table. */
 vec3 lampLight( vec3 p, vec3 n, float open ) {
@@ -79,7 +81,7 @@ vec4 turned( Place s, vec3 room ) {
   vec2 one = vec2( 0.0 ), two = one;
   float a = 9.0, b = 9.0;
   // (Once it is all there, there are no pieces.)
-  bool pieces = uIn < 0.8 && uStill < 0.5;
+  bool pieces = uIn < PUT + 0.04 && uStill < 0.5;
   vec2 q = s.at, g = q;
   if ( pieces ) {
     q += 0.075 * ( vec2( noise( s.at * 0.37 ), noise( s.at.yx * 0.37 + 0.5 ) ) - 0.5 ) + 0.022 * ( vec2( noise( s.at * 2.1 ), noise( s.at.yx * 2.1 + 0.5 ) ) - 0.5 );
@@ -93,10 +95,12 @@ vec4 turned( Place s, vec3 room ) {
   }
   float r1 = hash2( floor( one * 97.0 ) ), r2 = hash2( floor( two * 97.0 ) );
   float d1 = fromPicture( s.face, vec3( one.x, 0.0, one.y ), one ) + 0.55 * r1, d2 = fromPicture( s.face, vec3( two.x, 0.0, two.y ), two ) + 0.55 * r2;
-  // (All of it in the first two thirds; then the lamp.)
-  float k = twos( uIn ) * 1.42, got = reach( min( k, 1.0 ) );
+  // (All of it first; then the lamp.)
+  float k = twos( sat( uIn / PUT ), STEPS ), got = reach( k );
   float here = step( d1, got ), next = step( d2, got );
-  float wool = 1.0 - step( d1, reach( k - 5.0 / STEPS ) ), new_ = 1.0 - step( d1, reach( k - 2.0 / STEPS ) );
+  // (Bare wool a moment, then its own colour.)
+  float wool = 1.0 - step( d1, reach( max( k - 6.0 / STEPS, 0.0 ) ) ), new_ = 1.0 - step( d1, reach( max( k - 2.0 / STEPS, 0.0 ) ) );
+  if ( uIn >= PUT ) wool = new_ = 0.0;
   if ( uStill > 0.5 ) { here = next = 1.0; wool = new_ = 0.0; }
   // A piece just put down is nudged into its place.
   vec2 at = s.at + new_ * 0.014 * ( vec2( r1, hash( r1 * 7.0 ) ) - 0.5 );
@@ -105,7 +109,7 @@ vec4 turned( Place s, vec3 room ) {
 
   // It goes: each strip of the paper down behind its foot as it is let go, with what stood before
   // it, each board out from under them.
-  float gone = 0.0, back = twos( uOut ), lamp = lampOn(), cut = smoothstep( TOP + 0.003, TOP - 0.003, s.at.y - uPic.x );
+  float gone = 0.0, back = twos( uOut, BACK ), lamp = lampOn(), cut = smoothstep( TOP + 0.003, TOP - 0.003, s.at.y - uPic.x );
   // What is there, in the room's light, and (its picture's wall) by the lamp's.
   vec3 c = vec3( 0.0 ), lit = vec3( 0.0 );
   vec2 per = vec2( 1.0 / 5.1, 1.0 / 5.4 );
@@ -119,7 +123,7 @@ vec4 turned( Place s, vec3 room ) {
     // (Beside the picture the strips lean, as they do in it.)
     float y = s.at.y - uPic.x, lean = s.face == OWN ? ( 1.0 - smoothstep( 1.1, 2.55, abs( s.at.x ) ) ) / MEET : 0.0, up = 1.0 + lean * min( y, TOP );
     float strip = floor( s.at.x / up / STRIP - 0.148 ), far = sat( abs( ( strip + 0.648 ) * STRIP ) / 9.0 );
-    float fall = sat( ( back - 0.18 - 0.52 * ( 1.0 - far ) * ( 0.62 + 0.55 * hash( strip + 3.0 ) ) ) / 0.26 );
+    float fall = sat( ( back - 0.30 - 0.44 * ( 1.0 - far ) * ( 0.62 + 0.55 * hash( strip + 3.0 ) ) ) / 0.18 );
     fall = fall * fall * 2.9;
     vec2 q = vec2( at.x * ( 1.0 + lean * min( y + fall, TOP ) ) / up, at.y + fall );
     // (From behind the picture comes only paper: they stay where they are.)
@@ -139,7 +143,7 @@ vec4 turned( Place s, vec3 room ) {
   } else if ( ! roof ) {
     // (They go away under the feet, the outer ones first.)
     board = boardAt( s.p, down );
-    float which = floor( board.y ), off = sat( ( back - 0.18 - 0.5 * ( 1.0 - sat( abs( which + 0.5 ) / 26.0 ) ) * ( 0.65 + 0.5 * hash( which + 40.0 ) ) ) / 0.3 );
+    float which = floor( board.y ), off = sat( ( back - 0.30 - 0.42 * ( 1.0 - sat( abs( which + 0.5 ) / 26.0 ) ) * ( 0.65 + 0.5 * hash( which + 40.0 ) ) ) / 0.21 );
     off = off * off * ( uBox.w + 0.1 );
     if ( off > 0.0 ) {
       board.x = boardAt( s.p - vec3( 0.0, 0.0, off ), down ).x;
@@ -210,7 +214,7 @@ vec4 turned( Place s, vec3 room ) {
   if ( s.face == OWN || roof ) {
     // The flex, up to its hook.
     float x = s.p.x, up = s.face == OWN ? step( uPic.x + TOP, s.at.y ) : 0.0;
-    float there = step( 0.45, twos( uIn ) ) * step( back, 0.6 );
+    float there = step( 0.45, uIn ) * step( back, 0.62 );
     float flex = smoothstep( 0.0095, 0.0070, abs( x ) ) * up * there;
     float hook = roof ? smoothstep( 0.030, 0.026, length( s.p.xz - vec2( 0.0, 0.035 ) ) ) * there : 0.0;
     // (As it is in the photograph: black, over the lamp.)

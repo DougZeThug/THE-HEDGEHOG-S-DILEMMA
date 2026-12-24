@@ -23,8 +23,8 @@ function setup() {
   Object.assign(win.painting, { cx: 0, cy: 0, w: 3.2, h: 1.8 });
   rig.place(0.4, 0, 0.1, -0.05);
   const scene = new THREE.Texture();
-  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean } = {}) =>
-    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall, room: ROOM });
+  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean; late?: boolean } = {}) =>
+    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, late: !!o.late, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall, room: ROOM });
   // The way in at its own pace (~9 s): the drawing forms, then they are taken in.
   const goIn = () => {
     for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
@@ -100,13 +100,66 @@ describe('inside a living memory', () => {
       out = step(1, { approach: 1 });
     }
     expect(out).toBe('leave');
-    // The memory reverses (its exit envelope takes `immerse` down); control comes back half-way.
+    // The memory reverses (its exit envelope takes `immerse` down); control comes back once the
+    // picture is within its own edge again, and their view comes round the way they turned: no frame of it a snap.
     const yawInside = rig.yaw;
     let e = 1;
     while (inside.locked && e > 0) step((e -= 0.05), { approach: e });
     expect(inside.locked).toBe(false);
     expect(e).toBeGreaterThan(0.3);
+    let most = 0;
+    for (let i = 0; i < 80; i++) {
+      const was = rig.yaw;
+      step((e = Math.max(0, e - 0.01)), { approach: e });
+      most = Math.max(most, Math.abs(rig.yaw - was));
+    }
     expect(rig.yaw).toBeLessThan(yawInside - 0.4);
+    expect(most).toBeLessThan(0.03);
+  });
+
+  it('a turn while it is still opening sends it back to its wall, and the memory goes on: it does not leave', () => {
+    const { rig, inside, step } = setup();
+    inside.begin(2);
+    for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
+    let t = 0;
+    for (; inside.open < 0.3; t += 1 / 30) step(Math.min(1, t / 4), { approach: 0.55, dt: 1 / 30 });
+    const said: (string | null)[] = [], opens: number[] = [];
+    for (let i = 0; i < 12; i++) inside.look(40, 0);
+    for (let i = 0; i < 100; i++, t += 1 / 30) {
+      said.push(step(Math.min(1, t / 4), { approach: 1, dt: 1 / 30 }));
+      opens.push(inside.open);
+    }
+    expect(said.every((x) => x === null)).toBe(true);
+    // Back on its wall for good, slowly, never in one frame; and they are free, turned the way they turned.
+    expect(inside.open).toBe(0);
+    expect(Math.max(...opens.map((x, i) => (i ? opens[i - 1] - x : 0)))).toBeLessThan(0.05);
+    expect(inside.locked).toBe(false);
+    expect(rig.yaw).toBeLessThan(-0.4);
+    for (let i = 0; i < 30; i++) expect(step(1, { approach: 1, dt: 0.1 })).toBeNull();
+    expect(inside.open).toBe(0);
+  });
+
+  it('looking elsewhere when it would take them, they are taken if they turn to it soon after; not at a glance, and not once it is too late', () => {
+    const late = (looks: (t: number) => boolean) => {
+      const { rig, inside, step } = setup();
+      inside.begin(8);
+      for (let a = 0; a <= 0.44; a += 0.01) step(0, { approach: a, away: true, dt: 0.1 });
+      const opens: number[] = [];
+      for (let t = 0; t < 8; t += 1 / 30) {
+        step(Math.min(1, t / 4), { approach: Math.min(1, 0.44 + t / 9), away: !looks(t), late: looks(t) && t < 5, dt: 1 / 30 });
+        opens.push(inside.open);
+      }
+      return { rig, inside, most: Math.max(...opens.map((x, i) => (i ? x - opens[i - 1] : 0))) };
+    };
+    const soon = late((t) => t > 2.5);
+    expect(soon.inside.entered).toBe(true);
+    expect(soon.inside.open).toBeCloseTo(1, 6);
+    expect(soon.most).toBeLessThan(0.05);
+    // Square to the wall, as the others are.
+    expect(soon.rig.yaw).toBeCloseTo(0, 5);
+    expect(late((t) => t > 2.5 && t < 2.9).inside.entered).toBe(false);
+    expect(late((t) => t > 5.2).inside.entered).toBe(false);
+    expect(late(() => false).inside.entered).toBe(false);
   });
 
   it('a long frame cannot swallow a turn', () => {

@@ -24,11 +24,11 @@ if (OUT) mkdirSync(OUT, { recursive: true });
 
 /** [memory, the line it opens from, its variant, moments (s): the room turned, opening, and on the way back]. */
 const HELD = [
-  ['woodland', 'more-minutes', 'afternoon', [7.6, 8.4, 9.2, 41.5, 42.8]],
-  ['almost', 'your-hand', 'film', [5.5, 6.6, 7.6, 8.6, 41.5, 42.8]],
-  ['things', 'didnt-know-say', 'film', [7.4, 8.6, 9.8, 57.5, 59]],
-  ['shadows', 'understood-minute', 'film', [6, 7, 9, 10, 32, 33.4, 34.6]],
-  ['drive', 'angry-with-me', 'film', [9.5, 11.4, 12.2, 46.5, 47.8]],
+  ['woodland', 'more-minutes', 'afternoon', [12.5, 14.4, 15.4, 47.2, 48.6]],
+  ['almost', 'your-hand', 'film', [7.4, 11.5, 14, 15, 45.4, 47]],
+  ['things', 'didnt-know-say', 'film', [8.5, 10.8, 11.7, 57, 58.5]],
+  ['shadows', 'understood-minute', 'film', [6, 7.5, 10.4, 11.2, 32.6, 34, 35]],
+  ['drive', 'angry-with-me', 'film', [9.7, 11.3, 12.1, 12.7, 45.6, 46.7, 48.2]],
 ].filter(([id]) => !process.env.ONLY || process.env.ONLY.split(',').includes(id));
 
 /** In the page: walk the picture's edge as it is on the screen now. */

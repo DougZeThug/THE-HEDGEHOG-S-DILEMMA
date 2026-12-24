@@ -51,7 +51,7 @@ WORDS = (0.48, 0.61)
 # a straight one; tests/memory-defs.test.ts keeps them the same), and how long after its line the
 # colour may come at the soonest (s).
 DRAWN = (2.0, 6.0, 'soft')
-COLOURED = (5.4, 7.6, 'linear')
+COLOURED = (6.5, 10.5, 'linear')
 LAG = 0.4
 # How broken the colour's front is (of the painting's furthest reach from them), and the largest
 # part of the painting the colour may reach apart from its front, at any step (a fraction).

@@ -1,4 +1,4 @@
-import { CUT, SHOTS } from './defs';
+import { CUT, SHOTS, WOODLAND_FILM } from './defs';
 
 /**
  * The woodland memory's day insects, made in the engine (docs/reviews/2026-10-woodland.md): stand-ins
@@ -25,17 +25,22 @@ export const RATE = 24000;
 /** The afternoon's insects' timeline (seconds from the memory's start; the picture's, which these
  *  follow, are in defs.ts). */
 export const TIMES = {
+  /** How much later than they were first laid the afternoon's sounds are (s): the way in is longer
+   *  (docs/entrances.md, "The pace"), and what sings through the film is the same, moved with it. */
+  later: WOODLAND_FILM.at - 9.5,
   /** They end on the cut: the render is the afternoon and nothing after it. */
   length: CUT,
   cut: CUT,
-  /** The near cicada's phrases: first heard beyond the wall; through the first wide; a lull while
+  /** The near cicada's phrases: first heard beyond the wall; as they stand in the wood; through the first wide; a lull while
    *  the two of them are close (her glance); one long phrase from just under a second into the
    *  second wide, cut off by the cut, at its height. (Never begun or ended within 0.7 s of a shot's cut.) */
   // (Back 0.8 s into the second wide: at a second, the piano's pedal lifted 0.09 s after it, the
   // score's instrument on the cicada's return: its test, 2026-10-24.)
-  near: [[1.2, 6.6], [8.2, SHOTS.two - 0.7], [SHOTS.wideAgain + 0.8, 37.8]] as [number, number][],
-  inside: [6.5, 10.5] as [number, number],
-  chorusFrom: 2.5,
+  near: [[1.2, 6.6], [8.0, 12.4], [WOODLAND_FILM.at - 1.3, SHOTS.two - 0.7], [SHOTS.wideAgain + 0.8, CUT + 7.3]] as [number, number][],
+  /** From beyond the wall to all round them: as they are taken into the picture. */
+  inside: [WOODLAND_FILM.at - 3, WOODLAND_FILM.at + 1] as [number, number],
+  /** The trees' chorus rises with the wood, from its first strokes until it is all painted. */
+  chorus: [2.5, 10.5] as [number, number],
   /** The two either side: also quiet while the two of them are close. */
   midQuiet: [SHOTS.two - 0.9, SHOTS.wideAgain + 0.8] as [number, number],
   /**
@@ -44,7 +49,7 @@ export const TIMES = {
    * through hers, +7.6 through his), the woods scoring them (all three evaluations of the film,
    * 2026-10-18). Eased in during the first wide, out under the cicadas' return.
    */
-  shallow: { from: [11.0, 13.5] as [number, number], to: [SHOTS.wideAgain + 0.8, SHOTS.wideAgain + 3.0] as [number, number], depth: 0.3 },
+  shallow: { from: [WOODLAND_FILM.at + 1.5, WOODLAND_FILM.at + 4] as [number, number], to: [SHOTS.wideAgain + 0.8, SHOTS.wideAgain + 3.0] as [number, number], depth: 0.3 },
 };
 
 // ─────────────────────────────── helpers ───────────────────────────────
@@ -235,7 +240,9 @@ export function renderCicadas(): Float32Array<ArrayBuffer>[] {
 export function midPhrases(): [number, number][][] {
   const [start, end] = TIMES.midQuiet;
   return [MID_L, MID_R].map((c, i) => {
-    const list = phrases(c.seed, 2, TIMES.length + 3, [4, 9], [2, 6])
+    // (As they were first laid, moved with the film: the first of them comes as the paint does.)
+    const list = phrases(c.seed, 2, TIMES.length - TIMES.later + 3, [4, 9], [2, 6])
+      .map(([a, b]): [number, number] => [a + TIMES.later, b + TIMES.later])
       .filter(([a, b]) => !(a < end && b > end))
       .map(([a, b]): [number, number] => (a < start && b > start ? [a, Math.max(a + 2, start)] : [a, b]));
     // One of them back after the quiet, at a phrase's start, soon, singing on until the cut takes
@@ -283,7 +290,8 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
     const { from: sf, to: st, depth } = T.shallow;
     const swell = control(n, (t) => {
       const dep = 1 - (1 - depth) * smooth(sf[0], sf[1], t) * (1 - smooth(st[0], st[1], t));
-      return 0.55 + dep * (0.25 * Math.sin(2 * Math.PI * s1 * t + p1) + 0.2 * Math.sin(2 * Math.PI * s2 * t + p2));
+      const u = t - T.later; // (its slow swells fall where they did under the film)
+      return 0.55 + dep * (0.25 * Math.sin(2 * Math.PI * s1 * u + p1) + 0.2 * Math.sin(2 * Math.PI * s2 * u + p2));
     });
     let cp = (p3 / 6.2832) * TAB;
     const dcp = (pulse * TAB) / RATE;
@@ -308,7 +316,7 @@ export async function renderWoods(): Promise<Float32Array<ArrayBuffer>[]> {
   }
   // A third less than it was against the two either side (demoted with them: the reviews of
   // 2026-10-19).
-  const chorusLv = control(n, (t) => smooth(T.chorusFrom, T.chorusFrom + 2.5, t) * (0.45 + 0.55 * opened(t)));
+  const chorusLv = control(n, (t) => smooth(T.chorus[0], T.chorus[1], t) * (0.45 + 0.55 * opened(t)));
   for (let i = 0; i < n; i++) {
     const lv = at64(chorusLv, i);
     L[i] += chorusL[i] * lv * 0.42;
