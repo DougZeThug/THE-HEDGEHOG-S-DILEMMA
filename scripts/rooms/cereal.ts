@@ -293,6 +293,12 @@ function walls(later: boolean): Page {
     overTheLine(p, [0.8, TABLE], [R, TABLE], 8);
     overTheLine(p, [2.3, 3.36], [4.0, 3.36], 5);
   }
+  // The table's lines, taken up from where the picture's own leave off: as thin as they are, there.
+  const fine = { wide: 0.0045, alpha: 0.6 };
+  line(p, [[-0.555, 1.731], [-0.80, TABLE + 0.002]], 0.0, fine);
+  line(p, [[0.575, 1.757], [0.80, TABLE + 0.001]], 0.0, fine);
+  line(p, [[-0.55, 1.457], [-0.76, 1.423]], 0.06, fine);
+  line(p, [[0.575, 1.457], [0.76, 1.421]], 0.06, fine);
   return p;
 }
 

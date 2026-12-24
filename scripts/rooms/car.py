@@ -62,14 +62,16 @@ def car():
             ink(q, line)
         return q
 
-    # The lining above the windows, and the door and the panel under them.
-    shape([(-0.4, 3.05), (2.0, 3.0), (4.6, 2.98), (6.6, 2.9), (9.6, 2.92), (9.6, 4), (-0.4, 4)], DEEP)
-    shape([(-0.4, 1.22), (1.4, 1.26), (3.4, 1.24), (6.5, 1.25), (9.6, 1.2), (9.6, -0.4), (-0.4, -0.4)], DEEP)
+    # The lining above the windows, and the door and the panel under them. (Before the picture they
+    # come in front of it: the windscreen's edge, which the shader cuts out of them. Everything the
+    # film's frame cut off, an arm, a window, goes behind something.)
+    shape([(-0.4, 3.12), (1.2, 3.12), (1.42, 3.0), (1.5, 1.3), (1.86, 1.3), (1.9, 2.94), (2.4, 2.98), (4.6, 2.98), (6.6, 2.9), (9.6, 2.92), (9.6, 4), (-0.4, 4)], DEEP)
+    shape([(1.7, 1.26), (3.4, 1.24), (6.5, 1.25), (9.6, 1.2), (9.6, -0.4), (-0.4, -0.4), (-0.4, 1.0)], DEEP)
     # Under the picture, the dash: a rounded shelf with the night along its edge.
-    shape([(-0.5, 1.34), (1.0, 1.36), (1.62, 1.26), (1.78, 0.98), (1.5, 0.74), (0.6, 0.7), (-0.5, 0.7)], NIGHT)
-    ink(curve([(-0.5, 1.29), (0.9, 1.305), (1.5, 1.22), (1.66, 1.03)], closed=False), 0.02, PALE, False)
-    shape([(0.24, 1.16), (0.52, 1.17), (0.66, 1.03), (0.52, 0.88), (0.24, 0.88), (0.12, 1.02)], BLACK)
-    for y in (0.94, 0.99, 1.04, 1.09):
+    shape([(-0.5, 1.78), (1.3, 1.78), (1.86, 1.72), (2.0, 1.34), (1.78, 0.98), (0.7, 0.9), (-0.5, 0.9)], NIGHT)
+    ink(curve([(-0.5, 1.505), (1.1, 1.51), (1.62, 1.46), (1.82, 1.26)], closed=False), 0.02, PALE, False)
+    shape([(0.24, 1.34), (0.52, 1.35), (0.66, 1.21), (0.52, 1.06), (0.24, 1.06), (0.12, 1.20)], BLACK)
+    for y in (1.12, 1.17, 1.22, 1.27):
         ink(curve([(0.22, y), (0.57, y + 0.004)], closed=False), 0.016, BLUE, False)
     # The door: its panel, a rail along it, the handle, the winder.
     shape([(2.02, 1.1), (4.5, 1.09), (4.62, 0.9), (4.6, 0.3), (4.4, 0.16), (2.2, 0.16), (2.0, 0.34)], NIGHT)

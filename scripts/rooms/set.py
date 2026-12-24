@@ -1,22 +1,23 @@
-"""The miniature set the room becomes for "Almost" (docs/entrances.md), five times the size it was
-built (scripts/almost/kitchen.py): its wallpaper with the raw edge it was cut to, its boards, and the
-half of its night window that the film's frame leaves out.
+"""The miniature set the room becomes for "Almost" (docs/entrances.md), as large as it is in the
+film's picture on its wall: the wall behind it, from the wider photograph of the same set
+(plate.py), with its paper hung straighter and straighter toward the room's corners; that paper,
+for the other walls; and boards.
 
-    python3 scripts/rooms/set.py [--sheet /tmp/set.jpg]
+    python3 scripts/rooms/set.py --plate plate/ [--sheet /tmp/set.jpg]
 
 Writes public/memories/almost/room/:
-    paper    the wallpaper, 3.52 m round and 2.8 m high, that goes round; A 0 over its raw top edge
+    lamp     the wall by the film's own light, 5.1 m by 3.8 m, the picture's middle 1.15 m up it
+    day      the same in a white room's
+    paper    a stretch of its paper in a white room's light, 1.437 m round (four strips of it, so
+             its stripes meet the wall's) and 1.95 m high, from 0.29 m under the picture's middle
     boards   the floor, 3.2 m each way, that goes round both ways
-    window   the film's own window, turned over, to stand beside it: RGBA, 0.41 m by 0.72 m
 """
-import argparse, os, subprocess, tempfile
+import argparse, os
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = os.path.join(ROOT, 'public/memories/almost/room')
-FILM = os.path.join(ROOT, 'public/memories/almost/film/film.mp4')
-PPM = 400
 rng = np.random.default_rng(3)
 srgb = lambda s: np.array([int(s[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
 step = lambda a, b, x: np.clip((x - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((x - a) / (b - a), 0, 1))
@@ -37,33 +38,49 @@ def cloudy(w, h, across, down, octaves=4, tile_y=False):
     return (out - out.mean()) / out.std()
 
 
-def wallpaper():
-    w, h = round(3.52 * PPM), round(2.8 * PPM)
-    x = np.arange(w)[None] / PPM + 0.004 * field(w, h, 8, 6)
-    y = np.arange(h)[::-1, None] / PPM
-    # (kitchen.py's wallpaper(): the stripes 0.022 m apart there, the strips of it 0.088.)
-    f = (x / 0.11) % 1
-    soft = lambda a, b: step(a - 0.012, a + 0.012, f) * step(b + 0.012, b - 0.012, f)
-    paper, stripe = srgb('#b9aa88'), srgb('#8e9278')
-    c = np.ones((h, w, 1)) * paper
-    over = lambda c, m, k: c + (k - c) * m[..., None]
-    c = over(c, soft(0.62, 0.86) * 0.62, stripe)
-    c = over(c, (soft(0.27, 0.295) + soft(0.33, 0.355)) * 0.5, stripe * 0.85)
-    c = over(c, np.clip(0.18 + 0.16 * cloudy(w, h, 5, 4), 0, 0.6), srgb('#a8946a'))
-    c = over(c, np.clip(0.10 * cloudy(w, h, 3, 2) + 0.02, 0, 0.3), srgb('#7a6a48'))
-    seam = np.abs(((x + 0.155) / 0.44) % 1 - 0.5) * 0.44
-    c = over(c, step(0.0035, 0.0015, seam) * 0.45, srgb('#6f6146'))
-    c = over(c, step(0.008, 0.004, np.abs(seam - 0.006)) * 0.12, srgb('#e6dcc2'))
-    # Its fibre, as large as it is at this size: a miniature's paper is coarse.
-    fibre = cloudy(w, h, 220, 60, 2) * 0.016 + cloudy(w, h, 90, 180, 2) * 0.014
-    c = c * (1 + fibre[..., None])
-    # Cut by hand at the top, with a thickness to it; darker toward the floor.
-    top = 2.5 + 0.02 * (field(w, h, 5, 1)[:1] - 0.5) + 0.012 * (field(w, h, 40, 1)[:1] - 0.5)
-    a = step(-0.003, 0.003, top - y)
-    c = over(c, step(0.020, 0.012, np.abs(top - y - 0.004)) * 0.75, srgb('#d8ccb0'))
-    c = over(c, step(0.026, 0.018, np.abs(top - y - 0.022)) * 0.30, srgb('#5a4d36'))
-    c = c * (0.84 + 0.16 * step(0.0, 0.7, y))[..., None]
-    return np.dstack([c, a * np.ones((h, w))])
+# The plate's own measures (plate.py), and the film's camera: how far under the picture's middle all
+# that is upright in the set would meet, and how long a strip of its paper is at that height.
+WIDE, HIGH, MIDDLE = 6.6, 3.9, 1.2
+MEET, STRIP = 5.775, 0.35932
+WALL, FOOT, TALL, TOP = 5.1, 1.15, 3.8, 1.614
+# (The film's web copy is this much darker than the photograph it was made from.)
+COPY = np.array([-2.6, -2.0, -2.9], np.float32)
+
+
+def sampled(plate, x, y):
+    """The plate at these places (m from the picture's middle, up is more)."""
+    k = plate.shape[1] / WIDE
+    u, v = np.clip((x + WIDE / 2) * k - 0.5, 0, plate.shape[1] - 1.001), np.clip((HIGH - MIDDLE - y) * k - 0.5, 0, plate.shape[0] - 1.001)
+    i, j = u.astype(int), v.astype(int)
+    fu, fv = (u - i)[..., None], (v - j)[..., None]
+    at = lambda a, b: plate[np.minimum(j + b, plate.shape[0] - 1), np.minimum(i + a, plate.shape[1] - 1)]
+    return (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv
+
+
+def wall(plate, ppm=320):
+    """The wall, as it is beside the picture, and hung upright by its ends."""
+    x, y = (np.arange(round(WALL * ppm)) + 0.5) / ppm - WALL / 2, TALL - FOOT - (np.arange(round(TALL * ppm)) + 0.5) / ppm
+    own = np.linspace(-3.4, 3.4, 4001)
+    lean = 1 - step(1.1, WALL / 2, np.abs(own))
+    out = []
+    for h in y:
+        up = min(h, TOP) / MEET
+        x0 = np.interp(x, own * (1 + lean * up), own)
+        out.append(sampled(plate, x0 * (1 + up), np.full_like(x0, h)))
+    return np.stack(out)
+
+
+def paper(plate, ppm=320):
+    """Four strips of it, from left of the window, upright, its two ends drawn into one another."""
+    wide, over = 4 * STRIP, 0.12
+    n, m = round(wide * ppm), round(over * ppm)
+    y = 1.66 - (np.arange(round(1.95 * ppm)) + 0.5)[:, None] / ppm
+    x0 = -WALL / 2 + (np.arange(n + m) + 0.5)[None] * wide / n
+    a = sampled(plate, x0 * (1 + np.minimum(y, TOP) / MEET), y * np.ones_like(x0))
+    k = step(0, 1, np.arange(m) / m)[None, :, None]
+    a[:, :m] = a[:, :m] * k + a[:, n:n + m] * (1 - k)
+    # (The image goes round from the picture's middle; it was cut from the wall's left end.)
+    return np.roll(a[:, :n], round((-WALL / 2 % wide) / wide * n), axis=1)
 
 
 def boards():
@@ -93,37 +110,26 @@ def boards():
     return c * (1 + 0.02 * cloudy(n, n, 200, 200, 2, True))[..., None]
 
 
-def window():
-    with tempfile.TemporaryDirectory() as tmp:
-        p = os.path.join(tmp, 'f.png')
-        subprocess.run(['ffmpeg', '-v', 'error', '-ss', '1', '-i', FILM, '-frames:v', '1', p], check=True)
-        f = Image.open(p).convert('RGB')
-    # (In the film's 1280 × 1440: its outer side is cut off by the frame's left edge.)
-    x1, y0, y1 = 328, 82, 612
-    m = Image.new('L', f.size, 0)
-    ImageDraw.Draw(m).polygon([(0, 98), (268, 98), (290, 572), (320, 574), (322, 598), (0, 610)], fill=255)
-    m = m.filter(ImageFilter.GaussianBlur(1.6))
-    im = Image.merge('RGBA', (*f.split(), m)).crop((0, y0, x1, y1))
-    return im.transpose(Image.FLIP_LEFT_RIGHT)
-
-
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument('--plate', required=True)
     p.add_argument('--sheet')
     args = p.parse_args()
     os.makedirs(OUT, exist_ok=True)
     pic = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
-    made = {'paper': (pic(wallpaper()), 1.0, 0.65), 'boards': (pic(boards()), 0.8, 0.5), 'window': (window(), 1.0, 0.6)}
+    lamp, day = (np.asarray(Image.open(os.path.join(args.plate, f'{n}.png')).convert('RGB'), np.float32) for n in ('lamp', 'room'))
+    made = {'lamp': (pic((wall(lamp) + COPY) / 255), 1.0, 0.6), 'day': (pic(wall(day) / 255), 0.8, 0.5),
+            'paper': (pic(paper(day) / 255), 1.0, 0.65), 'boards': (pic(boards()), 0.8, 0.5)}
     for name, (im, *sizes) in made.items():
         for suffix, s in zip(('', '@low'), sizes):
             path = os.path.join(OUT, f'{name}{suffix}.webp')
             size = (round(im.width * s), round(im.height * s))
-            im.resize(size, Image.LANCZOS).save(path, quality=84, method=6)
+            im.resize(size, Image.LANCZOS).save(path, quality=90 if name == 'lamp' else 84, method=6)
             print(f'{os.path.getsize(path) // 1024:5d} KB  {name}{suffix}  {size[0]}x{size[1]}')
     if args.sheet:
-        s = Image.new('RGB', (2700, 1300), (60, 50, 40))
-        for (im, *_), at in zip(made.values(), ((0, 0), (1410, 0), (1500, 700))):
-            s.paste(im.convert('RGB'), at, im.getchannel('A') if im.mode == 'RGBA' else None)
+        s = Image.new('RGB', (3300, 1900), (60, 50, 40))
+        for (im, *_), at in zip(made.values(), ((0, 0), (1650, 0), (0, 1230), (1650, 1230))):
+            s.paste(im, at)
         s.save(args.sheet, quality=88)
 
 

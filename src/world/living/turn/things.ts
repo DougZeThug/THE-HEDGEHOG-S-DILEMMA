@@ -21,8 +21,26 @@ vec2 gx, gy;
 vec2 hatched( vec2 at ) {
   return vec2( textureGrad( uHatch, at / 3.2, gx / 3.2, gy / 3.2 ).r, textureGrad( uHatch, at.yx / 3.2 + 0.37, gx.yx / 3.2, gy.yx / 3.2 ).r );
 }
-/** The paper: hardly a tone in it, and its tooth. */
-vec3 paperAt( vec2 at ) { return PAPER + 0.016 * ( noise( at * 0.055 ) - 0.5 ) + 0.026 * ( noise( at * 0.71 + 0.3 ) - 0.5 ); }
+/** A length folded back and forth within \`keep\`. */
+vec2 folded( vec2 t, vec2 keep ) { return keep - abs( mod( t, 2.0 * keep ) - keep ); }
+/** The film's own paper at a place in it, with nothing that is drawn on it. */
+vec3 bare( vec2 uv ) {
+  vec2 q = ( clamp( uv, 0.002, 0.998 ) - uView.xy ) / uView.zw, per = 0.5 / uPic.yz / uView.zw;
+  vec3 c = textureGrad( uScene, q, gx * per, gy * per ).rgb, wide = textureLod( uScene, q, 5.0 ).rgb;
+  return max( clamp( c, wide - 0.03, wide + 0.03 ), vec3( 0.865, 0.862, 0.835 ) );
+}
+/** The paper: hardly a tone in it, and its tooth. It is the film's own: folded over at the picture's
+    edge, so it goes on from there, and further off the clear top of it, back and forth. */
+vec3 paperAt( Place s ) {
+  if ( uFilm < 0.5 ) return PAPER + 0.016 * ( noise( s.at * 0.055 ) - 0.5 ) + 0.026 * ( noise( s.at * 0.71 + 0.3 ) - 0.5 );
+  vec2 at = s.face == FLOOR ? vec2( s.p.x, - s.p.z ) : s.face == CEILING ? vec2( s.p.x, uBox.z + s.p.z ) : s.at;
+  vec2 e = at - vec2( 0.0, uPic.x ), h = uPic.yz, past = max( abs( e ) - h, 0.0 );
+  float away = smoothstep( 0.05, 0.5, s.d );
+  vec3 c = vec3( 0.0 );
+  if ( away < 1.0 ) c = bare( 0.5 + 0.5 * mix( e, sign( e ) * ( h - folded( past, vec2( 0.24, 0.42 ) ) ), step( 0.0001, past ) ) / h );
+  if ( away > 0.0 ) c = mix( c, bare( vec2( 0.0, 0.76 ) + folded( at + 0.35 * noise( at * 0.09 ), vec2( 1.6, 0.42 ) ) / ( 2.0 * h ) ) + 0.012 * ( noise( at * 0.055 ) - 0.5 ), away );
+  return c;
+}
 /** One ruled line: along it, and off it (m); drawn as far as \`to\` from where it was begun. */
 float rule( int row, vec2 q, vec2 dx, vec2 dy, float gone, float to ) {
   if ( abs( q.y ) > 0.024 + abs( dx.y ) + abs( dy.y ) || gone > to ) return 0.0;
@@ -63,7 +81,7 @@ vec4 turned( Place s, vec3 room ) {
   bool wall = s.face <= FAR;
   float light = lightOn( room );
   vec2 g = hatched( s.at );
-  vec3 paper = paperAt( s.at );
+  vec3 paper = paperAt( s );
   // It is lit as paper on a table is: hardly less anywhere.
   paper *= 0.965 + 0.04 * smoothstep( 0.3, 1.3, light );
 
@@ -76,10 +94,13 @@ vec4 turned( Place s, vec3 room ) {
     float top = uPic.x + uPic.z, first = drawnTo( 0.02, 0.66 );
     vec2 hx = gx, hy = gy, vx = gx.yx, vy = gy.yx;
     // The film's own line goes on, and its second under it.
-    float y1 = top - 2.0 * uPic.z * 0.672, y2 = top - 2.0 * uPic.z * 0.688;
+    float y1 = top - 2.0 * uPic.z * 0.672, y2 = top - 2.0 * uPic.z * 0.6889;
     float out_ = smoothstep( 0.42, 0.50, round );
-    float l = rule( 0, vec2( s.at.x, s.at.y - y1 ), hx, hy, way, first ) * out_;
-    ruled = l = max( l, 0.7 * rule( 1, vec2( s.at.x + 1.3, s.at.y - y2 ), hx, hy, way, drawnTo( 0.07, 0.72 ) ) * out_ );
+    // (Beside the film they are as light and as even as they are in it, and the pencil bears down as it goes.)
+    float beside = uFilm * smoothstep( 1.8, 0.0, s.d );
+    vec2 even = hx * ( 1.0 + 5.0 * beside );
+    float l = rule( 0, vec2( s.at.x, s.at.y - y1 ), even, hy, way, first ) * out_ * mix( 1.0, 0.62, beside );
+    ruled = l = max( l, mix( 0.7, 0.36, beside ) * rule( 1, vec2( s.at.x + 1.3, s.at.y - y2 ), even, hy, way, drawnTo( 0.07, 0.72 ) ) * out_ );
     // The corners, up and down from it as it goes round them.
     vec4 corner = vec4( uBox.y, uBox.x, uBox.y + uBox.w, uBox.x - uBox.w );
     for ( int i = 0; i < 4; i ++ ) {
@@ -105,6 +126,10 @@ vec4 turned( Place s, vec3 room ) {
     vec3 lifted = paper * smoothstep( 0.0, 0.88, lum( room ) / mix( 0.60, 0.46, step( 20.0, uTime ) ) );
     c = mix( c, mix( lifted, GRAPHITE, sat( ruled ) ), smoothstep( 0.0, - 0.22, s.d ) );
   }
+  // (Once every line of the picture is drawn, it is the film's own page, and the room is the same.)
+  joined = smoothstep( 0.0, 0.5, uIn );
+  grain = 0.2;
+  shown = smoothstep( 0.82, 1.0, uIn ) * left_( s.at, s.d );
   return vec4( mix( room, c, on * left_( s.at, s.d ) ), 1.0 );
 }
 

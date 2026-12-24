@@ -47,6 +47,8 @@ export interface InsideFrame {
   approach: number;
   /** Its edge, carried out of the wall (`PreparedLiving.edge`). */
   edge?: Edge;
+  /** How far the room is already the memory's own place, its picture its own light in it (0..1: RoomTurn). */
+  turned?: number;
   /** How much closer than just filling the screen the painting covers it (1: just filling it). */
   scale?: number;
 }
@@ -78,6 +80,8 @@ export class Inside {
   eff = 0;
   /** How far the painting is its own light on the wall (0..1). */
   light = 0;
+  /** How far it has opened out over the view (0..1). */
+  open = 0;
   /** The view's part of the painting (painting uv): what the living scene must draw. */
   readonly view = new THREE.Vector4(0, 0, 1, 1);
   /** Where the way back ends (where they last stood by themselves, as they looked when taken in). */
@@ -324,7 +328,9 @@ export class Inside {
       scene: o.scene,
       wall,
       immerse: settle,
-      show,
+      // (In a room that has turned, its picture is its own light already, in its place, and the room
+      // opens with it: there is nothing for this to show until it is nearly all there is.)
+      show: show + ((reduced ? show : smooth(0.8, 1, settle)) - show) * (f.turned ?? 0),
       aspect: o.aspect,
       paint: p.w / Math.max(1e-3, p.h),
       focus: f.focus,
@@ -339,6 +345,7 @@ export class Inside {
       front: reduced ? 99 : frontOf(e),
     });
     this.light = show;
+    this.open = reduced ? 0 : settle;
     // What the scene must draw: the painting's part on the screen (all of it on the wall).
     if (this.immersion.pass.enabled && show > 0.5) visiblePart(this.immersion.screenToPainting, this.zoom, this.view);
     else this.view.set(0, 0, 1, 1);
@@ -394,7 +401,7 @@ export class Inside {
   end(): void {
     if (this.from && !this.handedBack) this.rig.place(this.from.x, this.from.z, this.from.yaw, this.from.pitch);
     this.from = null;
-    this.eff = this.light = 0;
+    this.eff = this.light = this.open = 0;
     this.immersion.off();
     this.post.immersed = 0;
     this.post.roomHidden = false;

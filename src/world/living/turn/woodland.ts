@@ -9,6 +9,7 @@ import type { Turn } from './head';
 export const WOODLAND_TURN: Turn = {
   images: { uDay: 'room/day', uDusk: 'room/dusk', uMarks: 'room/marks', uLeaves: 'room/leaves', uGrass: 'room/grass', uSprigs: 'room/sprigs' },
   data: ['uMarks', 'uSprigs'],
+  bare: 0.25,
   glsl: /* glsl */ `
 uniform sampler2D uDay, uDusk, uMarks, uLeaves, uGrass, uSprigs;
 
@@ -31,7 +32,7 @@ vec3 inLeafLight( vec3 c, vec3 p, float much ) {
 /** When the pencil (x) and the paint (y) are somewhere, by how far it is and by the dab that is there. */
 vec2 grown( float d, float dab ) {
   float at = d + ( dab - 0.5 ) * 0.9;
-  float k = pow( sat( uIn * 2.0 - 1.0 ), 1.2 ), line = reach( sat( uIn / 0.5 ) ) - at, paint = reach( k ) - 0.55 * ( 1.0 - k ) - at;
+  float k = pow( sat( uIn * 2.0 - 1.0 ), 1.2 ), line = reach( sat( uIn / 0.5 ) ) - at, paint = reach( k ) - 1.25 * ( 1.0 - k ) - at;
   // Going: the colour drains from the far corners in, the pencil is alone a moment, then plaster.
   float left = 9.0 * pow( 1.0 - sat( uOut / 0.62 ), 1.6 ) - 1.5;
   return vec2( smoothstep( 0.0, 0.5, line ) * ( 1.0 - smoothstep( 0.78, 1.0, uOut ) ), smoothstep( - 0.05, 0.45, paint ) * ( uOut > 0.0 ? smoothstep( 0.0, 0.32, left - at ) : 1.0 ) );
@@ -50,7 +51,8 @@ void row( inout vec4 over, vec3 ray, float way, vec3 p, float along, float shift
   vec4 c = texture2D( uGrass, vec2( ( along + lean ) / 2.4 * ( 1.0 + 0.3 * shift ) + shift * 4.7, ( clamp( y, 0.006, 0.994 ) + 1.0 - plain ) * 0.5 ) );
   c.rgb = inLeafLight( hour( c.rgb ), p, 0.55 ) * mix( 0.72, 1.12, sat( shift * 1.3 ) );
   // (The nearest thins as one comes up to it. Its colour comes multiplied by its alpha.)
-  over += ( 1.0 - over.a ) * c * smoothstep( 0.35, 0.8, way ) * step( y, 1.0 );
+  // (And its foot is lost in what it stands in: a ruled line, else, at dusk.)
+  over += ( 1.0 - over.a ) * c * smoothstep( 0.35, 0.8, way ) * step( y, 1.0 ) * smoothstep( 0.0, 0.35, y );
 }
 /** All the grass in front of what is \`far\` off, the nearest first. */
 vec4 meadow( vec3 ray, float far ) {
@@ -72,12 +74,34 @@ vec4 meadow( vec3 ray, float far ) {
   return over;
 }
 
-/** The boughs overhead: near ones at the ceiling, and lit ones a good way over them. */
+/** The leaves in the corner over the picture, in one piece: along the wall, and out from the corner over the ceiling (down the wall: less than 0). */
+vec4 fringe( vec2 q, float dab ) {
+  // (As the picture opens they are left behind over it.)
+  float down = max( - q.y, 0.0 ), uneven = 0.34 * noise( vec2( q.x * 0.33, 0.3 ) );
+  down += 0.6 * smoothstep( 0.8, 1.0, uOpen ) * smoothstep( 0.02, 0.10, down );
+  // (They leave off leaf by leaf.)
+  float there = smoothstep( 0.45, 0.55, smoothstep( 0.18, 0.0, down - uneven ) * 1.6 - 0.3 + ( dab - 0.5 ) * 0.8 );
+  vec4 near = texture2D( uLeaves, q / 2.7 ), behind = texture2D( uLeaves, q.yx / 1.9 + 0.43 ) * smoothstep( 1.5, 0.3, q.y + uneven );
+  return ( near + ( 1.0 - near.a ) * vec4( behind.rgb * 0.75, behind.a ) ) * there;
+}
+/** The room's own grass, up over the foot of the picture: \`up\` from its edge (m). */
+vec4 tufts( float along, float up ) {
+  vec4 over = vec4( 0.0 );
+  for ( int i = 0; i < 2; i ++ ) {
+    float n = float( i ), tall = 0.52 + 0.10 * n, y = ( up + 0.20 + 0.16 * n + 0.34 * smoothstep( 0.6, 1.0, uOpen ) ) / tall;
+    if ( y < 0.0 || y > 1.0 ) continue;
+    // (The nearer ones with its flowers.)
+    vec4 c = texture2D( uGrass, vec2( along / ( 2.1 + 0.5 * n ) + 0.37 * n + 0.12, ( clamp( y, 0.006, 0.994 ) + n ) * 0.5 ) );
+    over = c * smoothstep( 0.0, 0.3, y ) + ( 1.0 - c.a * smoothstep( 0.0, 0.3, y ) ) * over;
+  }
+  return over;
+}
+
+/** What is over the ceiling's own leaves: lit boughs, a good way up, and the sky. */
 vec3 boughs( vec2 q, vec2 up ) {
-  vec4 near = texture2D( uLeaves, q / 2.7 ), high = texture2D( uLeaves, ( q + up * 1.6 ).yx / 3.9 + 0.31 );
+  vec4 high = texture2D( uLeaves, ( q + up * 1.6 ).yx / 3.9 + 0.31 );
   vec3 sky = mix( vec3( 0.98, 0.93, 0.80 ), vec3( 0.80, 0.55, 0.58 ), uAfter );
-  vec3 far = sky * ( 1.0 - high.a ) + hour( high.rgb * 1.25 + 0.06 * high.a );
-  return far * ( 1.0 - near.a ) + hour( near.rgb * 1.05 );
+  return sky * ( 1.0 - high.a ) + hour( high.rgb * 1.25 + 0.06 * high.a );
 }
 
 vec4 turned( Place s, vec3 room ) {
@@ -88,6 +112,8 @@ vec4 turned( Place s, vec3 room ) {
   bool wall = s.face <= FAR;
   vec3 c, line = vec3( 0.0 );
   vec3 marks;
+  // What of the room's own is in front of its wall: over the picture's edges too.
+  vec4 front = vec4( 0.0 );
   if ( wall ) {
     // Some way behind the plaster, by how near each thing in the painting is, and not at the
     // picture's own edge: it carries straight on from there.
@@ -105,14 +131,18 @@ vec4 turned( Place s, vec3 room ) {
     marks = textureGrad( uMarks, on, dx, dy ).rgb;
     marks.r = texture2D( uSprigs, s.at / vec2( 6.4, 3.6 ) ).r;
     c = mix( textureGrad( uDay, on, dx, dy ).rgb, textureGrad( uDusk, on, dx, dy ).rgb, uAfter );
-    // The boughs hang down over the top of the wall.
-    vec2 b = vec2( s.at.x, - ( uBox.z - s.p.y ) );
-    vec4 hang = texture2D( uLeaves, b / 2.7 );
-    hang *= smoothstep( 0.33, 0.05, uBox.z - s.p.y - 0.5 * noise( vec2( s.at.x * 0.21, 0.3 ) ) );
-    c = c * ( 1.0 - hang.a ) + hour( hang.rgb * 0.95 );
     c = inLeafLight( c, s.p, 0.28 );
+    // The boughs hang down over the top of the wall.
+    front = fringe( vec2( s.at.x, s.p.y - uBox.z ), marks.g );
+    if ( s.face == OWN && uFilm > 0.5 ) {
+      vec4 grass = tufts( s.at.x, s.at.y - uPic.x + uPic.z ) * smoothstep( uPic.y + 0.9, uPic.y + 0.2, abs( s.at.x ) );
+      front = grass + ( 1.0 - grass.a ) * front;
+    }
+    front.rgb = hour( front.rgb );
   } else if ( s.face == CEILING ) {
     c = boughs( s.p.xz, s.ray.xz / max( s.ray.y, 0.15 ) );
+    front = fringe( s.p.xz, 0.5 );
+    front.rgb = hour( front.rgb );
     // (The boughs in pencil come over the top of the wall and on.)
     marks = vec3( texture2D( uSprigs, vec2( s.p.x / 6.4, 0.60 + 0.40 * abs( fract( s.p.z / 2.9 ) * 2.0 - 1.0 ) ) ).r, noise( s.p.xz * 1.9 ), 1.0 );
   } else {
@@ -135,10 +165,19 @@ vec4 turned( Place s, vec3 room ) {
   c = mix( c * 1.25 + 0.10, c, laid );
   pale = laid;
   vec3 col = mix( mix( room, plaster, clear_ ), c, laid );
+  // (Not for the strip of its colours: that is of what is behind these.)
+  front *= g.y * ( 1.0 - uStrip );
+  shown = g.y * ( 1.0 - front.a );
+  // (Where the film will be laid by \`shown\`, only what that leaves.)
+  col = s.face == OWN && s.d < 0.0 && part( s.d, dFdx( s.at ), dFdy( s.at ) ) > 0.99 && uFilm > 0.5
+    ? ( front.rgb + ( 1.0 - front.a ) * ( 1.0 - g.y ) * col ) / max( 1.0 - shown, 1e-3 )
+    : front.rgb + ( 1.0 - front.a ) * col;
   col = over.rgb + ( 1.0 - over.a ) * col;
   hidden = over.a;
   // (The empty clearing is written over by nothing: src/memory/defs.ts \`window.wash\`.)
   if ( s.face == OWN ) hidden = max( hidden, uAfter * ( 1.0 - smoothstep( 0.1, 1.3, s.d ) ) );
+  // (The picture's own colour comes the same way, dab by dab from the two of them out, and on into the room.)
+  joined = laid * ( 1.0 - front.a );
   return vec4( col, 1.0 );
 }
 

@@ -8,6 +8,7 @@ import type { Turn } from './head';
 export const SHADOWS_TURN: Turn = {
   images: { uTwo: 'room/two' },
   data: ['uTwo'],
+  bare: 0.6,
   glsl: /* glsl */ `
 uniform sampler2D uTwo;
 
@@ -37,11 +38,16 @@ vec4 turned( Place s, vec3 room ) {
   float dusk = smoothstep( 0.0, 0.7, uIn ) * ( 1.0 - smoothstep( 0.35, 1.0, uOut ) );
   float there = smoothstep( 0.25, 1.0, uIn ) * ( 1.0 - smoothstep( 0.0, 0.35, uOut ) );
   // The film's pool of light stays about the picture; away from it the dusk is deeper.
-  float pool = smoothstep( 1.9, - 0.7, s.d );
+  float pool = smoothstep( 1.9, - 0.7, max( s.d, uFilm > 0.5 ? 0.0 : - 1.0 ) );
+  shown = smoothstep( 0.45, 1.0, uIn ) * ( 1.0 - smoothstep( 0.0, 0.6, uOut ) );
+  // (Beside the picture its wall is lit as the picture's is, with nothing between it and the light:
+  // the chair's shadow stopped short at the film's edge. They come and go together.)
+  if ( s.face == OWN && uFilm > 0.5 ) room = mix( room, vec3( 0.60, 0.59, 0.575 ), shown * smoothstep( 1.5, 0.2, s.d ) * step( 0.0, s.d ) );
   vec3 c = room * mix( vec3( 1.0 ), DUSK / 0.62 * ( 0.62 + 0.75 * pool ), dusk );
   // They thicken all over at once. (The film has them where these are: the same two.)
   float a = two( s ) * there;
   c = mix( c, vec3( 0.150, 0.153, 0.166 ), a * 0.9 );
+  joined = dusk;
   return vec4( c, 1.0 );
 }
 

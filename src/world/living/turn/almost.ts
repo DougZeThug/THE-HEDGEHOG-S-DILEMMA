@@ -1,19 +1,22 @@
 import type { Turn } from './head';
 
 /**
- * Almost: the room is the set the film was photographed on, at five times its size
- * (scripts/rooms/set.py): the striped paper with the raw edge it was cut to, and above it the dark
- * of the workshop; the other half of the window, the rest of the fridge, the lamp's flex up to its
- * hook. It is put there by hand, a torn piece at a time, on twos, each first as bare wool, in the
- * room's own light; then that light goes down and the lamp's comes on, and nothing in it moves. At
- * the end the room's comes back, and the paper slides down strip by strip, the farthest first.
+ * Almost: the room is the set the film was photographed on. The wall behind its picture is a wider
+ * photograph of that same set, by the same camera (scripts/rooms/plate.py): the rest of the window,
+ * the fridge, the table, the lamp's flex; its paper goes round the other walls to the raw edge it
+ * was cut to, and above it is the dark of the workshop. It is put there by hand, a torn piece at a
+ * time, on twos, each first as bare wool, in the room's own light; then that light goes down and
+ * the lamp's comes on, the picture's own with it, and nothing in it moves. At the end the room's
+ * comes back, and the paper slides down strip by strip, the farthest first.
  */
 export const ALMOST_TURN: Turn = {
-  images: { uPaper: 'room/paper', uBoards: 'room/boards', uWindow: 'room/window' },
+  images: { uLamp: 'room/lamp', uDay: 'room/day', uPaper: 'room/paper', uBoards: 'room/boards' },
   glsl: /* glsl */ `
-uniform sampler2D uPaper, uBoards, uWindow;
+uniform sampler2D uLamp, uDay, uPaper, uBoards;
 
-const float PIECE = 0.24, STRIP = 0.44, STEPS = 55.0;
+const float PIECE = 0.24, STRIP = 0.35932, STEPS = 55.0;
+/** Up from the picture's middle: the paper's raw edge, and the foot of the set's back wall; and from there to where the set's upright lines would meet, under it (m). */
+const float TOP = 1.614, FOOT = - 0.352, MEET = 5.775;
 const vec3 LAMP = vec3( 0.0, 1.60, 0.75 ), WARM = vec3( 1.0, 0.85, 0.58 ), WORKSHOP = vec3( 0.050, 0.044, 0.041 );
 
 /** On twos: the hand that puts the set together is photographed as they are. */
@@ -30,35 +33,20 @@ vec3 lampLight( vec3 p, vec3 n, float open ) {
   return WARM * ( key * open + 0.27 - 0.045 * p.y );
 }
 
-/** The set's walls, unlit: a colour, and 0 over the paper's raw edge. */
-vec4 paperOf( vec2 at, vec2 dx, vec2 dy ) {
-  vec2 size = vec2( 3.52, 2.8 );
-  vec4 c = textureGrad( uPaper, vec2( at.x, min( at.y, 2.79 ) ) / size, dx / size, dy / size );
-  // The skirting board, painted, with its shadow line.
-  vec3 paint = vec3( 0.80, 0.75, 0.62 ) * ( 0.94 + 0.12 * noise( at * vec2( 0.4, 3.0 ) ) );
-  c.rgb = mix( c.rgb, paint, smoothstep( 0.118, 0.114, at.y ) );
-  c.rgb *= 1.0 - 0.5 * smoothstep( 0.010, 0.0, abs( at.y - 0.119 ) );
-  return c;
-}
-/** What stands by the picture, that it has the other part of: a colour, and how much of it is there. */
-vec4 windowOf( vec2 at, vec2 dx, vec2 dy ) {
-  float m = abs( at.x + uPic.y ) / 0.41, y = ( at.y - ( uPic.x - 0.665 * uPic.z ) - 0.735 ) / 0.6625;
-  if ( at.x > 0.0 || m > 1.0 || y < 0.0 || y > 1.0 ) return vec4( 0.0 );
-  vec4 w = textureGrad( uWindow, vec2( 1.0 - m, y ), dx / 0.41, dy / 0.6625 );
-  // (Lit already, in the film.)
-  return vec4( w.rgb * 2.1, w.a );
-}
-vec4 fridgeOf( vec2 at, out float shade ) {
-  vec2 f = vec2( at.x - 1.14, at.y - 0.80 ), e = abs( f ) - vec2( 0.36, 0.86 ) + 0.10;
-  float box = length( max( e, 0.0 ) ) + min( max( e.x, e.y ), 0.0 ) - 0.10;
-  shade = 0.55 * smoothstep( 0.14, 0.0, box ) * smoothstep( - 0.30, 0.34, f.x );
-  vec3 enamel = vec3( 0.85, 0.80, 0.68 ) * ( 0.97 + 0.06 * noise( at * 0.8 ) );
-  // (Its front is turned from the lamp; its rounded edge isn't.)
-  enamel *= mix( 1.0, 0.62, smoothstep( 0.835, 0.885, at.x ) ) * ( 1.0 + 0.10 * smoothstep( 0.03, 0.0, abs( at.x - 0.845 ) ) );
-  enamel *= 1.0 - 0.55 * smoothstep( 0.006, 0.002, abs( at.y - 1.20 ) ) * step( 0.86, at.x );
-  float handle = smoothstep( 0.012, 0.008, abs( at.x - 0.955 ) ) * smoothstep( 0.10, 0.095, abs( at.y - 1.04 ) );
-  enamel = mix( enamel, vec3( 0.95, 0.93, 0.88 ) * ( 0.5 + 0.7 * smoothstep( 0.963, 0.945, at.x ) ), handle );
-  return vec4( enamel, smoothstep( 0.004, - 0.004, box ) );
+/** A place on the picture's wall in the photographs of it. */
+vec2 onWall( vec2 at ) { return clamp( vec2( at.x / 5.1 + 0.5, ( at.y - uPic.x + 1.15 ) / 3.8 ), 0.002, 0.998 ); }
+
+/** The other walls, as in a white room: the paper, and under it the set's boards, which come down from
+    the height of its own floor to the room's as the eye comes round the corner. */
+vec3 paperOf( Place s, vec2 at, vec2 dx, vec2 dy ) {
+  float y = at.y - uPic.x, foot = max( FOOT - 0.36 * abs( s.p.z ) * step( float( s.face ), 2.5 ) - 9.0 * step( 2.5, float( s.face ) ), 0.0 - uPic.x );
+  // (Folded over under its own foot: it is only stripes.)
+  vec2 size = vec2( 4.0 * STRIP, 1.95 ), uv = vec2( at.x, max( y, - 0.52 - y ) + 0.29 ) / size;
+  vec3 c = textureGrad( uPaper, uv, dx / size, dy / size ).rgb;
+  float up = y - foot;
+  vec3 paint = vec3( 0.592, 0.557, 0.494 ) * ( 0.94 + 0.12 * noise( at * vec2( 0.4, 3.0 ) ) );
+  c = mix( c, paint * ( 1.0 - 0.35 * smoothstep( 0.052, 0.058, up ) ), smoothstep( 0.060, 0.056, up ) );
+  return mix( c, vec3( 0.272, 0.209, 0.163 ) * ( 0.85 + 0.3 * noise( at.yx * vec2( 2.1, 0.2 ) ) ), smoothstep( 0.002, - 0.002, up ) );
 }
 
 vec4 turned( Place s, vec3 room ) {
@@ -86,38 +74,57 @@ vec4 turned( Place s, vec3 room ) {
   vec2 dx = dFdx( s.at ), dy = dFdy( s.at );
   if ( max( length( dx ), length( dy ) ) > 0.3 ) dx = dy = vec2( 0.0 );
 
-  // It goes: each strip of the paper down behind its skirting as it is let go, each board out from
-  // under them; the window and the fridge are lifted away whole.
-  float gone = 0.0, back = twos( uOut ), lamp = lampOn();
-  vec4 c;
+  // It goes: each strip of the paper down behind its foot as it is let go, with what stood before
+  // it, each board out from under them.
+  float gone = 0.0, back = twos( uOut ), lamp = lampOn(), cut = smoothstep( TOP + 0.003, TOP - 0.003, s.at.y - uPic.x );
+  // What is there, in the room's light, and (its picture's wall) by the lamp's.
+  vec3 c = vec3( 0.0 ), lit = vec3( 0.0 );
+  vec2 per = vec2( 1.0 / 5.1, 1.0 / 3.8 );
   if ( wall ) {
-    float strip = floor( ( s.at.x + 0.155 ) / STRIP ), far = sat( abs( ( strip + 0.5 ) * STRIP - 0.155 ) / 9.0 );
+    // (Beside the picture the strips lean, as they do in it.)
+    float y = s.at.y - uPic.x, lean = s.face == OWN ? ( 1.0 - smoothstep( 1.1, 2.55, abs( s.at.x ) ) ) / MEET : 0.0, up = 1.0 + lean * min( y, TOP );
+    float strip = floor( s.at.x / up / STRIP - 0.148 ), far = sat( abs( ( strip + 0.648 ) * STRIP ) / 9.0 );
     float fall = sat( ( back - 0.18 - 0.52 * ( 1.0 - far ) * ( 0.62 + 0.55 * hash( strip + 3.0 ) ) ) / 0.26 );
-    fall = fall * fall * 2.7;
-    c = paperOf( at + vec2( 0.0, fall ), dx, dy );
-    gone = step( 2.5, s.at.y + fall ) * step( 0.001, fall );
+    fall = fall * fall * 2.9;
+    vec2 q = vec2( at.x * ( 1.0 + lean * min( y + fall, TOP ) ) / up, at.y + fall );
+    c = paperOf( s, q, dx, dy );
     if ( s.face == OWN ) {
-      float shade;
-      vec4 stands = windowOf( at, dx, dy ) * step( back, 0.52 ), cold = fridgeOf( at, shade );
-      cold.a *= step( back, 0.42 );
-      c.rgb *= 1.0 - shade * step( back, 0.42 );
-      stands = vec4( mix( stands.rgb, cold.rgb, cold.a ), max( stands.a, cold.a ) );
-      c.rgb = mix( c.rgb, stands.rgb, stands.a );
-      c.a = max( c.a, stands.a );
-      gone *= 1.0 - stands.a;
+      vec2 uv = onWall( q );
+      float on = smoothstep( 2.55, 2.40, abs( at.x ) );
+      // (From behind the picture comes only paper: they stay where they are.)
+      on *= 1.0 - step( 0.0, s.d ) * step( max( abs( q.x ) - uPic.y, abs( q.y - uPic.x ) - uPic.z ), 0.0 );
+      c = mix( c, textureGrad( uDay, uv, dx * per, dy * per ).rgb, on );
+      lit = textureGrad( uLamp, uv, dx * per, dy * per ).rgb * on;
     }
+    gone = step( uPic.x + TOP, s.at.y + fall ) * step( 0.001, fall );
   } else if ( ! roof ) {
     float row = floor( ( s.p.z + 0.2 ) / 0.4 ), off = sat( ( back - 0.18 - 0.5 * ( 1.0 - row * 0.4 / uBox.w ) * ( 0.65 + 0.5 * hash( row + 40.0 ) ) ) / 0.3 );
     off = off * off * ( uBox.y - uBox.x + 0.1 );
-    c = vec4( textureGrad( uBoards, vec2( at.x - off, at.y ) / 3.2, dx / 3.2, dy / 3.2 ).rgb, 1.0 );
+    c = textureGrad( uBoards, vec2( at.x - off, at.y ) / 3.2, dx / 3.2, dy / 3.2 ).rgb;
     gone = step( s.p.x - uBox.x, off - 0.001 );
-  } else c = vec4( 0.0 );
+    cut = 1.0;
+  } else cut = 0.0;
 
   float shade = s.face == OWN || roof ? 0.0 : chairBetween( s.p + s.n * 0.01, LAMP );
   // What it is lit by: the white room, while it is put together and taken down; then the lamp.
-  vec3 light = mix( vec3( 1.10, 1.08, 1.04 ) * lightOn( room ), lampLight( s.p, s.n, 1.0 - 0.85 * shade ), lamp );
+  vec3 daily = vec3( 1.18, 1.16, 1.12 ) * lightOn( room ), night = lampLight( s.p, s.n, 1.0 - 0.85 * shade ) * 1.2;
+  if ( s.face == OWN ) night = WARM * ( 0.27 - 0.045 * s.p.y ) * 1.2 * smoothstep( 0.1, 1.9, s.d );
+  // (Where the film is about to be, only the first, as it brings the lamp's with it; where it is on
+  // part of a pixel, what that part leaves over.)
+  float dark = lamp * ( 1.0 - part( s.d, dx, dy ) ) / max( 1.0 - lamp * part( s.d, dx, dy ), 1e-4 );
+  if ( s.face != OWN ) dark = lamp;
+  vec3 light = mix( daily, night, dark );
   vec3 bare = vec3( 0.86, 0.83, 0.76 ) * ( 0.80 + 0.45 * noise( at * vec2( 0.9, 5.3 ) + r1 ) * noise( at.yx * vec2( 1.3, 4.1 ) + r1 ) );
-  vec3 col = mix( c.rgb, bare, wool ) * light;
+  vec3 col = mix( c, bare, wool ) * light + lit * dark;
+  if ( s.face == FLOOR ) {
+    // The table comes down the wall and on over the floor: lit there as it is at the wall's foot, all
+    // along it, and further out as the floor is.
+    vec2 foot = onWall( vec2( s.p.x, 0.02 ) );
+    float soft = 3.0 + 3.0 * sat( s.p.z );
+    vec3 boards = textureLod( uBoards, vec2( 0.5 ), 9.0 ).rgb;
+    vec3 there = mix( textureLod( uDay, foot, soft ).rgb * daily, textureLod( uLamp, foot, soft ).rgb + 0.03, lamp ) / ( boards * light );
+    col *= mix( there, vec3( 1.0 ), smoothstep( 0.0, 1.9, s.p.z ) );
+  }
   // The edge of each piece, while there is nothing beside it yet; and the shade it throws.
   float seam = b - a;
   col = mix( col, bare * light * 1.12, 0.7 * smoothstep( 0.016, 0.004, seam ) * here * ( 1.0 - next ) );
@@ -126,17 +133,17 @@ vec4 turned( Place s, vec3 room ) {
   vec3 above = mix( room, WORKSHOP * ( 0.8 + 0.5 * noise( s.at * 0.13 ) ), lamp );
   if ( s.face == OWN || roof ) {
     // The flex, up to its hook.
-    float x = s.p.x + 0.004 * sin( s.p.y * 4.0 ), up = s.face == OWN ? step( uPic.x + uPic.z - 0.06, s.at.y ) : 0.0;
+    float x = s.p.x, up = s.face == OWN ? step( uPic.x + TOP, s.at.y ) : 0.0;
     float there = step( 0.45, twos( uIn ) ) * step( back, 0.6 );
-    float flex = smoothstep( 0.0075, 0.0055, abs( x ) ) * up * there;
+    float flex = smoothstep( 0.0095, 0.0070, abs( x ) ) * up * there;
     float hook = roof ? smoothstep( 0.030, 0.026, length( s.p.xz - vec2( 0.0, 0.035 ) ) ) * there : 0.0;
     vec3 cord = vec3( 0.17, 0.16, 0.11 ) * ( 0.55 + 0.9 * smoothstep( 0.006, - 0.004, x ) );
     col *= 1.0 - 0.35 * smoothstep( 0.03, 0.0, abs( x - 0.022 ) ) * up * there;
     col = mix( col, cord, flex );
     above = mix( above, cord, max( flex, hook ) );
   }
-  col = mix( above, mix( plaster, col, here * ( 1.0 - gone ) ), max( c.a, 1.0 - here ) );
-  col = mix( col, above, ( 1.0 - c.a ) * lamp );
+  col = mix( above, mix( plaster, col, here * ( 1.0 - gone ) ), max( cut, 1.0 - here ) );
+  col = mix( col, above, ( 1.0 - cut ) * lamp );
   pale = lamp;
 
   // The picture has a torn edge, and behind it is what is behind it.
@@ -148,6 +155,9 @@ vec4 turned( Place s, vec3 room ) {
     col = mix( col, room, film );
     pale *= 1.0 - film;
   }
+  joined = shown = lamp;
+  // (The writing by it is gone before the wall is dark: half of it had turned to chalk.)
+  hidden = smoothstep( 0.0, 0.3, lamp ) * smoothstep( 1.6, 0.4, s.d );
   return vec4( col, 1.0 );
 }
 

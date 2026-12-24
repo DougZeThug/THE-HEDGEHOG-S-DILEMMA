@@ -64,6 +64,9 @@ the view, and over all of the room at the end.
 - **Inside the picture's own edge**: the film. Its edge is what it was: Almost's torn wool, the
   woodland's, the shadows' soft one (`edge` in the manifest), whose corners are round until it is all
   there is.
+- **The room grows with it** (since 2026-12-24): the lens carries the wall and all round it with the
+  picture as it opens, so nothing slides past its edge (`lensTo`; `docs/entrances.md`, "Where the
+  picture meets the room").
 - **Past it**: the room, stained. The rendered plaster is multiplied by the picture's nearest colour,
   heavily blurred, the colours running together further out. The stain comes up as its front goes out,
   and has thinned away before it is back at the picture. Continuing the picture past its edge was tried first and dropped: mirrored it read

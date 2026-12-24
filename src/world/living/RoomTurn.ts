@@ -24,6 +24,12 @@ function turnUniforms() {
     uStill: { value: 0 },
     uSeed: { value: 0 },
     uAfter: { value: 0 },
+    uScene: { value: null as THREE.Texture | null },
+    uView: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uFilm: { value: 0 },
+    uOpen: { value: 0 },
+    uSeam: { value: null as THREE.Texture | null },
+    uStrip: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
   };
 }
@@ -45,6 +51,11 @@ export interface TurnFrame {
   /** The picture on its wall: the wall's writing group, its middle there and its size (m). */
   group: THREE.Object3D;
   rect: { cx: number; cy: number; w: number; h: number };
+  /** The picture as it is now (a film's frame, a scene), and the part of it that holds; null for one that is only in the plaster. */
+  scene: THREE.Texture | null;
+  view: THREE.Vector4;
+  /** How far it has opened over everything (0..1). */
+  open: number;
   camera: THREE.PerspectiveCamera;
   room: { halfW: number; halfD: number };
 }
@@ -64,6 +75,11 @@ export class RoomTurn extends Pass {
   private readonly out = new THREE.Vector3();
   private readonly middle = new THREE.Vector3();
   private readonly drawn: THREE.WebGLRenderTarget;
+  /** Round the picture's edge, what the room there lacks of its colours; blurred along it, for further off. */
+  private readonly seam = new THREE.WebGLRenderTarget(1024, 1, {
+    type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping,
+  });
 
   constructor(drawn: THREE.WebGLRenderTarget, noise: THREE.Texture) {
     super();
@@ -103,6 +119,10 @@ export class RoomTurn extends Pass {
     u.uAfter.value = f.after;
     u.uTime.value = f.time;
     u.uStill.value = f.reduced ? 1 : 0;
+    u.uScene.value = f.scene ?? this.blank;
+    u.uFilm.value = f.scene ? 1 : 0;
+    u.uView.value.copy(f.view);
+    u.uOpen.value = f.open;
     this.place(f);
   }
 
@@ -133,6 +153,7 @@ export class RoomTurn extends Pass {
   off(): void {
     this.enabled = false;
     this.drawn.resolveDepthBuffer = false;
+    this.u.uScene.value = this.blank;
     for (const { mat, images } of this.turns.values()) for (const name of images) mat.uniforms[name].value = this.blank;
   }
 
@@ -145,7 +166,7 @@ export class RoomTurn extends Pass {
     renderer.setRenderTarget(target);
     // (All asked for at once, so a browser that compiles in parallel can; then each drawn once.)
     renderer.compile(all, camera);
-    this.u.tDiffuse.value = this.u.tDepth.value = this.blank;
+    this.u.tDiffuse.value = this.u.tDepth.value = this.u.uScene.value = this.u.uSeam.value = this.blank;
     for (const { mat } of this.turns.values()) {
       this.quad.material = mat;
       this.quad.render(renderer);
@@ -161,6 +182,14 @@ export class RoomTurn extends Pass {
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {
     this.u.tDiffuse.value = read.texture;
     this.u.tDepth.value = this.drawn.depthTexture;
+    if (this.u.uFilm.value) {
+      this.u.uSeam.value = this.blank;
+      this.u.uStrip.value = 1;
+      renderer.setRenderTarget(this.seam);
+      this.quad.render(renderer);
+      this.u.uStrip.value = 0;
+      this.u.uSeam.value = this.seam.texture;
+    }
     renderer.setRenderTarget(this.renderToScreen ? null : write);
     this.quad.render(renderer);
   }

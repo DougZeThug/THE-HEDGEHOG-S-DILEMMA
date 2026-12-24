@@ -12,6 +12,8 @@ export interface Turn {
   later?: Record<string, string>;
   /** Images that hold numbers, not colours. */
   data?: readonly string[];
+  /** Its picture's colour is only in its place, not in the plaster too: it is gone from there by this much of the way in (0..1), and doesn't come back. (Under the dusk of Memory VII a patch of shade was left, with the picture's shape; under the woodland's first dabs, a grey wash.) */
+  bare?: number;
   /** Its `turned` (a place on the walls, the floor or the ceiling) and `turnedChair`: a colour, and how much of it is there. */
   glsl: string;
 }
@@ -41,6 +43,15 @@ uniform vec4 uBox;
 uniform vec3 uPic;
 /** How far the room has turned (0..1), how far it has turned back (0..1), and what answers the sound (0..1). */
 uniform float uIn, uOut, uBeat;
+/** The picture itself, as it is now, and which part of it that holds (x0, y0, w, h); 1 if there is one (a film, or a living scene). */
+uniform sampler2D uScene;
+uniform vec4 uView;
+uniform float uFilm;
+/** How far it has opened over everything (0..1), and the room with it. */
+uniform float uOpen;
+/** Round the picture's edge, once: how far the room beside it is from its colours (as densities). */
+uniform sampler2D uSeam;
+uniform float uStrip;
 /** How much of it there is at all (the gentle setting; and with motion reduced it comes and goes by this alone). */
 uniform float uAmount;
 /** Seconds of the memory; 1 with motion reduced; which visit's grain; later (the woodland's dusk, a revisit). */
@@ -100,6 +111,12 @@ Place placeOf( vec3 ray ) {
   return s;
 }
 
+/** Where a place on the picture's wall is on the picture (0..1 each way). */
+vec2 onPicture( vec2 at ) { return ( at - vec2( - uPic.y, uPic.x - uPic.z ) ) / ( 2.0 * uPic.yz ); }
+
+/** How much of a pixel on its wall the picture covers. */
+float part( float d, vec2 dx, vec2 dy ) { return uStrip > 0.5 ? step( d, 0.0 ) : sat( 0.5 - d / max( length( vec2( length( dx ), length( dy ) ) ), 1e-4 ) ); }
+
 /** How far round the walls it is for an image laid along them: the wall opposite comes after the right one, so the image is only cut in a corner. */
 float round_( Place s ) { return s.face == FAR ? uBox.y + uBox.w + uBox.y - s.p.x : s.at.x; }
 
@@ -135,6 +152,10 @@ float lightOn( vec3 room ) { return lum( room ) / 0.62; }
 export const TURN_MAIN = /* glsl */ `
 /** Set by \`turned\`: how much of the writing is behind something there; and 1 where the wall is dark, whatever is on it. */
 float hidden = 0.0, pale = 0.0;
+/** And, for one with a picture of its own (a film): how much of it is there in its own light, in its place; and how much of the room beside it takes its colours at its edge. */
+float shown = 0.0, joined = 0.0;
+/** How finely it takes them, at the edge itself (m along it): coarser where lines cross it, that the room has too. */
+float grain = 0.02;
 vec4 turned( Place s, vec3 room );
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room );
 #include <the-memory>
@@ -156,15 +177,66 @@ vec3 written( vec3 wall, vec3 was, vec3 drawn, float ink ) {
   vec3 chalk = wall * 0.5 + min( max( 0.34, 0.5 * l + 0.3 ), 0.95 - 0.5 * l );
   return mix( dark, mix( wall, chalk, ink ), light );
 }
+
+const float DENSE = 0.03;
+/** Round the picture's edge: along the foot, up the right, back over the top, down the left (0..1). */
+float roundEdge( vec2 at ) {
+  vec2 e = at - vec2( 0.0, uPic.x ), h = uPic.yz, c = clamp( e, - h, h ), past = abs( e ) - h;
+  float l = 4.0 * ( h.x + h.y );
+  if ( past.y > past.x ) return ( e.y < 0.0 ? c.x + h.x : 3.0 * h.x + 2.0 * h.y - c.x ) / l;
+  return ( e.x > 0.0 ? 2.0 * h.x + c.y + h.y : 4.0 * h.x + 3.0 * h.y - c.y ) / l;
+}
+/** And back: the place on its wall, \`out_\` metres outside its edge. */
+vec2 edgeAt( float t, float out_ ) {
+  vec2 h = uPic.yz;
+  float l = t * 4.0 * ( h.x + h.y );
+  vec2 e = l < 2.0 * h.x ? vec2( l - h.x, - h.y - out_ )
+    : ( l -= 2.0 * h.x ) < 2.0 * h.y ? vec2( h.x + out_, l - h.y )
+    : ( l -= 2.0 * h.y ) < 2.0 * h.x ? vec2( h.x - l, h.y + out_ )
+    : vec2( - h.x - out_, h.y - ( l - 2.0 * h.x ) );
+  return e + vec2( 0.0, uPic.x );
+}
+/** What the room lacks of the picture's colours all round its edge (drawn once a frame into a strip, \`uSeam\`). */
+vec3 beside( float out_ ) {
+  Place s;
+  s.face = OWN; s.n = vec3( 0.0, 0.0, 1.0 );
+  s.at = edgeAt( vUv.x, out_ );
+  s.p = vec3( s.at, 0.0 ); s.ray = normalize( s.p - uEye ); s.d = out_;
+  vec4 c = uTo * vec4( s.p - uEye, 1.0 );
+  vec4 drawn = texture2D( tDiffuse, clamp( c.xy / max( c.w, 1e-3 ) * 0.5 + 0.5, 0.0, 1.0 ) );
+  return max( turned( s, drawn.a > 0.95 && drawn.a < 1.05 ? drawn.rgb : vec3( 0.62 ) ).rgb, 0.0 );
+}
+void strip() {
+  vec3 there = beside( 0.012 ), here = beside( - 0.012 );
+  vec3 film = textureLod( uScene, clamp( ( onPicture( edgeAt( vUv.x, - 0.012 ) ) - uView.xy ) / uView.zw, 0.0, 1.0 ), 2.0 ).rgb;
+  gl_FragColor = vec4( log( ( mix( here, film, shown ) + DENSE ) / ( there + DENSE ) ), 1.0 );
+}
 void main() {
+  if ( uStrip > 0.5 ) { strip(); return; }
   vec4 drawn = texture2D( tDiffuse, vUv );
-  vec4 to = uBack * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
+  // (Toward the near plane: the lens may be turned so far, as a picture opens, that the far one is behind.)
+  vec4 to = uBack * vec4( vUv * 2.0 - 1.0, - 1.0, 1.0 );
   Place s = placeOf( normalize( uTurnTo * ( to.xyz / to.w ) ) );
+  vec2 dx = dFdx( s.at ), dy = dFdy( s.at );
   // (The target's alpha is drawn with the room, and antialiased as it is: 1 the plaster, less by as
   // much ink as is over it, 2 the chair.)
   float chair = sat( drawn.a - 1.0 ), ink = sat( 1.0 - drawn.a );
   vec3 was = ink > 0.004 ? plaster( drawn ) : drawn.rgb;
   vec4 w = turned( s, was );
+  if ( uFilm > 0.5 ) {
+    // The room beside the picture has the picture's own colours at its edge, all round it, and
+    // less and less of them further off, each spread as wide as it is far (a shadow that leaves the
+    // picture goes on, softer and softer); and the picture is there as it is.
+    float near = joined * ( 1.0 - smoothstep( 0.0, 1.5, s.d ) ) * step( 0.0, s.d );
+    vec2 at = s.face == FLOOR ? vec2( s.p.x, - 9.0 ) : s.face == CEILING ? vec2( s.p.x, 9.0 ) : s.at;
+    if ( near > 0.0 ) w.rgb = ( max( w.rgb, 0.0 ) + DENSE ) * exp( near * textureLod( uSeam, vec2( roundEdge( at ), 0.5 ), log2( 100.0 * ( grain + 0.8 * max( s.d, 0.0 ) ) ) ).rgb ) - DENSE;
+    vec2 q = ( onPicture( s.at ) - uView.xy ) / uView.zw, per = 0.5 / uPic.yz / uView.zw;
+    vec3 film = textureGrad( uScene, clamp( q, 0.0, 1.0 ), dx * per, dy * per ).rgb;
+    float k = s.face == OWN ? shown * part( s.d, dx, dy ) : 0.0;
+    w = mix( w, vec4( film, 1.0 ), k );
+    // (What is written across its edge sinks away toward it: it was cut off there.)
+    hidden = max( hidden, max( k, shown * smoothstep( 1.4, 0.1, s.d ) ) );
+  }
   vec3 col = mix( was, max( w.rgb, 0.0 ), sat( w.a ) * uAmount );
   if ( ink > 0.004 ) col = mix( written( col, was, drawn.rgb, ink ), col, hidden * uAmount );
   if ( chair > 0.0 ) {

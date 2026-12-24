@@ -100,6 +100,36 @@ bedroom 3 / 1, cereal 25 / 10, door none, drive 12 / 4, Memory VII 1 / 0.4, Thin
 59 / 23. The woodland on a phone is over the 12 MB the technical artist asked for, and is let go when
 the memory ends.
 
+## Nothing at the picture's edge (24 December)
+
+**The brief** (the artist, having seen all eight): "almost perfect, just make sure everything lines up
+exactly including colors so transitions are seamless". Every film's edge was photographed as it comes,
+opens and comes back, enlarged, and measured (`tests/playtest/seams.mjs`). How it works now:
+`docs/entrances.md`, "Where the picture meets the room".
+
+| What was off | Why | What was done |
+|---|---|---|
+| All five films: as the picture opened, the room's lines slid past its own. | It grew over a room that stood still. | The lens carries both. |
+| All five: the picture on the wall was paler than the same picture once open, and changed as it did. | It was lit as plaster until then. | The film in its own colours, in its place, as soon as the room has turned. |
+| Almost: a different kitchen began at the edge; the lamp came on outside it and then inside. | The wall was made of parts. | The film's set photographed again by its own camera with a wider gate (offline, in Blender); one lamp over both. |
+| Woodland: a rectangle of finer paint in the trees; grey smudges before the colour. | The painting can't be carried on exactly; the wall's own wash was under the dabs. | It takes the picture's colours at the edge; the room's grass and leaves stand over it; the wash goes first. |
+| Things: the ruled lines were darker, rougher and 2 mm higher outside than in. | Two pencils. | As light and as even beside the film as in it, and heavier as they go on. |
+| Memory VII: a faint rectangle in the dusk; her shadow stopped 10 cm above the floor. | The wall's own patch of the film; the film ends there. | No patch. What crosses the edge goes on to the floor, softer as it goes. |
+| The Drive: the film lay over the windscreen's drawn edge. | | It is behind it. |
+| Cereal: the drawn table ended in the air. | | The room's table comes out of its lines and its strokes. |
+| Bedroom: folds on the wall, none on the bed. | | They come down over it. |
+
+The colour just inside the edge against the colour just outside, in levels of 255 (in brackets: the
+same distance further out, which is what the picture itself changes by):
+
+| | Desktop | Phone |
+|---|---|---|
+| Things | 0.4 to 1.8 (0.7 to 3.7) | |
+| Almost | 1.6 to 3.3 (2.8 to 3.3) | |
+| Memory VII | 0.3 to 1.0 (1.1 to 2.3) | 0.5 to 2.8 (1.1 to 6.3) |
+| The Drive | 1.5; 5.1 at the end, the windscreen's drawn edge | 2.1 to 6.0, the same edge |
+| Woodland | 5.8 to 10.1 (6.7 to 11.3): no more than leaves and grass do beside it | |
+
 ## Not known yet
 
 - **How it runs on a real phone.** Nothing here has a GPU. If the woodland or Things stutter as they

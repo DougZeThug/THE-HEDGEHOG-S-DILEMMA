@@ -100,6 +100,17 @@ vec4 turned( Place s, vec3 room ) {
     on = lampOn( q + vec2( roof ? 0.22 * uBox.z : 0.0, 0.0 ), roof ? 0.34 : - 0.26 ) * smoothstep( 5.5, 5.4, s.p.z );
     first = BLACK_;
   }
+  // The picture is behind the windscreen's edge, which comes a little over its own all round and
+  // draws back as they go in: whatever the film's frame cut off goes behind something.
+  float over = 0.07 - 0.20 * uOpen;
+  vec2 rim = abs( s.p.xy + 1.6 * shake - vec2( 0.0, uPic.x ) ) - uPic.yz + over + 0.16;
+  float sill = length( max( rim, 0.0 ) ) + min( max( rim.x, rim.y ), 0.0 ) - 0.16;
+  float through = s.face == OWN && uFilm > 0.5 ? smoothstep( 0.004, - 0.004, sill ) : 0.0;
+  if ( s.face == OWN && uFilm > 0.5 ) {
+    c = mix( c, BLACK_ * 0.3, smoothstep( 0.020, 0.014, abs( sill - 0.008 ) ) );
+    c = mix( c, vec3( 0.106, 0.165, 0.259 ), 0.8 * smoothstep( 0.010, 0.005, abs( sill - 0.045 ) ) * smoothstep( 0.35, 0.6, noise( s.at * 0.13 ) + 0.1 ) );
+    c = mix( c, BLACK_, through );
+  }
   c = sodium( mix( first, c, two ), on );
   // The film is dark and soft at its edge: there it is the dark of the car, and all of it is once
   // the car has gone, with nothing in it but the tail lamps.
@@ -108,6 +119,8 @@ vec4 turned( Place s, vec3 room ) {
   c += sat( ( room.r - max( room.g, room.b ) - 0.016 ) * 22.0 ) * vec3( 0.95, 0.12, 0.07 ) * step( s.d, - 0.1 ) * gone;
   float laid = max( one, on.y ) * ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) );
   pale = laid;
+  // (The third streetlight leaves the picture in its own colours.)
+  shown = left_( 2, x ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) ) * through;
   return vec4( mix( room, c, laid ), 1.0 );
 }
 

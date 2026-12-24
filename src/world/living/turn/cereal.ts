@@ -55,9 +55,14 @@ vec4 turned( Place s, vec3 room ) {
   if ( s.face <= FAR ) {
     // One corner was never coloured in (behind them, on the right), nor much round it.
     float missed = smoothstep( 4.9, 6.2, s.at.x + 1.1 * noise( s.at * 0.23 ) ) + smoothstep( 5.6, 6.6, - s.at.x + noise( s.at * 0.19 ) );
-    // Not in the picture, nor behind its words.
-    float off = max( abs( s.at.x ) - uPic.y * 0.8, abs( s.at.y - uPic.x ) - uPic.z * 0.98 );
-    missed += 1.0 - smoothstep( - 0.02, 0.24, off + 0.36 * ( noise( s.at * 0.6 ) - 0.5 ) + 0.10 * ( noise( s.at * 2.9 ) - 0.5 ) );
+    // Not on the picture's own table: up to its edges, where its strokes leave off, and as light there as they are.
+    float off = 9.0;
+    if ( s.face == OWN ) {
+      vec2 e = abs( s.at - vec2( 0.008, uPic.x - 0.243 ) ) - vec2( 0.565, 0.143 );
+      off = max( e.x, e.y ) + 0.05 * ( noise( s.at * vec2( 0.7, 9.0 ) ) - 0.5 );
+    }
+    missed += 1.0 - smoothstep( - 0.012, 0.004, off );
+    float soft = mix( 0.42, 1.0, smoothstep( 0.0, 0.75, off ) );
     s.at.x = round_( s );
     // The table's edge meets the picture's, wherever on its wall that is.
     float y = s.at.y + ( 1.84 - uPic.x ) * smoothstep( 0.0, 1.0, s.at.y ) * smoothstep( 3.6, 2.8, s.at.y );
@@ -66,7 +71,7 @@ vec4 turned( Place s, vec3 room ) {
     if ( max( length( dx ), length( dy ) ) > 0.05 ) dx = dy = vec2( 0.0 );
     q.y = clamp( q.y, 0.002, 0.998 );
     vec3 when = textureGrad( uWallsWhen, q, dx, dy ).rgb;
-    on = pencils( textureGrad( uWalls, q, dx, dy ), when.rg, k.x - missed, k.y - missed * 0.8 ) * over( when.b * sat( 1.0 - missed ), vec2( mod( s.at.x + 3.4, 8.0 ) - 3.4, y ) );
+    on = pow( pencils( textureGrad( uWalls, q, dx, dy ), when.rg, k.x - missed, k.y - missed * 0.8 ), vec3( soft ) ) * over( when.b * sat( 1.0 - missed ), vec2( mod( s.at.x + 3.4, 8.0 ) - 3.4, y ) );
   } else {
     bool under = s.face == FLOOR;
     vec2 q = under ? s.p.xz / 3.2 : s.p.zx / 4.6 + 0.37;

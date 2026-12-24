@@ -1,3 +1,4 @@
+import { smoothstep } from '../../../core/math';
 import type { Turn } from './head';
 import { ALMOST_TURN } from './almost';
 import { BEDROOM_TURN } from './bedroom';
@@ -19,3 +20,13 @@ export const TURNS: Record<string, Turn> = {
   things: THINGS_TURN,
   woodland: WOODLAND_TURN,
 };
+
+/**
+ * How much of the colour of a memory's picture is left in the plaster (0..1), its room so far
+ * turned (`into`, which stays where it got to while the room turns back): all of it, unless its
+ * turn is `bare`.
+ */
+export function colourLeft(id: string, into: number): number {
+  const bare = TURNS[id]?.bare;
+  return bare ? 1 - smoothstep(0, bare, into) : 1;
+}

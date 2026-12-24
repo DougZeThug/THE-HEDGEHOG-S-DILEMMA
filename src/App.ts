@@ -15,6 +15,7 @@ import { Inside } from './world/living/Inside';
 import { letsGo, type Watching } from './world/living/watching';
 import { Bleed, FILMED, onWall, PAINTED, presenceOf } from './world/living/Bleed';
 import { RoomTurn } from './world/living/RoomTurn';
+import { colourLeft } from './world/living/turn';
 import { washInputs, washOf } from './world/living/wash';
 import { warmFilm } from './memory/living/filmMaterial';
 import { MemoryClock } from './memory/clock';
@@ -48,7 +49,7 @@ import { clearHint, flashHint } from './ui/hint';
 import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpeningSeen, writeOpeningSeen, readMemoryCounts, writeMemoryCounts, readTrace, writeTrace, readHeartAnswer, writeHeartAnswer, firstTouchHint, type Prefs } from './ui/prefs';
 import { SCENE_BY_PHRASE, SCENE_MEMORIES } from './content/memories';
 import { interpret } from './interpret/interpret';
-import { clamp } from './core/math';
+import { clamp, smoothstep } from './core/math';
 import { hashString } from './core/rng';
 import { present } from './core/must';
 import type * as MemoryRuntime from './memory/runtime';
@@ -1186,6 +1187,8 @@ export class App {
 
   /** A living memory's frame on its wall, its streetlights, the light that comes to the visitor, its painting, its sun in the room. */
   private showLiving(l: Living, f: LivingFrame, dt: number) {
+    const { turn, def, living } = l.memory.prepared;
+    this.memoryWindow.left = turn && living ? colourLeft(def.id, f.final['turn.in'] ?? 0) : 1;
     this.memoryWindow.update(f.final);
     const band = this.street.update(f.final['room.street'] ?? 0);
     this.memoryWindow.setBand(band);
@@ -1238,6 +1241,7 @@ export class App {
       leavingNaturally: f.state === 'withdrawing' || f.state === 'residue',
       approach: f.final['scene.approach'] ?? 0,
       edge: pl.edge,
+      turned: this.turnedBy(l, f),
       scale: upright ? pl.spec.cover.uprightScale ?? 1 : 1,
     }, { aspect, scene: pl.scene.target.texture, group: l.anchor.group, room: this.room });
     // The window was placed before the spread changed: place it again for this frame.
@@ -1290,12 +1294,19 @@ export class App {
     }, dt);
   }
 
+  /** How far the room is the memory's own place (0..1). */
+  private turnedBy(l: Living, f: LivingFrame): number {
+    return l.memory.prepared.turn ? (f.final['turn.in'] ?? 0) * (1 - (f.final['turn.out'] ?? 0)) : 0;
+  }
+
   /** The room turned into the memory's own place (docs/entrances.md), its picture's rectangle still its own. */
   private turnRoom(l: Living, f: LivingFrame) {
     const { turn, def, variant } = l.memory.prepared;
     if (!turn) return;
-    const { presence } = l.memory.controller.weights, reduced = this.prefs.reducedMotion;
+    const { presence: faint } = l.memory.controller.weights, reduced = this.prefs.reducedMotion;
     const into = f.final['turn.in'] ?? 0, back = f.final['turn.out'] ?? 0;
+    // (Under the gentle setting it is fainter, until its picture opens: they come up to their full strength together.)
+    const presence = faint + (1 - faint) * smoothstep(0, 0.6, this.inside.open);
     this.turn.set({
       id: def.id,
       images: turn,
@@ -1309,12 +1320,15 @@ export class App {
       reduced,
       group: l.anchor.group,
       rect: this.memoryWindow.rect,
+      scene: l.memory.prepared.living?.scene.target.texture ?? null,
+      view: this.inside.view,
+      open: this.inside.open,
       camera: this.rig.camera,
       room: this.room,
     });
     this.captions.turned = this.turn.enabled;
     if (this.post.hidden) this.turn.enabled = false;
-    this.inside.immersion.u.uTurned.value = this.turn.enabled ? into * (1 - back) * presence : 0;
+    this.inside.immersion.u.uTurned.value = this.turn.enabled ? this.turnedBy(l, f) : 0;
   }
 
   /** What changes later, told to a screen reader when it happens (not before: the cut is not given away). */

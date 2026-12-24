@@ -30,7 +30,7 @@ function immersionUniforms() {
     uZoom: { value: new THREE.Vector3(0.5, 0.5, 1) },
     /** The part of the painting the render target holds (x0, y0, w, h). */
     uView: { value: new THREE.Vector4(0, 0, 1, 1) },
-    /** The eye, and the screen back into the room: where on the room's surfaces each pixel is. */
+    /** The eye, and the screen back to a direction in the room: where on the room's surfaces each pixel is. */
     uEye: { value: new THREE.Vector3() },
     uBack: { value: new THREE.Matrix4() },
     uRoom: { value: new THREE.Vector3(ROOM.halfW, ROOM.height, ROOM.halfD) },
@@ -88,8 +88,8 @@ const ImmersionShader = {
       }
       // Where this is in the room (a box), and how far that is from the painting's edge (m, less
       // inside it): round the corners it goes on over the ceiling and the walls beside, unbroken.
-      vec4 far = uBack * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-      vec3 ray = normalize(far.xyz / far.w - uEye);
+      vec4 to = uBack * vec4(vUv * 2.0 - 1.0, -1.0, 1.0);
+      vec3 ray = normalize(to.xyz / to.w);
       vec3 tt = (mix(vec3(-uRoom.x, 0.0, -uRoom.z), uRoom, step(0.0, ray)) - uEye) / (ray + vec3(1e-6) * (step(0.0, ray) * 2.0 - 1.0));
       vec3 rel = uEye + ray * min(tt.x, min(tt.y, tt.z)) - uAt;
       float hw = length(uU), hh = length(uV);
@@ -188,6 +188,9 @@ export class Immersion {
     const full = coverQuad(o.aspect, o.paint, o.focus, 1.06 * (o.scale ?? 1));
     const from = o.wall ?? full.map((p) => p.clone().sub(new THREE.Vector2(0.5, 0.5)).multiplyScalar(0.3).add(new THREE.Vector2(0.5, 0.5)));
     for (let i = 0; i < 4; i++) this.quad[i].copy(from[i]).lerp(full[i], k);
+    // (The room goes with it: what is beside the picture on its wall stays beside it. Opened by
+    // itself, it lifted off its wall, and every line that went on past its edge broke. Dec 2026.)
+    if (o.wall && k > 0) lensTo(o.camera, o.wall, this.quad);
     // Its edge is a wide brush while it grows (its corners never seen), and narrows into the
     // overscan as it settles (never a strip of plaster left at the screen's edge once inside).
     u.uEdge.value = 0.18 - 0.168 * k;
@@ -195,7 +198,7 @@ export class Immersion {
     u.uH.value.copy(h.invert());
     const c = o.camera;
     c.getWorldPosition(u.uEye.value);
-    u.uBack.value.copy(c.matrixWorld).multiply(c.projectionMatrixInverse);
+    u.uBack.value.copy(c.matrixWorld).setPosition(0, 0, 0).multiply(c.projectionMatrixInverse);
     u.uRoom.value.set(o.room.halfW, ROOM.height, o.room.halfD);
     const w = o.place.matrixWorld;
     u.uAt.value.setFromMatrixPosition(w);
@@ -299,6 +302,31 @@ export function squareToQuad(q: readonly THREE.Vector2[]): THREE.Matrix3 {
   }
   // x = (a u + b v + c) / (g u + h v + 1), y = (d u + e v + f) / (g u + h v + 1)
   return new THREE.Matrix3().set(a, b, c, d, e, f, g, h, 1);
+}
+
+const NDC = new THREE.Matrix3().set(2, 0, -1, 0, 2, -1, 0, 0, 1), FROM_NDC = NDC.clone().invert();
+
+/**
+ * Turn a camera's lens (its projection) so that what it shows at `from` (four corners on the
+ * screen) it shows at `to`, and all of the room with it: whatever lies in the plane of the four
+ * goes exactly where they do. The rig sets its own lens again at each frame.
+ */
+export function lensTo(camera: THREE.PerspectiveCamera, from: readonly THREE.Vector2[], to: readonly THREE.Vector2[]): void {
+  const n = NDC.clone().multiply(squareToQuad(to)).multiply(squareToQuad(from).invert()).multiply(FROM_NDC);
+  // (Its middle stays before the eye, whichever sign the map came with.)
+  const mid = new THREE.Vector3((from[0].x + from[2].x) - 1, (from[0].y + from[2].y) - 1, 1).applyMatrix3(n);
+  if (mid.z < 0) n.multiplyScalar(-1);
+  // Depth keeps its order along every line of sight; made small enough that nothing seen is past the far plane.
+  const back = n.clone().invert(), corner = new THREE.Vector3();
+  let deep = Infinity;
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    corner.set(x, y, 1).applyMatrix3(back);
+    if (corner.z > 0) deep = Math.min(deep, 1 / corner.z);
+  }
+  if (!Number.isFinite(deep)) return;
+  const e = n.elements;
+  camera.projectionMatrix.premultiply(new THREE.Matrix4().set(e[0], e[3], 0, e[6], e[1], e[4], 0, e[7], 0, 0, deep, 0, e[2], e[5], 0, e[8]));
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
 /**

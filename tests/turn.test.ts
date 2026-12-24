@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
 import { MEMORIES } from '../src/memory/defs';
 import { compose, weightsFor } from '../src/memory/compose';
-import { TURNS } from '../src/world/living/turn';
+import { coverQuad, lensTo, projectQuad } from '../src/world/living/Immersion';
+import { colourLeft, TURNS } from '../src/world/living/turn';
 import { turnImages } from '../src/world/living/turn/head';
 import { letsGo, type Look, type Watching } from '../src/world/living/watching';
 
@@ -72,6 +74,60 @@ describe('the room becomes the place a memory is of', () => {
       was = v['turn.out'];
     }
     expect(was).toBe(1);
+  });
+});
+
+describe('nothing shows where the picture meets the room', () => {
+  const PICTURE = new THREE.Object3D();
+  PICTURE.position.set(0, 1.5, -3);
+  PICTURE.scale.set(3.2, 1.8, 1);
+  /** Someone before the wall, not quite facing it. */
+  const eye = (aspect: number) => {
+    const c = new THREE.PerspectiveCamera(60, aspect, 0.05, 60);
+    c.position.set(0.7, 1.45, 0.4);
+    c.lookAt(-0.2, 1.3, -3);
+    c.updateMatrixWorld();
+    return c;
+  };
+  const four = () => [0, 1, 2, 3].map(() => new THREE.Vector2());
+
+  it.each([[16 / 9], [390 / 844], [2.4]])('the lens takes the room with the picture: every corner of it lands where the picture\'s does (aspect %f)', (aspect) => {
+    const camera = eye(aspect), from = projectQuad(PICTURE, camera, four())!;
+    const to = coverQuad(aspect, 16 / 9).map((c, i) => from[i].clone().lerp(c, 0.6));
+    // Two things on one line of sight.
+    const [near, beyond] = [0.5, 0.9].map((k) => camera.position.clone().lerp(new THREE.Vector3(0.4, 0.8, -4), k));
+    lensTo(camera, from, to);
+    projectQuad(PICTURE, camera, four())!.forEach((c, i) => {
+      expect(c.x).toBeCloseTo(to[i].x, 5);
+      expect(c.y).toBeCloseTo(to[i].y, 5);
+    });
+    // What was in front of something still is, and none of it is cut off by the far plane.
+    const [a, b] = [near.project(camera).z, beyond.project(camera).z];
+    expect(a).toBeLessThan(b);
+    expect(b).toBeLessThan(1);
+    // And the way back through it, that the room's own light is found by, is the same lens.
+    const there = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.projectionMatrixInverse).elements;
+    new THREE.Matrix4().elements.forEach((v, i) => expect(there[i]).toBeCloseTo(v, 4));
+  });
+
+  it('a lens with nowhere to go is the one it was', () => {
+    const camera = eye(16 / 9), from = projectQuad(PICTURE, camera, four())!, p = new THREE.Vector3(1, 0.3, -2.5);
+    const was = p.clone().project(camera);
+    lensTo(camera, from, from.map((c) => c.clone()));
+    const now = p.clone().project(camera);
+    expect(now.x).toBeCloseTo(was.x, 5);
+    expect(now.y).toBeCloseTo(was.y, 5);
+  });
+
+  it('where the room paints the picture itself, its colour has left the plaster first, and is not there on the way back', () => {
+    const bare = Object.keys(TURNS).filter((id) => TURNS[id].bare);
+    expect(bare.sort()).toEqual(['shadows', 'woodland']);
+    for (const id of bare) {
+      expect(colourLeft(id, 0)).toBe(1);
+      expect(colourLeft(id, TURNS[id].bare!)).toBe(0);
+      expect(colourLeft(id, 1)).toBe(0);
+    }
+    for (const id of Object.keys(TURNS).filter((k) => !bare.includes(k))) expect(colourLeft(id, 1)).toBe(1);
   });
 });
 
