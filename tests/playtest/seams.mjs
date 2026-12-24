@@ -28,7 +28,7 @@ const HELD = [
   ['almost', 'your-hand', 'film', [7.4, 11.5, 14, 15, 45.4, 47]],
   ['things', 'didnt-know-say', 'film', [8.5, 10.8, 11.7, 57, 58.5]],
   ['shadows', 'understood-minute', 'film', [6, 7.5, 10.4, 11.2, 32.6, 34, 35]],
-  ['drive', 'angry-with-me', 'film', [9.7, 11.3, 12.1, 12.7, 45.6, 46.7, 48.2]],
+  ['drive', 'angry-with-me', 'film', [9.8, 11.7, 12.5, 13.1, 45.6, 46.7, 48.2]],
 ].filter(([id]) => !process.env.ONLY || process.env.ONLY.split(',').includes(id));
 
 /** In the page: walk the picture's edge as it is on the screen now. */

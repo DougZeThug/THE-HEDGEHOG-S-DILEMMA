@@ -191,6 +191,29 @@ skeptic took it apart. What was abrupt, by their reading and the measurements:
 | A touch anywhere in the turned room ended the memory; many weren't looking at the picture when it would have taken them; let go, the view jumped up to 80 degrees in one frame. | A touch turns them. They may be taken in late. The view comes round in 0.9 s. |
 | The room's hum dropped in 1.4 s and came back only when all was over. | 3 s, and back as the place begins to go. |
 
+The cinematic director then looked at the finished motion: every way in builds; what was left was mostly on
+the ways back. All of it was taken:
+
+| Found in the finished motion | Now |
+|---|---|
+| Memory VII: 0.7 s of stillness before the shade went back over them. | 1.7 s. |
+| The door: the room was already coming back while the light was still going. | The light goes, a second of dark, then the room. |
+| Things: nothing to see for 4.8 s (the first two strokes are behind them), then a third of the page gone in 0.6 s. | About 3 s; the strokes in view a third slower. |
+| The bedsheet left at its fastest just as its edge crossed the view. | Slowest there: over 4 s for what was 2.8. |
+| The Drive: its first streetlight was the quickest arrival left. | 2.1 s for what was 1.5; still in silence. |
+| The Drive opened 0.4 s before a cut in its film: two starts. | On the cut. |
+| The town's lights went out all together. | One and then another, over 2 s. |
+| The woods: white broke in on all sides at once as they left. | It comes into view at half as fast again as a walk, not at twice. |
+
+QA then tried to break it (walking off at every long moment, a hidden tab, reduced motion, the captions and
+announcements against the new times). It held, but for three small things, all mended:
+
+| Found | Now |
+|---|---|
+| The Drive: "The passenger looks out of his window." was said only to those inside, a second before anyone could be. (Older than this round.) | Said to everyone. A test holds every such line to after its picture is open. |
+| Reduced motion: most of the fade back went in the last 0.3 s. | It takes the whole of the way back, and the way in the whole of the opening. |
+| Walking off from the Drive, the room stayed dim for seconds after it had gone. | The light comes back with the last of it. |
+
 Decided against, and why:
 
 - **Longer still** (the cinematic director's first times: the woodland's film at 17.5 s, held 4 s). The

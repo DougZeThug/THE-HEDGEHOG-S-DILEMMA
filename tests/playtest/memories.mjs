@@ -27,7 +27,7 @@ const PHRASE = { cereal: 'cereal', bedroom: 'happiest-unneeded', door: 'door-ope
 const STAGES = {
   cereal: [['0-untouched', null], ['1-first-drawing', 1.8], ['2-developing', 3.8], ['3-active', 9], ['4-active-late', 20], ['5-dissolving', 24.5], ['6-drawing-alone', 26.2], ['7-residue', 29]],
   bedroom: [['0-untouched', null], ['1-first-drawing', 2.6], ['2-developing', 5.5], ['3-active', 9], ['4-curtain', 11.4], ['5-active-late', 22], ['6-dissolving', 29.5], ['7-drawing-alone', 31.5]],
-  door: [['0-untouched', null], ['1-first-drawing', 1.6], ['2-developing', 3.4], ['3-active', 7], ['4-shadow', 12.5], ['5-weight', 15.8], ['6-dissolving', 21], ['7-drawing-alone', 23.5]],
+  door: [['0-untouched', null], ['1-first-drawing', 1.6], ['2-developing', 3.4], ['3-active', 7], ['4-shadow', 12.5], ['5-weight', 15.8], ['6-dissolving', 21], ['7-drawing-alone', 25.2]],
   // The woodland (docs/reviews/2026-10-woodland.md): the artist's eight shots.
   woodland: VARIANT === 'empty'
     ? [['0-untouched', null], ['1-first-drawing', 2.6], ['2-developing', 5], ['3-active', 10], ['4-dissolving', 18], ['5-drawing-alone', 20.6]]
@@ -52,14 +52,14 @@ const STAGES = {
   // light in it, the way in, the film's beats (it begins on the wall at 5.5 s: src/memory/defs.ts
   // SHADOWS_BEATS), the way out: the chair's shadow alone, the words first, the shade back, home.
   shadows: [['00-untouched', null], ['01-chair-shadow', 2.0], ['02-on-the-wall', 4.2], ['03-gathering', 5.5], ['04-light-on-wall', 7.8], ['05-carried', 11.0], ['06-inside', 13.0],
-    ['07-bows', 14.3], ['08-meet', 18.4], ['09-hold', 21.0], ['10-thread', 24.3], ['11-dark', 30.2], ['12-returning', 33.0], ['13-chair-alone', 35.3],
-    ['14-words-first', 36.3], ['15-withdrawing', 38.0], ['16-sliding-home', 41.0], ['17-white-room', 44.0]],
+    ['07-bows', 14.3], ['08-meet', 18.4], ['09-hold', 21.0], ['10-thread', 24.3], ['11-dark', 30.2], ['12-returning', 33.0], ['13-chair-alone', 36.3],
+    ['14-words-first', 37.3], ['15-withdrawing', 39.0], ['16-sliding-home', 43.0], ['17-white-room', 45.0]],
   // The Drive Home (docs/drive-home.md): dusk, three streetlights finding the faces (the third on
   // into the film's own lamp), the way in, the film's beats, the way out, the tail lamps into the
   // plaster, the relay as the night lifts, the light come to the visitor, going back to the chair.
   drive: [['00-untouched', null], ['01-dusk', 2.0], ['02-first-light', 3.1], ['03-found', 4.2], ['04-second-light', 5.3], ['05-film', 6.6],
     ['06-third-light', 8.0], ['07-carried', 12.0], ['08-window', 14.5], ['09-hands', 18.5], ['10-vent', 28.8], ['11-vent-back', 36.8],
-    ['12-indicator', 39.6], ['13-town', 42.0], ['14-carried-out', 47.0], ['15-tail-lamps', 51.0], ['16-relay', 55.0],
+    ['12-indicator', 39.6], ['13-town', 42.0], ['14-carried-out', 46.0], ['15-tail-lamps', 51.0], ['16-relay', 55.0],
     ['17-light-to-you', 57.7]],
 }[MEMORY];
 mkdirSync(OUT, { recursive: true });

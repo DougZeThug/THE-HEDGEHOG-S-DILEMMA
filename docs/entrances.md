@@ -44,12 +44,12 @@ back out (`tests/turn.test.ts`).
 |---|---|---|---|---|---|---|
 | Woodland | 2.0 pencil, 6.5 paint, to 10.5 | 2.9 s | 13.4 to 17.9 | to 44.5 | 49.0 | 51.0 to 59.6 |
 | Almost | 2.0 pieces, 7.8 lamp, to 10.8 | 2.2 s | 13.0 to 17.4 | to 42.5 | 47.0 | 49.3 to 58.3 |
-| Things | 0.8 to 7.8 | 2.0 s | 9.8 to 13.9 | to 54 | 58.5 | 59.5 to 71.5 |
-| Memory VII | 3.0 to 7.0 | 2.7 s | 9.7 to 12.8 | to 30.5 | 34.4 | 34.6 to 39.9 |
-| Drive | 2.4 to 9.0 | 1.5 s | 10.5 to 13.6 | to 44 | 48.5 | 49.6 to 56.6 |
+| Things | 0.8 to 7.8 | 2.0 s | 9.8 to 13.9 | to 54 | 58.5 | 58.6 to 72.3, the first strokes behind them |
+| Memory VII | 3.0 to 7.0 | 2.7 s | 9.7 to 12.8 | to 30.5 | 34.4 | 35.6 to 40.9 |
+| Drive | 2.0 to 9.0 | 1.9 s | 10.9, on the film's cut, to 14.0 | to 44 | 48.5 | 49.6 to 56.6 |
 | Cereal | 3.0 to 7.0 | | never | | | 22 to 28 |
-| Bedroom | 1.4 to 8.0 | | never | | | 27 to 35 |
-| Door | 1.0 to 6.0 | | never | | | 19.5 to 25 |
+| Bedroom | 1.4 to 8.0 | | never | | | 27 to 35.6 |
+| Door | 1.0 to 6.0 | | never | | | 19.5 to 22, dark to 23.3, then to 27.3 |
 
 ## The pace
 

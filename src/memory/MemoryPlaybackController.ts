@@ -98,6 +98,10 @@ export class MemoryPlaybackController {
   get position(): number {
     return this.pos;
   }
+  /** Let go before its own end: the seconds until all of it has gone. Null while it plays, or once it goes as written. */
+  get goesEarlyIn(): number | null {
+    return this.leave?.mode === 'interrupt' ? this.leave.all ?? this.leave.seconds : null;
+  }
   /** What it was composed with (the intensity's presence, reduced motion). */
   get weights(): Weights {
     return this.o.weights;

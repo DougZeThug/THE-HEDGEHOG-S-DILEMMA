@@ -103,7 +103,7 @@ export const SCENE_MEMORIES: SceneMemory[] = [
   // Offered once another memory has been, as the room begins to contradict itself; seen once it
   // has been entered and played to their meeting (defs.ts SHADOWS_AT + SHADOWS_BEATS.meet, 18.1 s).
   {
-    id: 'shadows', phraseId: 'understood-minute', earliest: 190, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 13, seenAt: 18, maxHold: 30.5, span: 44.0,
+    id: 'shadows', phraseId: 'understood-minute', earliest: 190, arc: 'afterAnother', arm: 2.5, commit: 1.0, minHold: 13, seenAt: 18, maxHold: 30.5, span: 45.0,
     variants: { first: 'film', revisit: [] }, lookBack: false, offer: { phases: ['contradiction', 'transform'], apart: 120 }, reserved: true,
   },
   // The Drive Home (docs/drive-home.md): two brothers drive home at night, angry; without looking,

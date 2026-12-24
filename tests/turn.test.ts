@@ -63,6 +63,11 @@ describe('the room becomes the place a memory is of', () => {
     expect(back[back.length - 1][0] - back[0][0]).toBeGreaterThanOrEqual(5);
   });
 
+  it('what a screen reader tells only those inside is told once they are, or nobody hears it', () => {
+    for (const { def, v, tracks } of played.filter((p) => p.tracks['scene.immerse']?.some(([, x]) => x === 1)))
+      for (const line of (def.announce?.(v) ?? []).filter((l) => l.inside)) expect(valueAt(tracks['scene.immerse'], line.at), `${def.id}: ${line.text}`).toBeGreaterThan(0.84);
+  });
+
   it('someone who was looking elsewhere may still be taken in, but never over what a film is about to do', () => {
     // (The first thing in each that a move over it would spoil: a cut, or a beat.)
     const first: Record<string, number> = {

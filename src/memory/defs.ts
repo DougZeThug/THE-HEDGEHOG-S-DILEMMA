@@ -286,7 +286,8 @@ export const BEDROOM: MemoryDef = {
         // floor (8.0), once lifted as the curtain is, and drawn off.
         'turn.in': [[1.4, 0, 'linear'], [8.0, 1]],
         'turn.beat': dusk ? [[12, 0, 'linear'], [15.2, 1]] : [[10.4, 0, 'linear'], [13.4, 1]],
-        'turn.out': [[27, 0, 'linear'], [35, 1]],
+        // (Slowest while its edge crosses what they are looking at.)
+        'turn.out': [[27, 0, 'linear'], [29.5, 0.31, 'linear'], [34.1, 0.72, 'linear'], [35.6, 1]],
       },
       markers: [
         { label: 'active', position: BEDROOM_SECTIONS.active },
@@ -331,12 +332,12 @@ export const BEDROOM: MemoryDef = {
  *   6.8      after a moment of nothing, footsteps on the landing, coming nearer
  *   ≈11      they stop outside; their shadow comes into the light and stays there
  *   15.5     a floorboard, just outside: someone shifting their weight
- *   19.5–25  the light recedes while they are still there, the dark after it. Nobody comes in. The door
- *            never closes.
+ *   19.5–22  the light recedes while they are still there. Nobody comes in. The door never closes.
+ *   22–23    the dark, a breath of it; then it lifts, to 27.3
  *
  * Passing (a return visit): someone walks along the landing; their shadow crosses the light.
  */
-const DOOR_SECTIONS: Sections = { active: 6, exit: 19.5, residue: 24, end: 26.5 };
+const DOOR_SECTIONS: Sections = { active: 6, exit: 19.5, residue: 25, end: 27.5 };
 
 export const DOOR: MemoryDef = {
   id: 'door',
@@ -350,7 +351,7 @@ export const DOOR: MemoryDef = {
   ],
   seed: (variant) => {
     const passing = variant === 'passing';
-    const exit = DOOR_SECTIONS.exit;
+    const exit = DOOR_SECTIONS.exit, goes = passing ? 17.5 : exit;
     return {
       tracks: {
         'window.sketch': [[0.6, 0], [3.6, 1]],
@@ -376,10 +377,10 @@ export const DOOR: MemoryDef = {
         'layer:room.opacity': [[0, 1]],
         'layer:door.opacity': [[0, 1]],
         // The room dark, and a door in it open a little: its light dims when they stop outside,
-        // and stays dim (passing: it dims, and comes back). The light goes first, then the dark.
+        // and stays dim (passing: it dims, and comes back). The light goes first; a breath; then the dark.
         'turn.in': [[1.0, 0, 'linear'], [6.0, 1]],
         'turn.beat': passing ? [[9.1, 0], [9.8, 1], [10.1, 1], [10.9, 0]] : [[10.2, 0], [11.3, 1]],
-        'turn.out': passing ? [[17.5, 0, 'linear'], [23, 1]] : [[exit, 0, 'linear'], [exit + 5.5, 1]],
+        'turn.out': [[goes, 0, 'linear'], [goes + 2.75, 0.5, 'hold'], [goes + 3.75, 0.5, 'linear'], [goes + 7.75, 1]],
       },
       markers: [
         { label: 'active', position: DOOR_SECTIONS.active },
@@ -420,7 +421,7 @@ export const DOOR: MemoryDef = {
   opensFrom: 'ghost-door',
   roomDim: 0.55,
   // (Its evening goes after the dark has: the two rise as one.)
-  roomDimOut: 7,
+  roomDimOut: 8,
   // (The light is the gap's, not the drawing's: what is round the door on its own wall stays evening.)
   spill: { light: 1.1, glow: 0.08 },
   describe: (v) => v === 'passing'
@@ -887,7 +888,7 @@ export const ALMOST: MemoryDef = {
  *             seconds still
  *   54-59.3   out (the film's last second and a quarter under it), its edge soft (a sheet rubbed,
  *             not torn); the page again, a breath
- *   59.5-71.5 six strokes of the eraser over the room, a pause before the last; on the wall the
+ *   58.6-72.3 six strokes of the eraser over the room, a pause before the last; on the wall the
  *             drawing goes to a trace of itself, then into the plaster
  *
  * The film has no sound of its own: its sound is two cues made from the same list of marks
@@ -942,7 +943,8 @@ export const THINGS: MemoryDef = {
         // The room is the page (docs/entrances.md): the paper a little before the pencil, ruled as the
         // wall draws. At the end six strokes of the eraser (each 1 of 6.4), and a pause before the last.
         'turn.in': [[0.8, 0, 'linear'], [7.8, 1]],
-        'turn.out': [[S.exit + 5.5, 0, 'linear'], [S.exit + 14.3, 5 / 6.4, 'hold'], [S.exit + 15.2, 5 / 6.4, 'linear'], [S.exit + 17.5, 1]],
+        // (The first two are behind them: sooner over, or it is a stillness with nothing in it.)
+        'turn.out': [[S.exit + 4.6, 0, 'linear'], [S.exit + 7.2, 2 / 6.4, 'linear'], [S.exit + 14.3, 5 / 6.4, 'hold'], [S.exit + 15.2, 5 / 6.4, 'linear'], [S.exit + 18.3, 1]],
         // Back on the wall, the drawing goes to a trace of itself, then into the plaster.
         // (At 0.14 it was gone to the eye a second after the words came back: the cinematic director.)
         'layer:scene.opacity': [[0, 1], [S.exit + 7, 1], [S.exit + 14.5, 0.4], [S.end - 1.5, 0.28], [S.end, 0]],
@@ -1034,14 +1036,14 @@ export const THINGS: MemoryDef = {
  *   8.6-12.8  carried in, as their shadows begin to come closer
  *   30.5-35.1 out as its light goes (the film's last second under it); the chair's lamp comes back
  *             as the film's light goes, its shadow alone on the wall again
- *   34.5-39.8 the shade goes back the way it came, draining into the chair's shadow (held a breath
+ *   35.5-40.8 the shade goes back the way it came, draining into the chair's shadow (held a breath
  *             round it), and the room's light comes back
- *   39.8-43.9 last, the chair's shadow slides down the wall and home under the chair
+ *   40.8-44.9 last, the chair's shadow slides down the wall and home under the chair
  *
  * Its sound: a low room tone from the start (sound before the image), then the film's own mix (the
  * approved takes: scripts/memory-vii/room-sound.sh).
  */
-export const SHADOWS_SECTIONS: Sections = { active: 7.0, exit: 30.5, residue: 37.5, end: 44.0 };
+export const SHADOWS_SECTIONS: Sections = { active: 7.0, exit: 30.5, residue: 38.5, end: 45.0 };
 /** The film: where it begins on the timeline (on the wall, in the gathered shade), and its length (s). */
 export const SHADOWS_AT = 5.5;
 export const SHADOWS_SECONDS = 624 / 24;
@@ -1064,7 +1066,7 @@ export const SHADOWS: MemoryDef = {
         // The shade's reach, on order.py's clocks (tests/memory-defs.test.ts): no pencil, so the two are one.
         'window.sketch': [[1.0, 0, 'linear'], [4.0, 1]],
         // Out from the chair's shadow; going, back into it (order.py), held a breath round it.
-        'window.reveal': [[1.0, 0, 'linear'], [4.0, 1], [S.exit + 4.0, 1, 'linear'], [S.exit + 5.4, 0.45], [S.exit + 6.8, 0.45, 'linear'], [S.exit + 9.3, 0]],
+        'window.reveal': [[1.0, 0, 'linear'], [4.0, 1], [S.exit + 5.0, 1, 'linear'], [S.exit + 6.4, 0.45], [S.exit + 7.8, 0.45, 'linear'], [S.exit + 10.3, 0]],
         'window.presence': [[0, 1]],
         'window.parallax': [[0, 0]],
         'window.wash': [[0, 0, 'hold'], [4.0, 0.35]],
@@ -1077,14 +1079,14 @@ export const SHADOWS: MemoryDef = {
         'light.roomSpill': [[0, 0]],
         // The two of them stand in the room (docs/entrances.md); gone before the chair's shadow goes home.
         'turn.in': [[3.0, 0, 'linear'], [7.0, 1]],
-        'turn.out': [[S.exit + 4.1, 0, 'linear'], [S.exit + 9.4, 1]],
+        'turn.out': [[S.exit + 5.1, 0, 'linear'], [S.exit + 10.4, 1]],
         // Its darkness comes all together, as dusk does (a front of full shade read as damp: the
         // reviews of 2026-11-09), and lifts so as it goes back into the chair's shadow.
-        'layer:scene.opacity': [[0.8, 0], [7.0, 1], [S.exit + 4.0, 1], [S.exit + 5.4, 0.7], [S.exit + 6.8, 0.7], [S.exit + 9.3, 0]],
+        'layer:scene.opacity': [[0.8, 0], [7.0, 1], [S.exit + 5.0, 1], [S.exit + 6.4, 0.7], [S.exit + 7.8, 0.7], [S.exit + 10.3, 0]],
         // The chair's shadow onto the wall, and home again last; its lamp gives way to the film's light.
         // (Evenly up the wall and down it: on one ease, all of the climb went in a second.)
         'room.shadow': [[0.3, 0, 'linear'], [0.9, 0.1, 'linear'], [2.0, 0.48, 'linear'], [4.2, 0.9, 'linear'], [4.7, 0.97, 'linear'], [5.2, 1],
-          [S.exit + 9.3, 1, 'linear'], [S.exit + 9.7, 0.97, 'linear'], [S.exit + 10.2, 0.9, 'linear'], [S.exit + 12.3, 0.48, 'linear'], [S.exit + 13, 0.1, 'linear'], [S.exit + 13.4, 0]],
+          [S.exit + 10.3, 1, 'linear'], [S.exit + 10.7, 0.97, 'linear'], [S.exit + 11.2, 0.9, 'linear'], [S.exit + 13.3, 0.48, 'linear'], [S.exit + 14, 0.1, 'linear'], [S.exit + 14.4, 0]],
         'room.lamp': [[0, 1], [SHADOWS_AT, 1], [SHADOWS_AT + 3, 0.15], [SHADOWS_AT + SHADOWS_BEATS.dark - 0.5, 0.15], [S.exit + 0.5, 1]],
         // (Back sooner than the others: its light has gone out, and the chair's comes back over it.)
         ...wayInAndBack({ from: 1.0, turned: 7.0, takes: 8.6, opens: 9.7, covers: 12.8, exit: S.exit, home: 4.6 }),
@@ -1122,7 +1124,7 @@ export const SHADOWS: MemoryDef = {
   roomDim: 0.6,
   // (Its lamp is the room's own key: it lights the room already.)
   spill: { light: 0, give: 0 },
-  roomDimOut: 9,
+  roomDimOut: 10,
   living: true,
   takesUntil: 14,
   describe: () => "The chair's shadow climbs the wall, and shade gathers round it.",
@@ -1150,14 +1152,14 @@ export const SHADOWS: MemoryDef = {
  * Everything is on the wall the visitor faces (looking away while it forms ends it: App.ts):
  *   0-3       the room goes down to dusk, a cool night in its light (`room.night`); the patch of
  *             wall round the line darkens all together (`layer:scene.opacity`, the order map's G)
- *   2.4-9     three streetlights pass across the whole wall, right to left, slow at its edges and
+ *   2.0-9     three streetlights pass across the whole wall, right to left, slow at its edges and
  *             quick in its middle (`room.street`, src/world/StreetLight.ts): where each crosses the
  *             patch it finds faces in the dark, and leaves a little more of them found
- *             (`window.found`, the order map's B: the faces first); the first passes in silence
+ *             (`window.found`, the order map's B: the faces first); the first, the slowest, passes in silence
  *   6.0       the film begins in what they have found: the two of them side by side
  *   7.4-9     the third streetlight crosses the plaster and goes on inside the picture as the film's
  *             own (its lamp at 7.8)
- *   9.5-13.6  carried in as the passenger looks out of his window, there on the film's next lamp
+ *   9.9-14    carried in, on the cut to the passenger looking out of his window; its lamp finds them there
  *   44-49.3   carried out as the car goes on into the dark
  *   49.6-56.6 the town's lights thin out, the tail lamps fade into the plaster, the car goes
  *   47.9-57.5 the indicator's relay goes on after the picture, heard, never drawn, while the night
@@ -1172,7 +1174,7 @@ export const DRIVE_SECONDS = 1094 / 24;
 /** Its moments (the film's own seconds: scripts/the-drive-home/film.py, mix.sh). */
 export const DRIVE_BEATS = { lamp: 7.8, window: 10.9, lamp2: 13.6, hands: 17.0, vent: 28.1, ventBack: 36.25, indicator: 38.9, town: 40.8, away: 44.0 };
 /** The three streetlights across the wall (memory s): each [start, end]. */
-export const DRIVE_PASSES: [number, number][] = [[2.4, 3.9], [4.6, 6.1], [7.4, 9.0]];
+export const DRIVE_PASSES: [number, number][] = [[2.0, 4.1], [4.6, 6.1], [7.4, 9.0]];
 /** Its sound's level (the film's mix as the artist heard it). */
 const DRIVE_DB = -17;
 
@@ -1219,8 +1221,8 @@ export const DRIVE: MemoryDef = {
         // crosses; its windows' lights thin out, and it goes, with the night, after the tail lamps.
         'turn.in': [[DRIVE_PASSES[0][0], 0, 'linear'], [DRIVE_PASSES[0][1], 1 / 3, 'hold'], [DRIVE_PASSES[1][0], 1 / 3, 'linear'], [DRIVE_PASSES[1][1], 2 / 3, 'hold'], [DRIVE_PASSES[2][0], 2 / 3, 'linear'], [DRIVE_PASSES[2][1], 1]],
         'turn.out': [[S.exit + 5.6, 0, 'linear'], [S.exit + 12.6, 1]],
-        // (All the way in on the film's own lamp: DRIVE_BEATS.lamp2.)
-        ...wayInAndBack({ from: 1.0, turned: 9.0, takes: 9.5, opens: 10.5, covers: DRIVE_BEATS.lamp2, exit: S.exit, home: 5.3 }),
+        // (It opens on the film's own cut, not just before it, and settles as the film's lamp goes over.)
+        ...wayInAndBack({ from: 1.0, turned: 9.0, takes: 9.9, opens: DRIVE_BEATS.window, covers: 14.0, exit: S.exit, home: 5.3 }),
         // Its first frame (the two of them, in the dark) while the faces are found, then as a clock does.
         'scene.film': [[0, 0, 'hold'], [DRIVE_AT, 0, 'linear'], [DRIVE_AT + DRIVE_SECONDS, DRIVE_SECONDS, 'hold']],
       },
@@ -1265,7 +1267,7 @@ export const DRIVE: MemoryDef = {
   describe: () => 'Two men in a car at night, driver and passenger. Neither looks over.',
   // (Only what is seen, in order, at least 3.5 s apart, never what it means.)
   announce: () => [
-    { at: DRIVE_BEATS.window + 0.6, text: 'The passenger looks out of his window.', inside: true },
+    { at: DRIVE_BEATS.window + 0.6, text: 'The passenger looks out of his window.' },
     { at: DRIVE_BEATS.hands, text: 'He rubs his hands together for warmth.' },
     { at: DRIVE_BEATS.vent, text: 'Without looking over, the driver turns the heater vent toward him.' },
     { at: DRIVE_BEATS.ventBack, text: 'The passenger turns it partway back, toward the driver.' },

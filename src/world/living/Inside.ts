@@ -278,7 +278,8 @@ export class Inside {
     // (The painting's own light comes up at its place over the wall's, then it opens out to all
     // there is: the light grows, then the frame. Cinematic review, 2026-10-17.)
     const spread = smooth(0, 0.5, e);
-    const show = reduced ? smooth(0.4, 1, e) : smooth(0.3, 0.7, e);
+    // (Reduced motion: the fade takes the opening's whole time, and the way back's, or most of it went in 0.3 s.)
+    const show = reduced ? smooth(0.68, 1, e) : smooth(0.3, 0.7, e);
     // (The opening out: the timeline gives it its own straight 1.6 s, 8.2–9.8; eased here once.)
     const settle = reduced ? 1 : smooth(0.68, 1, e);
     this.window.spread = spread;

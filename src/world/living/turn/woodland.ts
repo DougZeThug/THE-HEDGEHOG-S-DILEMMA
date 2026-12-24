@@ -34,7 +34,7 @@ vec2 grown( float d, float dab ) {
   float at = d + ( dab - 0.5 ) * 0.9;
   float k = sat( uIn * 2.0 - 1.0 ), line = reach( sat( uIn / 0.5 ) ) - at, paint = reach( k ) - 1.25 * ( 1.0 - k ) - at;
   // Going: the colour drains from the far corners in, the pencil is alone a moment, then plaster.
-  float still = 1.0 - sat( uOut / 0.62 ), left = 6.2 * still + 8.0 * pow( still, 9.0 ) - 1.5;
+  float still = 1.0 - sat( uOut / 0.62 ), left = 6.2 * still + 8.0 * pow( still, 16.0 ) - 1.5;
   return vec2( smoothstep( 0.0, 0.5, line ) * ( 1.0 - smoothstep( 0.76, 1.0, uOut ) ), smoothstep( - 0.05, 0.45, paint ) * ( uOut > 0.0 ? smoothstep( 0.0, 0.32, left - at ) : 1.0 ) );
 }
 

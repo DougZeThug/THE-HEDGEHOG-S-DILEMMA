@@ -694,9 +694,10 @@ export class App {
     if (!l) return;
     // What the picture is, for a screen reader (not shown: the captions are for sounds).
     if (s === 'active') this.say(l.memory.prepared.def.describe(l.memory.prepared.variant));
-    // Letting go early: the room's own light comes back with it (over about 4 s; Memory VII's
-    // keeps the room down while its shade goes back into the wall: `roomDimOut`).
-    if (s === 'withdrawing' && l.memory.prepared.def.roomDim) this.lighting.dimToChair(l.memory.prepared.def.roomDim, l.memory.prepared.def.roomDimOut ?? 4, this.time);
+    // The room's own light comes back as it goes: about 4 s, or as long as its own way back takes
+    // (`roomDimOut`); let go early, with the last of it, not that long after.
+    const { roomDim, roomDimOut = 4 } = l.memory.prepared.def, early = l.memory.controller.goesEarlyIn;
+    if (s === 'withdrawing' && roomDim) this.lighting.dimToChair(roomDim, early === null ? roomDimOut : Math.min(roomDimOut, Math.max(4, early + 2)), this.time);
     // The room comes back as the memory lets go (issued now, never precomputed; sooner where the room has begun to: `turnRoom`).
     if (s === 'residue' || s === 'complete') this.unhush(l);
 

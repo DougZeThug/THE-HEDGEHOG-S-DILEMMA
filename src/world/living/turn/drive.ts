@@ -50,8 +50,8 @@ vec3 outside( vec3 ray, vec3 glass ) {
   if ( max( length( dx ), length( dy ) ) > 0.2 ) dx = dy = vec2( 0.001 );
   vec3 town = textureGrad( uTown, vec2( q.x, clamp( q.y, 0.01, 0.99 ) ), dx, dy ).rgb;
   float on = left_( 2, 0.0 ) * step( 0.0, q.y );
-  // (They thin out, one and then another.)
-  on *= smoothstep( 0.0, 0.08, noise( vec2( q.x * 0.9, 0.7 ) ) + 0.12 - 1.35 * smoothstep( 0.0, 0.55, uOut ) );
+  // (They thin out, one and then another. The noise is mostly middling: spread, or most go at once.)
+  on *= smoothstep( 0.0, 0.08, sat( 0.5 + 2.4 * ( noise( vec2( q.x * 4.0, 0.9 ) ) - 0.5 ) ) + 0.08 - 1.16 * sat( ( uOut - 0.05 ) / 0.33 ) );
   vec3 c = mix( glass, LAND, town.b );
   c = mix( c, vec3( 0.36, 0.25, 0.18 ), town.g * on );
   return mix( c, AMBER * 1.04, town.r * on );

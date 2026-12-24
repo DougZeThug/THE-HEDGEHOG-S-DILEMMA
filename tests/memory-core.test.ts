@@ -258,6 +258,20 @@ describe('the playback controller: one clock, a clear lifecycle', () => {
     expect(fadeOf(true, 'depart', 3)).toBe('release interrupt 0.30'); // a hard release is not slowed
   });
 
+  it('says how long it still takes when let go early, so the room lights again with it; going as written, it says nothing', () => {
+    const leaving = (at: number) => {
+      const { c } = controller();
+      c.start();
+      run(c, at);
+      expect(c.goesEarlyIn).toBe(null);
+      c.release('look-away');
+      return c.goesEarlyIn;
+    };
+    expect(leaving(3)).toBeGreaterThanOrEqual(1.2);
+    expect(leaving(3)).toBeLessThan(8);
+    expect(leaving(27)).toBe(null);
+  });
+
   it('can be interrupted from every state, and a hard release ends it at once', () => {
     for (const at of [0.5, 7, 17, 21]) {
       const { c } = controller();

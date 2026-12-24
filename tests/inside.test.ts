@@ -183,6 +183,17 @@ describe('inside a living memory', () => {
     expect(rig.pos.z).toBeCloseTo(start.z, 6);
   });
 
+  it('reduced motion: the picture fades over the whole of the opening, and over the whole of the way back', () => {
+    const { inside, step, imm } = setup();
+    inside.begin(4, true);
+    // (scene.immerse: 0.68 to 1 is the opening, 3 to 4.5 s of it; below that it is a second at most.)
+    const shown = (e: number) => (step(e), imm.u.uShow.value);
+    expect(shown(0.68)).toBe(0);
+    expect(shown(0.84)).toBeCloseTo(0.5, 2);
+    expect(shown(1)).toBe(1);
+    expect(shown(0.84)).toBeCloseTo(0.5, 2);
+  });
+
   it("a tap's turn still under way when the memory takes the view stops there, carried or not", () => {
     // (Under reduced motion it survived the lock and, once control was handed back, eased the view
     // toward the old tap.)
