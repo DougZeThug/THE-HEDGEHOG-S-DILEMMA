@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { PHRASES } from '../src/content/phrases';
 import { layoutPhrases, overlaps, surfaceSize, RESERVED, SurfaceLayout, drawingSpots, type Placement } from '../src/world/layout';
-import { DRAWINGS } from '../src/content/drawings';
+import { readFileSync } from 'node:fs';
+import { DRAWINGS, DRAWING_BY_ID } from '../src/content/drawings';
 import { Rng } from '../src/core/rng';
 
 // Approximate text metrics (the browser uses real font measurement).
@@ -37,6 +38,21 @@ describe('wall layout', () => {
     for (const [id, pl] of m) {
       if (PHRASES.find((p) => p.id === id)?.at) continue;
       for (const r of RESERVED[pl.surface] ?? []) expect(overlaps(pl, r, 0), id).toBe(false);
+    }
+  });
+  it('keeps the door\'s line its place under the drawn door, clear of the painting there, and nothing within reach of it', () => {
+    const door = drawingSpots(DRAWINGS).get('ghost-door')!;
+    // The painting that opens from the door lies on it, by the door it has itself (App.playMemory).
+    const { register, size } = JSON.parse(readFileSync('public/memories/door/manifest.json', 'utf8'));
+    const foot = door.v - ((register.y + size[1] / 2) * DRAWING_BY_ID.get('ghost-door')!.size[1]) / register.h;
+    for (const seed of [4242, 1, 2, 3, 4, 5, 6, 7]) {
+      const { placements } = layoutPhrases(PHRASES, measure, seed, drawingSpots(DRAWINGS).values());
+      const line = placements.get('door-open')!;
+      expect(line.surface).toBe('south');
+      expect(Math.abs(line.u - door.u)).toBeLessThan(0.1);
+      expect(line.v + 0.21 / 2).toBeLessThan(foot);
+      expect(line.v + 0.21 / 2).toBeGreaterThan(door.v - door.h / 2 - 0.25);
+      for (const [id, q] of placements) if (id !== 'door-open' && q.surface === 'south') expect(overlaps(line, q, 0.1), id).toBe(false);
     }
   });
   it('is deterministic', () => {
@@ -144,10 +160,13 @@ describe('a line under another, inside a place on its wall (the line where the p
   });
 
   it('on the walls as laid out: under its line, close, inside the painting’s place, 20 cm from everything but places that give way or wait', () => {
+    // (In several rooms, with different lines on their walls: in any one it is anything from hardly
+    // ever to nearly always, as its lines happen to fall.)
     let written = 0, tried = 0;
+    const rooms = [4242, 1, 2, 3, 4, 5, 6, 7].map((seed) => layoutPhrases(PHRASES, measure, seed, drawingSpots(DRAWINGS).values()));
+    for (const { placements: lay, layout } of rooms) for (const third of [0, 1, 2])
     for (const surface of ['north', 'east', 'south', 'west'] as const)
-      for (let i = 0; i < 15; i++) {
-        const { placements: lay, layout } = layoutPhrases(PHRASES, measure, 4242, drawingSpots(DRAWINGS).values());
+      for (let i = 0; i < 15; i += 2) {
         const size = surfaceSize(surface);
         // The woodland's line, written near where the visitor looks (as WallText.write's `near`).
         const rect = layout.findIn(surface, 0.9, 0.17, [(0.6 + (i / 14) * (size.w - 1.2)) / size.w - 0.08, (0.6 + (i / 14) * (size.w - 1.2)) / size.w + 0.08], [1.1 + (i % 3) * 0.35, 1.6 + (i % 3) * 0.35], 0.03, 200)
@@ -159,19 +178,21 @@ describe('a line under another, inside a place on its wall (the line where the p
         // Some lines are already on the walls (every third), the rest not yet shown; a line with a
         // place of its own (`at`) never moves, and waits, as in WallText.writeWithin.
         const ids = [...lay.keys()];
-        const shownIds = new Set(ids.filter((_, k) => k % 3 === 0));
+        const shownIds = new Set(ids.filter((_, k) => k % 3 === third));
         const shown = ids.filter((id) => shownIds.has(id) && lay.get(id)!.surface === surface).map((id) => lay.get(id)!);
         const unshown = (p: Placement, own: boolean) => ids.some((id) => lay.get(id) === p && !shownIds.has(id) && !!PHRASES.find((x) => x.id === id)?.at === own);
         const movable = (p: Placement) => unshown(p, false), waits = (p: Placement) => unshown(p, true);
         tried++;
         const got = layout.findUnder(anchor, W, H, within, movable, shown, waits);
+        const others = layout.placed.get(surface)!.filter((q) => q !== anchor);
+        layout.remove(anchor);
         if (!got) continue;
         written++;
         expect(under(got.rect, anchor)).toBe(true);
         expect(inside(got.rect, within)).toBe(true);
         expect(overlaps(got.rect, anchor, 0.015)).toBe(false);
         for (const q of shown) expect(overlaps(got.rect, q, 0.2)).toBe(false);
-        for (const q of layout.placed.get(surface)!) if (q !== anchor && !got.displaced.includes(q) && !got.waiting.includes(q)) expect(overlaps(got.rect, q, 0.2)).toBe(false);
+        for (const q of others) if (!got.displaced.includes(q) && !got.waiting.includes(q)) expect(overlaps(got.rect, q, 0.2)).toBe(false);
         for (const q of got.displaced) expect(movable(q)).toBe(true);
         for (const q of got.waiting) expect(waits(q) && !overlaps(got.rect, q, 0.015)).toBe(true);
       }

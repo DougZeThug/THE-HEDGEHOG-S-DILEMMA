@@ -98,6 +98,10 @@ export class MemoryPlaybackController {
   get position(): number {
     return this.pos;
   }
+  /** Let go before its own end: the seconds until all of it has gone. Null while it plays, or once it goes as written. */
+  get goesEarlyIn(): number | null {
+    return this.leave?.mode === 'interrupt' ? this.leave.all ?? this.leave.seconds : null;
+  }
   /** What it was composed with (the intensity's presence, reduced motion). */
   get weights(): Weights {
     return this.o.weights;
@@ -154,7 +158,8 @@ export class MemoryPlaybackController {
     const slower = this.o.reduced ? 1.6 : 1;
     const going = this.mode === 'natural' ? dissolve : this.o.exit;
     // (A natural going is never hard: hard forces 'interrupt'.)
-    this.leave = { mode: this.mode, seconds: (hard ? 0.3 : going) * slower };
+    const seconds = (hard ? 0.3 : going) * slower;
+    this.leave = { mode: this.mode, seconds, all: seconds + (hard ? 0 : this.o.tail) };
     // The sound goes with the picture: under reduced motion the picture's withdrawal is slower, and so is its fade.
     this.o.audio?.release(this.mode, hard ? 0.3 : going * slower, !hard);
     this.set('withdrawing');

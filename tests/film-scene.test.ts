@@ -72,6 +72,23 @@ const make = () => {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('a film as a living memory', () => {
+  it('the phone turned round: drawn for the new shape at once, though its frame is the same', () => {
+    const { scene } = make();
+    const at = () => scene.update(gl, { 'scene.film': 3 }, { view, aspect: 1 });
+    at();
+    scene.sendAgain();
+    at();
+    expect(at()).toBe(false);
+    scene.fit('low', { width: 1266, height: 585 });
+    expect([scene.target.width, scene.target.height]).toEqual([1266, 585]);
+    expect(at()).toBe(true);
+    scene.fit('low', { width: 1266, height: 585 });
+    expect(at()).toBe(false);
+    // (Never finer than it needs to be: its long side has a most.)
+    scene.fit('low', { width: 1170, height: 2532 });
+    expect([scene.target.width, scene.target.height]).toEqual([591, 1280]);
+  });
+
   it('shows the frame the timeline asks for, clamped to the film', () => {
     const { scene } = make();
     expect(scene.frameAt({ 'scene.film': 0 })).toBe(0);
@@ -388,14 +405,16 @@ describe('a film as a living memory', () => {
 
 describe('Almost on its timeline', () => {
   const seed = ALMOST.seed('film');
-  it('the film holds its first frame until the visitor is inside, then runs at one second a second', () => {
+  it('the film holds its first frame until its opening is well on its way, then runs at one second a second', () => {
     const keys = seed.tracks['scene.film'] as [number, number, string?][];
     expect(keys.find(([t]) => t === FILM_AT)?.[1]).toBe(0);
     expect(keys.find(([t]) => t === FILM_AT + FILM_SECONDS)?.[1]).toBe(FILM_SECONDS);
-    // Inside by then: fully immersed from 9.8 s.
+    // It begins in the opening (nothing in the room holds still while they are carried), and they are
+    // all the way in before he notices the fold.
     const imm = seed.tracks['scene.immerse'] as [number, number][];
-    const full = imm.find(([, v]) => v === 1)!;
-    expect(full[0]).toBeLessThan(FILM_AT);
+    const opens = imm.find(([, v]) => v === 0.68)![0], full = imm.find(([, v]) => v === 1)![0];
+    expect(FILM_AT).toBeGreaterThan((opens + full) / 2);
+    expect(full).toBeLessThan(FILM_AT + FILM_BEATS.notice);
     // Out once the film is all but over, on its held last moments.
     expect(ALMOST_SECTIONS.exit).toBeGreaterThan(FILM_AT + FILM_SECONDS - 1.5);
     expect(ALMOST_SECTIONS.exit).toBeLessThanOrEqual(FILM_AT + FILM_SECONDS);
@@ -465,7 +484,8 @@ describe('Things I Should Have Said on its timeline', () => {
     const begins = imm.find(([, v], i) => v === 0 && imm[i + 1] && imm[i + 1][1] > 0)![0];
     expect(sketch[sketch.length - 1][0]).toBeLessThanOrEqual(begins);
     expect(reveal[reveal.length - 1][0]).toBeLessThanOrEqual(begins);
-    expect(imm.find(([, v]) => v === 1)![0]).toBeLessThan(THINGS_AT);
+    // (it begins as the opening settles: they are in before he goes)
+    expect(imm.find(([, v]) => v === 1)![0]).toBeLessThan(THINGS_AT + THINGS_BEATS.going);
     // out once the film is all but over, on its held empty doorway
     expect(THINGS_SECTIONS.exit).toBeGreaterThan(THINGS_AT + THINGS_SECONDS - 1.5);
     expect(THINGS_SECTIONS.exit).toBeLessThanOrEqual(THINGS_AT + THINGS_SECONDS);

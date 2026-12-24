@@ -22,14 +22,14 @@ on the wall the visitor faces, so everything happens there.
 | Memory s | What happens | Where |
 |---|---|---|
 | 0-3 | The room goes down to dusk (to half its light) with a cool, moon-blue cast; the patch of wall round the line darkens all together. | `room.night`, `Lighting.night`; `roomDim`; `window.reveal` over `order.webp` (G), `layer:scene.opacity` |
-| 2.4-9 | Three streetlights pass. Each is a soft sodium band across the whole wall, right to left (the film's direction), into the corner: slowest in its middle, where the faces are, and quick at its edges (its angle goes evenly, its light along the wall as the tangent), sheared, wider where it falls obliquely. The first passes in silence; tyres on a wet road come under the next two. | `room.street`, `src/world/StreetLight.ts`; cue `music:wall` |
-| 2.4-9 | Where a band crosses the patch, it finds faces in the dark: the picture's values lift in its light. Each pass leaves a little more found, the faces first. | `uBand`, `window.found` over `order.webp` (B), `window.dark` (`src/world/MemoryWindow.ts`) |
+| 2.0-9 | Three streetlights pass. Each is a soft sodium band across the whole wall, right to left (the film's direction), into the corner: slowest in its middle, where the faces are, and quick at its edges (its angle goes evenly, its light along the wall as the tangent), sheared, wider where it falls obliquely. It goes over the ceiling and the floor with it (`docs/bleed.md`). The first, the slowest, passes in silence; tyres on a wet road come under the next two. | `room.street`, `src/world/StreetLight.ts`; cue `music:wall` |
+| 2.0-9 | Where a band crosses the patch, it finds faces in the dark: the picture's values lift in its light. Each pass leaves a little more found, the faces first. | `uBand`, `window.found` over `order.webp` (B), `window.dark` (`src/world/MemoryWindow.ts`) |
 | 6.0 | The film begins in what they have found: the two of them side by side. From here the memory's seconds are the film's. | `scene.film`; cue `music:film` |
 | 7.4-9 | The third streetlight crosses the plaster as the film's own lamp crosses the picture (7.8). | `DRIVE_PASSES` |
-| 10.9-13.6 | Carried in as the passenger looks out of his window, arriving on the film's next lamp. | `scene.immerse`; manifest `edge: "shade"` |
-| 13.6-44 | The film. On an upright phone the view follows each shot's subject, held across its cuts; in the second two-shot it pans slowly from one brother to the other. | `src/memory/living/drive.ts` `uprightAt` |
-| 44-48.5 | Carried out as the car goes on into the dark. | `scene.immerse` |
-| 48.5-52.5 | The tail lamps fade into the plaster with the picture; the room keeps its night until they have gone. | `layer:scene.opacity` |
+| 9.9-14 | Carried in on the cut to the passenger looking out of his window; the film's next lamp (13.6) finds them there. | `scene.immerse`; manifest `edge: "shade"` |
+| 14-44 | The film. On an upright phone the view follows each shot's subject, held across its cuts; in the second two-shot it pans slowly from one brother to the other. | `src/memory/living/drive.ts` `uprightAt` |
+| 44-49.3 | Carried out as the car goes on into the dark. | `scene.immerse` |
+| 45-56 | Its dark draws in from its edges to where the tail lamps are, and they fade into the plaster with it; the room keeps its night until they have gone. | `window.drawn`, `layer:scene.opacity` |
 | 47.9-57.5 | The indicator's relay goes on after the picture has gone, heard, never drawn, while the night lifts under it; then it stops, as when a turn is made. | cue `music:relay`; `room.night`; `roomDimOut` |
 | 57.5 on | The room's light comes back to the visitor first: the key light's aim goes off the chair onto where they are looking (the wall they face, a little over a metre up, or the floor 3 m ahead), over 6 s, holds 4 s, and goes back to the chair by itself over 30 s, after the memory has ended. Nothing is written, nothing is said; a screen reader hears "The light moves a little toward you." | `room.lean`; `App.leanToVisitor`; `Lighting.leanTo` |
 

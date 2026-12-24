@@ -6,6 +6,7 @@ import type { Values } from './types';
  *   emerge                 0 → 1   the memory's entrance (a soft fade so no start ever pops)
  *   dissolve               0 → 1   the mask receding (a natural close)
  *   exit                   1 → 0   a graceful early exit (the visitor turned away)
+ *   back                   0 → 1   the room turning back after it, more slowly
  *   sway:<layer>.<x|y|skew> ±amp   secondary motion: a curtain breathing
  */
 export interface Sway {
@@ -51,10 +52,12 @@ export function lifeEnv(t: number, o: { reduced: boolean; entrance: number; sway
 export interface Leave {
   mode: 'natural' | 'interrupt';
   seconds: number;
+  /** Interrupted: until the whole of it is over (its sound's tail too). The room it had turned takes all of that to turn back. */
+  all?: number;
 }
 
 /** Leaving, `since` seconds after the release. */
 export function leaveEnv(since: number, l: Leave): Values {
   const x = sine(since / l.seconds);
-  return l.mode === 'natural' ? { dissolve: x, exit: 1 } : { dissolve: 0.6 * x, exit: 1 - x };
+  return l.mode === 'natural' ? { dissolve: x, exit: 1 } : { dissolve: 0.6 * x, exit: 1 - x, back: sine((since / (l.all ?? l.seconds) - 0.1) / 0.85) };
 }

@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { CameraRig } from '../src/world/CameraRig';
 import { MemoryWindow } from '../src/world/MemoryWindow';
-import { Immersion } from '../src/world/living/Immersion';
+import { coverQuad, Immersion, projectQuad } from '../src/world/living/Immersion';
 import { Inside } from '../src/world/living/Inside';
+import { ROOM } from '../src/world/layout';
 import type { Post } from '../src/world/Post';
 import type { Room } from '../src/world/Room';
 
@@ -22,8 +23,8 @@ function setup() {
   Object.assign(win.painting, { cx: 0, cy: 0, w: 3.2, h: 1.8 });
   rig.place(0.4, 0, 0.1, -0.05);
   const scene = new THREE.Texture();
-  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean } = {}) =>
-    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall });
+  const step = (immerse: number, o: { leaving?: boolean; reduced?: boolean; dt?: number; approach?: number | undefined; away?: boolean; late?: boolean } = {}) =>
+    inside.step(o.dt ?? 1 / 60, { immerse, focus: [0.5, 0.5], enter: true, away: !!o.away, late: !!o.late, leavingNaturally: !!o.leaving, approach: o.approach ?? 0 }, { aspect: 16 / 9, scene, group: wall, room: ROOM });
   // The way in at its own pace (~9 s): the drawing forms, then they are taken in.
   const goIn = () => {
     for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
@@ -55,6 +56,37 @@ describe('inside a living memory', () => {
     expect(rig.pitch).toBeCloseTo(start.pitch, 6);
   });
 
+  it.each([[1], [0]])('the picture opens on one curve and closes on it: no frame of it is a jump (the room turned: %i)', (turned) => {
+    const { rig, inside } = setup();
+    inside.begin(1);
+    const wall = new THREE.Group(), picture = new THREE.Object3D(), scene = new THREE.Texture();
+    wall.position.set(0, 1.8, -3.2);
+    picture.position.copy(wall.position);
+    picture.scale.set(3.2, 1.8, 1);
+    wall.updateMatrixWorld(true);
+    const four = () => [0, 1, 2, 3].map(() => new THREE.Vector2());
+    let was: THREE.Vector2[] | null = null;
+    /** How far its corners went on the screen in this frame (the picture as the room is drawn: through the lens as it is now). */
+    const frame = (immerse: number, approach: number, leaving = false) => {
+      rig.camera.updateProjectionMatrix();
+      rig.camera.updateMatrixWorld();
+      inside.step(1 / 30, { immerse, focus: [0.5, 0.5], enter: true, away: false, leavingNaturally: leaving, approach, turned, edge: 'soft' }, { aspect: 16 / 9, scene, group: wall, room: ROOM });
+      rig.camera.updateMatrixWorld();
+      const now = projectQuad(picture, rig.camera, four())!, last = was ?? now;
+      was = now;
+      return Math.max(...now.map((c, i) => c.distanceTo(last[i])));
+    };
+    for (let a = 0; a <= 0.55; a += 0.005) frame(0, a);
+    const smooth = (x: number) => x * x * (3 - 2 * x), N = 110, steps: number[] = [];
+    for (let i = 0; i <= N; i++) steps.push(frame(smooth(i / N), 0.55 + 0.45 * (i / N)));
+    for (let i = 0; i < 30; i++) steps.push(frame(1, 1));
+    // All the way: it covers the view.
+    coverQuad(16 / 9, 3.2 / 1.8).forEach((c, i) => expect(was![i].distanceTo(c)).toBeLessThan(0.03));
+    for (let i = N; i >= 0; i--) steps.push(frame(smooth(i / N), i / N, true));
+    expect(steps.reduce((a, b) => a + b, 0)).toBeGreaterThan(0.4);
+    expect(Math.max(...steps)).toBeLessThan(0.04);
+  });
+
   it('a glance changes nothing; a turn of 30° lets it go, and they keep their turn', () => {
     const { rig, inside, step, goIn } = setup();
     inside.begin(2);
@@ -68,13 +100,79 @@ describe('inside a living memory', () => {
       out = step(1, { approach: 1 });
     }
     expect(out).toBe('leave');
-    // The memory reverses (its exit envelope takes `immerse` down); control comes back half-way.
+    // The memory reverses (its exit envelope takes `immerse` down); control comes back once the
+    // picture is within its own edge again, and their view comes round the way they turned: no frame of it a snap.
     const yawInside = rig.yaw;
     let e = 1;
     while (inside.locked && e > 0) step((e -= 0.05), { approach: e });
     expect(inside.locked).toBe(false);
     expect(e).toBeGreaterThan(0.3);
+    let most = 0;
+    for (let i = 0; i < 80; i++) {
+      const was = rig.yaw;
+      step((e = Math.max(0, e - 0.01)), { approach: e });
+      most = Math.max(most, Math.abs(rig.yaw - was));
+    }
     expect(rig.yaw).toBeLessThan(yawInside - 0.4);
+    expect(most).toBeLessThan(0.03);
+  });
+
+  it('a turn while it is still opening sends it back to its wall, and the memory goes on: it does not leave', () => {
+    const { rig, inside, step } = setup();
+    inside.begin(2);
+    for (let a = 0; a <= 0.55; a += 0.01) step(0, { approach: a, dt: 0.1 });
+    let t = 0;
+    for (; inside.open < 0.3; t += 1 / 30) step(Math.min(1, t / 4), { approach: 0.55, dt: 1 / 30 });
+    const said: (string | null)[] = [], opens: number[] = [];
+    for (let i = 0; i < 12; i++) inside.look(40, 0);
+    for (let i = 0; i < 100; i++, t += 1 / 30) {
+      said.push(step(Math.min(1, t / 4), { approach: 1, dt: 1 / 30 }));
+      opens.push(inside.open);
+    }
+    expect(said.every((x) => x === null)).toBe(true);
+    // Back on its wall for good, slowly, never in one frame; and they are free, turned the way they turned.
+    expect(inside.open).toBe(0);
+    expect(Math.max(...opens.map((x, i) => (i ? opens[i - 1] - x : 0)))).toBeLessThan(0.05);
+    expect(inside.locked).toBe(false);
+    expect(rig.yaw).toBeLessThan(-0.4);
+    for (let i = 0; i < 30; i++) expect(step(1, { approach: 1, dt: 0.1 })).toBeNull();
+    expect(inside.open).toBe(0);
+  });
+
+  it('looking elsewhere when it would take them, they are taken if they turn to it soon after; not at a glance, and not once it is too late', () => {
+    const late = (looks: (t: number) => boolean, walks = false) => {
+      const { rig, inside, step } = setup();
+      inside.begin(8);
+      // (One who walks had looked at it while the drawing formed, and been drifted toward it.)
+      for (let a = 0; a <= 0.44; a += 0.01) step(0, { approach: a, away: !walks, dt: 0.1 });
+      const opens: number[] = [];
+      let moved = 0;
+      for (let t = 0; t < 8; t += 1 / 30) {
+        const was = rig.pos.clone(), walking = walks && t > 0.3 && t < 1.9;
+        if (walking) {
+          rig.keys.add('KeyD');
+          rig.place(was.x + 1 / 30, was.z, rig.yaw, rig.pitch);
+        } else rig.keys.clear();
+        const from = rig.pos.clone();
+        step(Math.min(1, t / 4), { approach: Math.min(1, 0.44 + t / 9), away: !looks(t), late: looks(t) && t < 5, dt: 1 / 30 });
+        opens.push(inside.open);
+        moved = Math.max(moved, rig.pos.distanceTo(from));
+      }
+      return { rig, inside, moved, most: Math.max(...opens.map((x, i) => (i ? x - opens[i - 1] : 0))) };
+    };
+    const soon = late((t) => t > 2.5);
+    expect(soon.inside.entered).toBe(true);
+    expect(soon.inside.open).toBeCloseTo(1, 6);
+    expect(soon.most).toBeLessThan(0.05);
+    // Square to the wall, as the others are.
+    expect(soon.rig.yaw).toBeCloseTo(0, 5);
+    // Someone who walked meanwhile is taken from where they are now, not from where the drift had left them.
+    const walked = late((t) => t > 2.5, true);
+    expect(walked.inside.entered).toBe(true);
+    expect(walked.moved).toBeLessThan(0.05);
+    expect(late((t) => t > 2.5 && t < 2.9).inside.entered).toBe(false);
+    expect(late((t) => t > 5.2).inside.entered).toBe(false);
+    expect(late(() => false).inside.entered).toBe(false);
   });
 
   it('a long frame cannot swallow a turn', () => {
@@ -96,6 +194,37 @@ describe('inside a living memory', () => {
     step(0, { leaving: true });
     expect(inside.locked).toBe(false);
     expect(rig.pos.z).toBeCloseTo(start.z, 6);
+  });
+
+  it('reduced motion: the picture fades over the whole of the opening, and over the whole of the way back', () => {
+    const { inside, step, imm } = setup();
+    inside.begin(4, true);
+    // (scene.immerse: 0.68 to 1 is the opening, 3 to 4.5 s of it; below that it is a second at most.)
+    const shown = (e: number) => (step(e), imm.u.uShow.value);
+    expect(shown(0.68)).toBe(0);
+    expect(shown(0.84)).toBeCloseTo(0.5, 2);
+    expect(shown(1)).toBe(1);
+    expect(shown(0.84)).toBeCloseTo(0.5, 2);
+  });
+
+  it('reduced motion switched on inside: they are put back at once, behind the picture, which then only fades', () => {
+    const { rig, inside, step, goIn, imm } = setup();
+    inside.begin(4);
+    const start = { x: rig.pos.x, z: rig.pos.z, yaw: rig.yaw };
+    goIn();
+    expect(rig.pos.z).toBeLessThan(start.z - 0.5);
+    inside.still();
+    step(1, { approach: 1 });
+    expect(rig.pos.z).toBeCloseTo(start.z, 6);
+    // Still all there is, and still the memory's.
+    expect([imm.u.uShow.value, inside.locked]).toEqual([1, true]);
+    for (let e = 1; e >= 0.68; e -= 0.04) {
+      step(e, { approach: e, leaving: true });
+      expect(rig.pos.z).toBeCloseTo(start.z, 6);
+    }
+    step(0, { leaving: true });
+    expect(inside.locked).toBe(false);
+    expect([rig.pos.x, rig.pos.z, rig.yaw]).toEqual([start.x, start.z, start.yaw]);
   });
 
   it("a tap's turn still under way when the memory takes the view stops there, carried or not", () => {
@@ -251,7 +380,7 @@ function app(o: { reduced?: boolean } = {}) {
     w.rig.enabled = !w.inside.locked;
     w.rig.update(dt || 1 / 60, room, chair);
     w.inside.step(dt, { immerse: clamp((t - 6.2) / 3.6), focus: [0.5, 0.5], held: f.held, enter: true, away: !!f.away, leavingNaturally: false, approach: clamp((t - 1.2) / 9.3) },
-      { aspect: 16 / 9, scene: sceneTex, group });
+      { aspect: 16 / 9, scene: sceneTex, group, room });
   };
   const until = (end: number, f: Parameters<typeof frame>[0] = {}) => {
     let most = 0;

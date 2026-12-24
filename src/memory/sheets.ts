@@ -19,6 +19,8 @@ export const WINDOW: Schema[string] = {
   offsetY: [0, -0.6, 0.6],
   sketch: [0, 0, 1],
   reveal: [0, 0, 1],
+  /** How far its dark has drawn in again (The Drive Home, going). */
+  drawn: [0, 0, 1],
   presence: [1, 0, 1],
   parallax: [1, 0, 1],
   // The room's writing under the painting held washed (with the pencil: src/world/living/wash.ts).
@@ -85,9 +87,21 @@ export const ROOM: Schema[string] = {
   lean: [0, 0, 1],
 };
 
+/**
+ * The room turned into the memory's place (docs/entrances.md; src/world/living/RoomTurn.ts):
+ *   in    how far it has turned (0..1), on its own clock: all there before the picture opens
+ *   out   how far it has turned back (0..1)
+ *   beat  what in it answers a sound (0..1): the curtain's billow, someone stopping outside
+ */
+export const TURN: Schema[string] = {
+  in: [0, 0, 1],
+  out: [0, 0, 1],
+  beat: [0, 0, 1],
+};
+
 /** A memory's objects, given its layers' names (back to front), and the scene if it lives. */
 export function memorySchema(layers: string[], living = false): Schema {
-  const s: Schema = { window: WINDOW, light: LIGHT };
+  const s: Schema = { window: WINDOW, light: LIGHT, turn: TURN };
   for (const l of layers) s[`layer:${l}`] = LAYER;
   if (living) {
     s.scene = SCENE;

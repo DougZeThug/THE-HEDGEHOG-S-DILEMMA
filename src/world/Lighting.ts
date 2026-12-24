@@ -95,6 +95,9 @@ export class Lighting {
   private glowKept = 1;
   private keyKept = 1;
   private mood = 1;
+  /** How far the room's light gives way to a memory's own (0..1): set every frame one plays, eased. */
+  giveWay = 0;
+  private given = 0;
   /**
    * A memory's hold on the chair's shadow (Memory VII, docs/shadows.md): the room's one cast shadow
    * is the first thing to move, and the shadow puppet's lamp is the room's own key. `amount` 0 is
@@ -177,6 +180,7 @@ export class Lighting {
   cancelDim() {
     this.dimming = null;
     this.mood = 1;
+    this.giveWay = this.given = 0;
     this.night = this.nightHeld = 0;
     this.cancelLean();
   }
@@ -204,7 +208,7 @@ export class Lighting {
 
   /** The room's light, apart from the key, as a fraction of itself (for tests). */
   get roomLight() {
-    return this.mood;
+    return Math.min(this.mood, 1 - this.given);
   }
 
   /** How much of the lit room there is (the opening's hold and the dim): the look belongs to it. */
@@ -249,6 +253,10 @@ export class Lighting {
       }
     }
     this.mood = mood;
+    this.given = approach(this.given, clamp(this.giveWay), dt, 0.6);
+    // (The lower of the two: a memory that dims the room itself is not dimmed twice. And only the
+    // light gives way: the look, which goes with the lit room, stays with it.)
+    const level = this.roomLight, left = mood > 0 ? level / mood : 1;
     // (Eased, so a dim that replaces a recoil's never snaps the chair's glow or key back in a frame.)
     this.glowKept = approach(this.glowKept, glowKept, dt, 0.25);
     this.keyKept = approach(this.keyKept, keyKept, dt, 0.25);
@@ -308,17 +316,17 @@ export class Lighting {
     // the opening holds it dark, so its ramp keeps the opening's curve).
     const asLit = (m: number, by: number) => 1 + (m - 1) * by;
     this.area.color.copy(sky);
-    this.area.intensity = AREA * I * sc.area * mood * asLit(L.area, mood);
+    this.area.intensity = AREA * I * sc.area * level * asLit(L.area, mood);
     this.key.color.copy(col);
     this.key.intensity = KEY * I * (1 + c.extraCold * 0.4) * sc.key * as(L.key) * this.keyKept;
     this.key.angle = sc.cone * as(L.cone);
     this.hemi.color.copy(col).lerp(this.white, 0.4);
-    this.hemi.intensity = HEMI * (0.75 + 0.25 * I) * sc.hemi * mood * (1 - room) ** 2;
+    this.hemi.intensity = HEMI * (0.75 + 0.25 * I) * sc.hemi * level * (1 - room) ** 2;
     // The bounced light belongs to the lit room and goes down with it: in a dim the key still lights
     // the chair, but the room is let go. (A recoil in the chair takes the key's light from the chair
     // and leaves the room as it is: `keyKept` is not in it.)
-    this.fromKey.copy(col).lerp(this.white, 0.2).multiplyScalar(L.bounce * KEY * I * sc.key * L.key * lit);
-    this.fromPanel.copy(sky).lerp(this.white, 0.2).multiplyScalar(L.bounce * AREA * I * L.area * lit);
+    this.fromKey.copy(col).lerp(this.white, 0.2).multiplyScalar(L.bounce * KEY * I * sc.key * L.key * lit * left);
+    this.fromPanel.copy(sky).lerp(this.white, 0.2).multiplyScalar(L.bounce * AREA * I * L.area * lit * left);
     this.glow.intensity = (0.1 + c.glow * 0.7 + c.extraWarm * 1.2) * sc.glow * as(L.glow) * this.glowKept;
 
     // The shadow drifts: the key light orbits the chair a little, the visible panel does not.
@@ -436,7 +444,7 @@ export class Lighting {
 
   /** How much of the room's usual panel (area) light there is now (1 = as the room has it). */
   get panelLevel() {
-    return Math.min(1, this.score.area * this.mood);
+    return Math.min(1, this.score.area * this.roomLight);
   }
 
   /**

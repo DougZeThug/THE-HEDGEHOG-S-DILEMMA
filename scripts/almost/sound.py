@@ -1,15 +1,15 @@
 """The soundtrack of "Almost": the kitchen at night, and the small sounds of felt on wood.
 
     python3 scripts/almost/sound.py OUT.wav [--takes audition/almost] [--seconds S]
-                                    [--stems DIR] [--publish DIR] [--tail 9]
+                                    [--stems DIR] [--publish DIR] [--tail 17.4]
 
 `--stems` also writes the two sounds the white room plays (src/memory/defs.ts, ALMOST's cues), at
 the same levels as the film's mix; `--publish` writes them as the room's MP3s, with
 `almost-sound.json` (what they were made from):
 - `almost-kitchen`: the room (the fridge and the clock). It starts at KITCHEN_AT on the memory's
-  timeline, FILM_AT - KITCHEN_AT before the film's first frame, heard through the wall (muffled)
-  until the picture opens, and runs `--tail` seconds past its last, as the picture goes back into
-  the wall.
+  timeline, FILM_AT - KITCHEN_AT before the film's first frame, heard through the wall (muffled),
+  nearer as the lamp comes on, open as the picture opens; and runs `--tail` seconds past its last,
+  going back behind the wall with the picture and dying away as the set is taken down.
 - `almost-film`: the figures' sounds, from the film's first frame.
 
 No music and no voices. The layers:
@@ -41,13 +41,17 @@ import xsheet  # noqa: E402
 
 SR = 48000
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-KITCHEN_FADE = 2.5   # s: the kitchen's own fade at its end
+KITCHEN_FADE = 9.0   # s: the kitchen's own fade at its end, under the paper coming down
 # Where the kitchen and the film begin on the memory's timeline (src/memory/defs.ts, ALMOST's
 # markers `music:kitchen` and `music:film`: tests/memory-defs.test.ts holds them equal). The film's
 # own mix is the white room's two sounds as they fall under it, the clock's ticks on the same
 # seconds.
 KITCHEN_AT = 0.6
-FILM_AT = 10.3
+FILM_AT = 15.3
+# How near the kitchen is, on the memory's timeline: (s, Hz) points of its lowpass's corner, evenly in
+# pitch between them. Through the plaster; as the lamp comes on, in the room; as the picture opens, all
+# of it; and back behind the wall as they are carried home (defs.ts: `turn.in`, `scene.immerse`).
+NEARNESS = ((7.8, 500.0), (10.8, 1800.0), (13.0, 1800.0), (17.4, 20000.0), (42.5, 20000.0), (47.8, 1800.0), (52.0, 500.0))
 # The levels (dBFS on the film's mix): the fridge by what is heard of it (A-weighted), the clock's
 # peak, the figures' layer against the takes' levels below, and the startle's loudness at its height
 # (momentary LUFS): the sound designer's review, 2026-10-20. Stand-ins until the artist has listened.
@@ -330,7 +334,7 @@ def main():
     # (Made long enough for the white room's copy too: `lead` before the film, `tail` after it. The
     # film's own mix is the part of it under the film.)
     lead = FILM_AT - KITCHEN_AT
-    tail = float(opt.get('tail', 9.0))
+    tail = float(opt.get('tail', 17.4))
     nl, nt = int(lead * SR), int(tail * SR)
     N = nl + n + nt
     ir = small_room(rng)
@@ -449,14 +453,15 @@ def main():
               'tick_to_nearest_move_s': round(gap, 3)}
     if 'stems' in opt or 'publish' in opt:
         # The white room's two: the same levels as the film's mix, unfaded (the cues fade them). The
-        # kitchen is heard through the wall at first: muffled until the picture opens (5.0 s on the
-        # memory's timeline), open by the time the visitor is inside (9.8 s).
+        # kitchen is heard through the wall at first, and again as it goes (NEARNESS).
         kitchen = room_all * scale
-        head = int(12 * SR)
-        swept = lowpass_sweep(kitchen[:head], lambda t: _through_wall(t + KITCHEN_AT))
+        opened, closes = (int((next(t for t, hz in NEARNESS if hz >= 20000.0) - KITCHEN_AT) * SR), int((max(t for t, hz in NEARNESS if hz >= 20000.0) - KITCHEN_AT) * SR))
         x = int(0.01 * SR)
-        swept[-x:] = swept[-x:] * np.linspace(1, 0, x)[:, None] + kitchen[head - x:head] * np.linspace(0, 1, x)[:, None]
-        kitchen = np.concatenate([swept, kitchen[head:]])
+        come = lowpass_sweep(kitchen[:opened], lambda t: _through_wall(t + KITCHEN_AT))
+        come[-x:] = come[-x:] * np.linspace(1, 0, x)[:, None] + kitchen[opened - x:opened] * np.linspace(0, 1, x)[:, None]
+        go = lowpass_sweep(kitchen[closes:], lambda t: _through_wall(t + closes / SR + KITCHEN_AT))
+        go[:x] = go[:x] * np.linspace(0, 1, x)[:, None] + kitchen[closes:closes + x] * np.linspace(1, 0, x)[:, None]
+        kitchen = np.concatenate([come, kitchen[opened:closes], go])
         film = near * scale
         e = int(0.01 * SR)
         for x in (kitchen, film):
@@ -500,10 +505,9 @@ def _begins_beat(tr, frame):
 
 
 def _through_wall(t):
-    """The corner of the kitchen's lowpass at memory time `t`: 500 Hz through the plaster, opening
-    (evenly in pitch) from 5.0 s to 9.8 s."""
-    k = min(1.0, max(0.0, (t - 5.0) / 4.8))
-    return 500.0 * (20000.0 / 500.0) ** k
+    """The corner of the kitchen's lowpass at memory time `t` (NEARNESS)."""
+    at, hz = zip(*NEARNESS)
+    return float(np.exp(np.interp(t, at, np.log(hz))))
 
 
 def sha256(path):

@@ -41,6 +41,8 @@ await page.evaluate(() => {
   if (b && !b.hidden) b.click();
 });
 await page.waitForFunction(() => window.__hedgehog.score.stage === 'done', null, { timeout: 120000 });
+// At its full size, however slow this machine is (src/App.ts, `easing`).
+await page.evaluate(() => { const e = window.__hedgehog.easing; if (e) e.on = false; });
 await page.evaluate(async ({ stay, wall, near, at }) => {
   const a = window.__hedgehog;
   if (wall) a.text.write({ key: 'memory:more-minutes', text: 'five more minutes', hand: 'pencil', size: 's', surface: wall, near: { u: near[0], v: near[1] }, purpose: 'recall', ttl: 0, now: a.time, source: 'more-minutes', start: false }), a.text.writeOn('memory:more-minutes', { instant: true });
@@ -80,7 +82,7 @@ await page.evaluate(() => {
     requestAnimationFrame(probe);
   };
   requestAnimationFrame(probe);
-  a.heldAt(41.3);
+  a.heldAt(56);
   a.heldAt(null);
 });
 await page.waitForFunction(() => !window.__hedgehog.living, null, { timeout: 240000 });

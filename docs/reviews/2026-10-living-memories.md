@@ -244,7 +244,7 @@ Evaluated by the creative director, cinematic director and sound designer (QA in
 
 | Question | Artist chose |
 |---|---|
-| The door formed above the unfinished "I wanted you to", reading as its ending | **It opens from the room's own drawn door** (`ghost-door`, south wall, since the visit began): the painted door registers onto the drawing's lines; its line is written beside it, and looking at the drawing counts as reading it. |
+| The door formed above the unfinished "I wanted you to", reading as its ending | **It opens from the room's own drawn door** (`ghost-door`, south wall, since the visit began): the painted door registers onto the drawing's lines; its line is written beside it, and looking at the drawing counts as reading it. (December 2026: it hardly ever was, the wall there being full by then. Its place under the door is now kept from the start: `2026-12-bleed.md`.) |
 | Which door first | **The steps stop outside first** (the artist's original wording); passing is the revisit. |
 | An arc across the visit (company → solitude → absence) | **Kept**: cereal only early and never after another memory; the bedroom answers the room's long dark silence; the door only after another memory. |
 

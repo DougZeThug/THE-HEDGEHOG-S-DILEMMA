@@ -116,7 +116,9 @@ const FRAG = /* glsl */ `
       vec2 o = texture2D(uOrder, P).rg;
       sketchMask = clamp((uSketch / 1.25 - o.r) / 0.012 + 0.5, 0.0, 1.0);
       float g = o.g + (n2 - 0.5) * 0.05;
-      colourMask = smoothstep(g - 0.08, g + 0.08, uReveal / 1.25);
+      // (A shade gathers and goes as a pool does, with no line to it.)
+      float wide = uFeather > 0.0 ? 0.3 : 0.08, come = mix(uReveal / 1.25, uReveal / 1.25 * 1.6 - 0.3, step(1e-4, uFeather));
+      colourMask = smoothstep(g - wide, g + wide, come);
     }
     // Opened across the plaster, the whole of it is found (its edge is the quad's ragged edge;
     // one drawn in order has its order for an edge).
@@ -309,6 +311,8 @@ export class MemoryWindow {
    */
   private living: { crop: [number, number, number, number]; size: [number, number]; order?: THREE.Texture | null } | null = null;
   spread = 0;
+  /** How much of its colour is left in the plaster (its pencil stays), where the room becomes its place (0..1: src/App.ts). */
+  left = 1;
   /** Where the whole painting is on its wall (group metres), as last placed. */
   readonly painting = { cx: 0, cy: 0, w: 0, h: 0 };
   /** Where the painting is on its wall now (group metres), and its scale from painting metres. */
@@ -374,6 +378,7 @@ export class MemoryWindow {
     this.living = o;
     this.u.uFeather.value = o?.feather ?? 0;
     this.spread = 0;
+    this.left = 1;
     this.u.uSoftReserve.value = o ? 1 : 0;
     this.u.uSunk.value = o || under ? SUNK : 1;
     this.u.uUnder.value = !o && under ? 1 : 0;
@@ -396,6 +401,11 @@ export class MemoryWindow {
   /** Where the painting is on its wall now (centre and size, in its writing group's metres). */
   get rect(): { cx: number; cy: number; w: number; h: number } {
     return this.living ? this.painting : { cx: this.mesh.position.x, cy: this.mesh.position.y, w: this.mesh.scale.x, h: this.mesh.scale.y };
+  }
+
+  /** The memory's own light now (linear, its strength in it). */
+  get light(): THREE.Vector3 {
+    return this.kelvinRgb;
   }
 
   /** The tiling noise its mask uses (shared: the living scene and the immersion use it too). */
@@ -499,7 +509,7 @@ export class MemoryWindow {
     for (let i = 0; i < SLOTS; i++) {
       const l = this.layers[i];
       const key = `layer:${l?.name}.`;
-      opac[i] = l ? v(key + 'opacity', 1) : 0;
+      opac[i] = l ? v(key + 'opacity', 1) * (l.kind === 'sketch' ? 1 : this.left) : 0;
       if (l && !L) shift[i].set(-v(key + 'x', 0) / w, -v(key + 'y', 0) / h);
       else shift[i].set(0, 0);
       skew[i] = l && !L ? -(v(key + 'skew', 0) * scale) / w : 0;

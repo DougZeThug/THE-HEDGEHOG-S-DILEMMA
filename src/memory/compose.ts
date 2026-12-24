@@ -8,6 +8,7 @@ import type { Values } from './types';
  *
  *   opacity   = base × emerge × exit × presence
  *   reveal    = base × (1 − dissolve / 0.7)               (the light recedes, taking the colour)
+ *             × (1 − drawn × motion)                 (The Drive Home's dark, drawing in as it goes)
  *   sketch    = base × (1 − (dissolve − 0.65) / 0.35)     (the drawing stands alone, then sinks)
  *   offsets   = base + envelope offset × motion           (motion 0 under reduced motion)
  *   parallax  = base × parallaxWeight                     (0.25 under reduced motion)
@@ -51,6 +52,8 @@ const smooth = (e0: number, e1: number, x: number) => {
  *   shadow   = the same (the chair's shadow, held by Memory VII, goes home with the way in)
  *   night    = the same (The Drive Home's night)
  *   street   = whole passes only once let go (no streetlight begins or finishes crossing)
+ *   turn.out = up to 1 (the room turns back into itself, as at the end), on an envelope of its own:
+ *              `back`, longer than the picture's (on the picture's, all eight went in a second)
  *   lean     = 0 once let go (the light comes to the visitor only after the whole of it)
  *   painting = base × emerge × s(0, 0.35, exit) × presence   (opacity, presence, light)
  */
@@ -87,6 +90,10 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
         // (The room's own shadow or night, held by a memory: let go early, it goes home with the way in.)
         out[k] = clamp01(v * smooth(0.25, 0.75, exitRaw));
         break;
+      case 'out':
+        // (The room turned into its place: let go early, it turns back as it does at the end.)
+        out[k] = Math.max(v, env1(env, 'back', 0));
+        break;
       case 'street':
         // (Streetlights crossing the wall: let go early, none crosses any more.)
         out[k] = exitRaw < 0.999 ? Math.floor(v) : v;
@@ -111,6 +118,8 @@ export function compose(base: Values, env: Values, w: Weights, living = false): 
   // The window's reveal is authored (the mask's growth); the dissolve takes it back.
   // The arrival in reverse: the colour goes with the light, leaving the drawing alone a moment.
   if ('window.reveal' in base) out['window.reveal'] = clamp01(base['window.reveal'] * (1 - clamp01(dissolve / 0.7)));
+  // (Its dark drawing in is a movement across the wall: none under reduced motion, where it only fades.)
+  if ('window.drawn' in base) out['window.reveal'] *= 1 - clamp01(base['window.drawn'] * w.motion);
   if ('window.sketch' in base) out['window.sketch'] = clamp01(base['window.sketch'] * (1 - clamp01((dissolve - 0.65) / 0.35)));
   return out;
 }

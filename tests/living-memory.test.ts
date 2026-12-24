@@ -9,7 +9,7 @@ import { memorySchema } from '../src/memory/sheets';
 import { CUT as CUT_AT, MEMORIES, SHOTS, WOODLAND as WOODLAND_DEF, WOODLAND_FILM } from '../src/memory/defs';
 import { FilmScene } from '../src/memory/living/FilmScene';
 import { WOODLAND_FILM_SPEC, closeCover } from '../src/memory/living/woodlandFilm';
-import { SCENE_MEMORIES } from '../src/content/memories';
+import { SCENE_MEMORIES, seenFrom } from '../src/content/memories';
 import { MemoryPlaybackController } from '../src/memory/MemoryPlaybackController';
 import { renderCicadas, renderWoods, cicada, midPhrases, RATE, TIMES } from '../src/memory/synthWoods';
 import manifest from '../public/memories/woodland/manifest.json';
@@ -291,10 +291,11 @@ describe("which memories lie under the room's writing (the App's wiring, through
     expect(at(0.5, 0.5)).toBeGreaterThan(at(0.5, 0));
   });
 
-  it("the woodland's revisit, watched to its end, plays past the position that counts it as seen", () => {
+  it("the woodland's revisit, shorter than its afternoon, watched to its end, plays past the position that counts it as seen", () => {
     const frames = play('woodland', 'empty');
     expect(frames.complete).toBe(true);
-    const seenAt = SCENE_MEMORIES.find((m) => m.id === 'woodland')!.seenAt!;
+    const seenAt = seenFrom(SCENE_MEMORIES.find((m) => m.id === 'woodland')!.seenAt, MEMORIES.woodland.seed('empty').markers.find((m) => m.label === 'exit')!.position)!;
+    expect(seenAt).toBe(16);
     expect(Math.max(...frames.map((x) => x.pos))).toBeGreaterThanOrEqual(seenAt);
   });
 
@@ -335,7 +336,7 @@ describe('the afternoon as a film: its shots at their own speed, the two of them
   const F = WOODLAND_FILM;
   const seconds = F.frames / F.fps;
 
-  it("one clock: its first frame through the way in, then each shot at its own 24 fps, whole, then its last frame held; the memory 47.5 s", () => {
+  it("one clock: its first frame through the way in, then each shot at its own 24 fps, whole, then its last frame held; the memory 62 s", () => {
     expect(seconds).toBe(29.5);
     for (let t = 0; t < def.sections.end; t += 1 / 120) {
       const film = src.at(t)['scene.film'];
@@ -347,9 +348,9 @@ describe('the afternoon as a film: its shots at their own speed, the two of them
     expect(frames).toEqual([0, 132, 378, 504]);
     expect(Math.round((F.shots.end - F.shots.dusk) * F.fps)).toBe(204);
     expect(F.shots.end).toBe(F.at + seconds);
-    expect(def.sections.end).toBe(47.5);
-    expect(CUT_AT).toBe(30.5);
-    expect(SHOTS).toEqual({ two: 15.0, wideAgain: 25.25 });
+    expect(def.sections.end).toBe(62);
+    expect(CUT_AT).toBe(36.5);
+    expect(SHOTS).toEqual({ two: 21.0, wideAgain: 31.25 });
     // (The way back begins as its last half second plays, as Almost's does: then its last frame.)
     expect(def.sections.exit).toBe(F.shots.end - 0.5);
   });
@@ -463,17 +464,18 @@ describe('the woodland, heard', () => {
     expect(e.caption).not.toMatch(/stop/);
     // Nothing else begins on the cut or in the dusk until the far cicada heard from the room.
     expect(markers.filter((m) => m.position >= evening.position && m.label !== 'music:evening').map((m) => m.label)).toEqual(['sfx:cicada-last']);
-    // The piano: dry, one cue, never named on its own; the place is named once, with it, after
-    // the painting has come to rest and gone before the cut to the two of them.
+    // The piano: dry, one cue, never named on its own; the place is named once, with it, as the
+    // painting opens over them, and gone before the cut to the two of them.
     const p = sheet['music:score'];
     expect(p.dry).toBe(true);
     expect(p.caption).toBeUndefined();
     const place = sheet['music:woods'], placeAt = markers.find((m) => m.label === 'music:woods')!.position;
     expect(place.caption).toMatch(/a piano/);
-    expect(placeAt + place.captionAt!).toBeGreaterThan(9.85);
+    expect(placeAt + place.captionAt!).toBeGreaterThan(13.4);
     // (A music caption is held 3.7 s and fades for 1.4: src/ui/Captions.ts.)
     expect(placeAt + place.captionAt! + 3.7 + 1.4).toBeLessThanOrEqual(SHOTS.two + 0.01);
-    // The revisit: the evening alone, nothing of the afternoon's.
+    // The revisit: the evening alone, nothing of the afternoon's; and it goes when its evening does.
+    expect(WOODLAND_DEF.maxHold).toBe(WOODLAND_DEF.seed('empty').markers.find((m) => m.label === 'exit')!.position);
     expect(Object.values(WOODLAND_DEF.cues('empty').cues).map((c) => c.asset).sort()).toEqual(['music/woodland-evening-empty.mp3']);
   });
   it('the woods neither swell nor fall on either cut of the two-shot, and stay level through it (nothing scores the looks)', async () => {

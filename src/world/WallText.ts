@@ -95,6 +95,18 @@ type Ink = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 const GIVE = 0.0005;
 
 /**
+ * Ink lies over the plaster as anything drawn there does; and takes as much away from the target's
+ * alpha, which is how what the room turns into knows it is there, and leaves it (living/RoomTurn.ts).
+ */
+const INK = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+} as const;
+
+/**
  * How a hand takes to the plaster: pencil and wax leave more on its high grains (over 0), ink runs
  * a little into its hollows (under 0). None on faint writing, which has none to lose.
  */
@@ -110,6 +122,7 @@ function makeTextMaterial(tex: THREE.Texture, hand: Hand, w: number, h: number, 
     color: new THREE.Color(st.ink),
     map: tex,
     transparent: true,
+    ...INK,
     depthWrite: false,
     roughness: hand === 'marker' || hand === 'pen' ? 0.7 : 0.95,
     metalness: 0,
@@ -761,15 +774,8 @@ export class WallText {
   }
 
   private spotFor(o: WriteOptions & { beside?: string | undefined; surface?: Surface | undefined; near?: { u: number; v: number } | undefined; by?: string | undefined }): Spot | null {
-    // Written by a drawing (a memory's line, by the drawing it opens from): as close to it as the
-    // wall allows, under it, else beside it, in a smaller hand if that is what fits.
-    const by = o.by ? this.items.get(o.by)?.placement : undefined;
-    if (by) {
-      for (const size of [o.size, 'xs'] as const) {
-        const rect = this.byDrawing(by, measureText(o.text, o.hand, size));
-        if (rect) return { surface: by.surface, rect, size, tilt: 0.04 };
-      }
-    }
+    const by = o.by ? this.spotBy(o.by, o) : null;
+    if (by) return by;
     const m = measureText(o.text, o.hand, o.size);
     const target = o.beside ? this.placementOf(o.beside) : undefined;
     const surface = target?.surface ?? o.surface;
@@ -802,6 +808,32 @@ export class WallText {
     if (o.size === 'xs') return null;
     const xs = measureText(o.text, o.hand, 'xs');
     return spot(this.layout.scan('south', xs.w, xs.h, 0, true), 'south', 'xs');
+  }
+
+  /**
+   * Written by a drawing (a memory's line, by the drawing it opens from): in the place kept for it
+   * there, else as close to it as the wall allows, under it or beside it, in a smaller hand if that
+   * is what fits.
+   */
+  private spotBy(id: string, o: WriteOptions): Spot | null {
+    const by = this.items.get(id)?.placement ?? this.drawingPlaces.get(id);
+    if (!by) return null;
+    const kept = this.keptBy(by, o.source);
+    if (kept) return { surface: by.surface, rect: kept, size: o.size, tilt: 0.04 };
+    for (const size of [o.size, 'xs'] as const) {
+      const rect = this.byDrawing(by, measureText(o.text, o.hand, size));
+      if (rect) return { surface: by.surface, rect, size, tilt: 0.04 };
+    }
+    return null;
+  }
+
+  /** The place its phrase has had by a drawing since the room was laid out (`at`): taken now, once. */
+  private keptBy(d: Placement, id: string | undefined): Rect | null {
+    const own = id !== undefined && PHRASE_BY_ID.get(id)?.at ? this.placements.get(id) : undefined;
+    if (id === undefined || own?.surface !== d.surface || this.items.has(id)) return null;
+    this.layout.remove(own);
+    this.placements.delete(id);
+    return { u: own.u, v: own.v, w: own.w, h: own.h };
   }
 
   /** Under a drawing, else to its left or right. */
@@ -910,6 +942,7 @@ export class WallText {
       color: new THREE.Color('#4a4b50'),
       map: this.lineTex[hashString(key) % this.lineTex.length],
       transparent: true,
+      ...INK,
       depthWrite: false,
       opacity: 0,
       roughness: 1,

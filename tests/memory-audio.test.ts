@@ -166,6 +166,43 @@ describe('memory audio: scheduled on the audio clock, never twice, nothing left 
     }
   });
 
+  it('paused on the way back, its music comes back as low as it had got and goes on going; what was playing out, plays out', async () => {
+    const { ctx, audio } = setup();
+    await audio.prepare();
+    playThrough(ctx, audio, new CueDispatch(MARKERS), 0, 16); // the music (9 s, 30 s of it, leaving in 6 s) about 7 s in
+    const music = ctx.sources[ctx.sources.length - 1];
+    const gainOf = (s: FakeSource) => ([...s.out][0] as FakeNode & { gain: FakeParam }).gain;
+    // (What the browser would read there.)
+    const read = () => (gainOf(music).value = gainOf(music).valueAt(ctx.currentTime));
+    const full = read();
+    audio.release('natural', 2);
+    ctx.advance(4);
+    const low = read();
+    expect(low / full).toBeCloseTo(1 / 3, 1);
+    audio.pause();
+    ctx.advance(9); // in settings
+    audio.resume();
+    const again = ctx.sources[ctx.sources.length - 1], t = ctx.currentTime;
+    expect(again).not.toBe(music);
+    expect(again.startAt![1]).toBeCloseTo(11, 0);
+    expect(gainOf(again).valueAt(t + 1.01)).toBeLessThan(low);
+    expect(gainOf(again).valueAt(t + 1.01)).toBeGreaterThan(low * 0.4);
+    expect(gainOf(again).valueAt(t + 2.1)).toBeLessThan(2e-4);
+    expect(again.stopAt).toBeCloseTo(t + 2.02, 1);
+
+    const late = setup();
+    await late.audio.prepare();
+    playThrough(late.ctx, late.audio, new CueDispatch(MARKERS), 0, 32); // 7 s of it left: played out
+    late.audio.release('natural', 2);
+    late.ctx.advance(1);
+    late.audio.pause();
+    late.ctx.advance(3);
+    late.audio.resume();
+    const rest = late.ctx.sources[late.ctx.sources.length - 1];
+    expect(rest.startAt![1]).toBeCloseTo(24, 0);
+    expect(rest.stopAt).toBeNull();
+  });
+
   it('a suspended context misses events instead of bursting them later', async () => {
     const { ctx, audio } = setup();
     await audio.prepare();

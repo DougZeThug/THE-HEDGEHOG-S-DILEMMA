@@ -53,7 +53,7 @@ WORDS = (0.47, 0.76)
 # and window.reveal: tests/memory-defs.test.ts holds them to these), and how long after its own
 # fibres the colour may come at the soonest (s).
 DRAWN = (1.5, 5.5, 'soft')
-COLOURED = (5.0, 8.0, 'linear')
+COLOURED = (7.8, 10.8, 'linear')
 LAG = 0.4
 FPS = 24
 

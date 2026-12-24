@@ -41,6 +41,11 @@ export class Captions {
     this.el.classList.toggle('dim', v);
   }
 
+  /** The room is a memory's own place, dark or busy: words get the backing a vignette's have. */
+  set turned(v: boolean) {
+    this.el.classList.toggle('turned', v);
+  }
+
   /** A caption of words (not a sound) is on screen: a sound's caption must not replace it. */
   get speaking() {
     return performance.now() < this.wordsUntil;

@@ -2601,7 +2601,7 @@ export class Director {
       if (this.facing === 'south' || (when?.notFacing && def.anchor.phrase && PHRASE_BY_ID.get(def.anchor.phrase)?.surface === this.facing)) continue;
       this.scenes.echoDone(p);
       const key = `echo:${def.id}:${id}`;
-      // (Under the drawing alone, never beside the door's own line: two lines together read as a caption.)
+      // (By the drawing alone, never answering the door's own line: two lines together read as a caption.)
       this.queue(0, { type: 'write', key, text: w.text, hand: w.hand, size: w.size, under: 'ghost-door', surface: 'south', purpose: 'recall', ttl: 0, found: true }, `echo:${p.vignette}`, { key });
       return;
     }

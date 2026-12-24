@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { approach } from '../core/math';
 import type { Environment } from '../state/Director';
@@ -120,6 +121,24 @@ class RoomOutput extends OutputPass {
   }
 }
 
+/** What the room is drawn into. Its depth is in the 24 bits its samples have: a depth of any other kind can't be resolved into. */
+function roomTarget(w: number, h: number, samples: number): THREE.WebGLRenderTarget {
+  return new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: false, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+}
+
+/** Whether this device hands over the depth of an antialiased picture: asked once, of a very small one. */
+function depthResolves(renderer: THREE.WebGLRenderer): boolean {
+  const gl = renderer.getContext(), small = roomTarget(4, 4, 2), was = renderer.getRenderTarget();
+  small.resolveDepthBuffer = true;
+  for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++); // (an older one isn't this one's)
+  renderer.setRenderTarget(small);
+  renderer.render(new THREE.Scene(), new THREE.Camera());
+  const ok = gl.getError() === gl.NO_ERROR;
+  renderer.setRenderTarget(was);
+  small.dispose();
+  return ok;
+}
+
 export class Post {
   readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
@@ -158,11 +177,16 @@ export class Post {
   close = 0;
   private readonly roomPass: RoomPass;
   private readonly outputPass: RoomOutput;
+  private turn: Pass | null = null;
+  private readonly resolves: boolean;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples: number) {
     const size = renderer.getSize(new THREE.Vector2());
-    // (Its depth is for drawing it, and nothing reads that afterwards.)
-    const drawn = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: false });
+    // (Its depth is for drawing it, and is read afterwards only while the room is turned into a
+    // memory's place: living/RoomTurn.ts asks for it then. Where antialiased depth can't be read,
+    // the room does without the antialiasing, not without the places.)
+    this.resolves = depthResolves(renderer);
+    const drawn = roomTarget(size.x, size.y, this.resolves ? samples : 0);
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false }));
     this.roomPass = new RoomPass(scene, camera, drawn);
     this.outputPass = new RoomOutput(drawn);
@@ -179,14 +203,20 @@ export class Post {
     this.composer.addPass(this.grade);
   }
 
-  /** A pass drawn over the room, before the grade (the immersion into a living memory). */
-  addOverlay(pass: ShaderPass) {
-    this.composer.insertPass(pass, 2);
+  /** What is drawn over the room before the grade: what the room turns into, then the immersion into a living memory. */
+  addOverlays(turn: Pass, immersion: Pass) {
+    this.composer.insertPass(turn, 2);
+    this.composer.insertPass(immersion, 3);
+    this.turn = turn;
   }
 
-  /** The room isn't seen at all (a living memory covers the whole view): don't draw it. */
+  /** The room isn't seen at all (a living memory covers the whole view): don't draw it, nor what it has turned into. */
   set roomHidden(hidden: boolean) {
     this.roomPass.enabled = this.outputPass.enabled = !hidden;
+    if (hidden && this.turn) this.turn.enabled = false;
+  }
+  get hidden(): boolean {
+    return !this.roomPass.enabled;
   }
 
   /** What the room is drawn into, before the tone mapping. */
@@ -194,8 +224,8 @@ export class Post {
     return this.roomPass.drawn;
   }
 
-  setSamples(n: number) {
-    const rt = this.roomPass.drawn;
+  setSamples(asked: number) {
+    const rt = this.roomPass.drawn, n = this.resolves ? asked : 0;
     if (rt.samples === n) return;
     rt.samples = n;
     rt.dispose();
