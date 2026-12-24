@@ -347,7 +347,7 @@ export class Inside {
     this.light = show;
     this.open = reduced ? 0 : settle;
     // What the scene must draw: the painting's part on the screen (all of it on the wall).
-    if (this.immersion.pass.enabled && show > 0.5) visiblePart(this.immersion.screenToPainting, this.zoom, this.view);
+    if (show > 0.5 && (this.immersion.pass.enabled || (wall && settle > 0))) visiblePart(this.immersion.screenToPainting, this.zoom, this.view);
     else this.view.set(0, 0, 1, 1);
     this.immersion.u.uView.value.copy(this.view);
     this.window.setView(this.view);

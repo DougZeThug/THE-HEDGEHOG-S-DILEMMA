@@ -114,7 +114,10 @@ vec4 turned( Place s, vec3 room ) {
   c = sodium( mix( first, c, two ), on );
   // The film is dark and soft at its edge: there it is the dark of the car, and all of it is once
   // the car has gone, with nothing in it but the tail lamps.
-  float gone = step( 43.0, uTime ), film = smoothstep( - 0.10, - 0.60, s.d ) * ( 1.0 - gone );
+  float gone = step( 43.0, uTime ), film = smoothstep( - 0.02, - 0.12, s.d ) * ( 1.0 - gone );
+  // (Until the third light it is only the two of them that the first ones find. What is round them in
+  // the film was a box in the dark, of another dark.)
+  if ( film > 0.0 && uFilm > 0.5 ) film *= smoothstep( 0.05, 0.16, lum( textureLod( uScene, ( onPicture( s.at ) - uView.xy ) / uView.zw, 3.0 ).rgb ) );
   c = mix( c, sodium( BLACK_, on ), smoothstep( 0.0, - 0.05, s.d ) * ( 1.0 - gone ) );
   c += sat( ( room.r - max( room.g, room.b ) - 0.016 ) * 22.0 ) * vec3( 0.95, 0.12, 0.07 ) * step( s.d, - 0.1 ) * gone;
   float laid = max( one, on.y ) * ( 1.0 - film ) * ( 1.0 - smoothstep( 0.42, 1.0, uOut ) );

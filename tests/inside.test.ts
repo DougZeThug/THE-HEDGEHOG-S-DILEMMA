@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { CameraRig } from '../src/world/CameraRig';
 import { MemoryWindow } from '../src/world/MemoryWindow';
-import { Immersion } from '../src/world/living/Immersion';
+import { coverQuad, Immersion, projectQuad } from '../src/world/living/Immersion';
 import { Inside } from '../src/world/living/Inside';
 import { ROOM } from '../src/world/layout';
 import type { Post } from '../src/world/Post';
@@ -54,6 +54,37 @@ describe('inside a living memory', () => {
     expect(rig.pos.z).toBeCloseTo(start.z, 6);
     expect(rig.yaw).toBeCloseTo(start.yaw, 6);
     expect(rig.pitch).toBeCloseTo(start.pitch, 6);
+  });
+
+  it.each([[1], [0]])('the picture opens on one curve and closes on it: no frame of it is a jump (the room turned: %i)', (turned) => {
+    const { rig, inside } = setup();
+    inside.begin(1);
+    const wall = new THREE.Group(), picture = new THREE.Object3D(), scene = new THREE.Texture();
+    wall.position.set(0, 1.8, -3.2);
+    picture.position.copy(wall.position);
+    picture.scale.set(3.2, 1.8, 1);
+    wall.updateMatrixWorld(true);
+    const four = () => [0, 1, 2, 3].map(() => new THREE.Vector2());
+    let was: THREE.Vector2[] | null = null;
+    /** How far its corners went on the screen in this frame (the picture as the room is drawn: through the lens as it is now). */
+    const frame = (immerse: number, approach: number, leaving = false) => {
+      rig.camera.updateProjectionMatrix();
+      rig.camera.updateMatrixWorld();
+      inside.step(1 / 30, { immerse, focus: [0.5, 0.5], enter: true, away: false, leavingNaturally: leaving, approach, turned, edge: 'soft' }, { aspect: 16 / 9, scene, group: wall, room: ROOM });
+      rig.camera.updateMatrixWorld();
+      const now = projectQuad(picture, rig.camera, four())!, last = was ?? now;
+      was = now;
+      return Math.max(...now.map((c, i) => c.distanceTo(last[i])));
+    };
+    for (let a = 0; a <= 0.55; a += 0.005) frame(0, a);
+    const smooth = (x: number) => x * x * (3 - 2 * x), N = 110, steps: number[] = [];
+    for (let i = 0; i <= N; i++) steps.push(frame(smooth(i / N), 0.55 + 0.45 * (i / N)));
+    for (let i = 0; i < 30; i++) steps.push(frame(1, 1));
+    // All the way: it covers the view.
+    coverQuad(16 / 9, 3.2 / 1.8).forEach((c, i) => expect(was![i].distanceTo(c)).toBeLessThan(0.03));
+    for (let i = N; i >= 0; i--) steps.push(frame(smooth(i / N), i / N, true));
+    expect(steps.reduce((a, b) => a + b, 0)).toBeGreaterThan(0.4);
+    expect(Math.max(...steps)).toBeLessThan(0.04);
   });
 
   it('a glance changes nothing; a turn of 30° lets it go, and they keep their turn', () => {

@@ -7,7 +7,9 @@
 // on the screen. At each place it compares the pixels just inside with those just outside (`edge`),
 // and, for what the picture itself changes over as far, those just outside with those further out
 // (`beside`). Levels of 255, the mean of the three channels; `worst` is the 95th percentile of the
-// edge. A seam is an edge well above what is beside it. `line` is how far a line one or two pixels
+// edge. A seam is an edge well above what is beside it. `step` is the edge less what the picture was
+// changing by there anyway (both sides carried on to it as they were going: a soft shadow that
+// crosses it is no seam; grain counts for more). `line` is how far a line one or two pixels
 // wide along the edge is lighter or darker than both its sides (film grain alone is about 1).
 //
 // Env: ONLY=woodland,almost (some memories), PROFILE=phone (upright), OUT=dir (the frames too), JOBS (3).
@@ -57,7 +59,7 @@ function walk() {
     for (let i = -3; i <= 3; i++) for (let k = 0; k < 3; k++) s[k] += px[(Math.round(p[1] + n[1] * d + n[0] * i) * w + Math.round(p[0] + n[0] * d - n[1] * i)) * 4 + k] / 7;
     return s;
   };
-  const edge = [], beside = [], line = [], N = 240, middle = on(0, 0);
+  const edge = [], beside = [], step = [], line = [], N = 240, middle = on(0, 0);
   for (let i = 0; i < N * 4; i++) {
     const t = ((i % N) + 0.5) / N * 2 - 1, side = Math.floor(i / N);
     const p = on(...[[t, -1], [1, t], [t, 1], [-1, t]][side]), q = on(...[[t + 0.01, -1], [1, t + 0.01], [t + 0.01, 1], [-1, t + 0.01]][side]);
@@ -65,17 +67,18 @@ function walk() {
     let [nx, ny] = [q[1] - p[1], p[0] - q[0]];
     const l = Math.hypot(nx, ny) || 1, out = nx * (p[0] - middle[0]) + ny * (p[1] - middle[1]) > 0 ? 1 : -1;
     [nx, ny] = [(nx / l) * out, (ny / l) * out];
-    if ([-4, 14].some((d) => p[0] + nx * d < 4 || p[0] + nx * d > w - 5 || p[1] + ny * d < 4 || p[1] + ny * d > h - 5)) continue;
-    const [inside, outside, further] = [-4, 4, 12].map((d) => at(p[0] + nx * d, p[1] + ny * d));
+    if ([-14, 14].some((d) => p[0] + nx * d < 4 || p[0] + nx * d > w - 5 || p[1] + ny * d < 4 || p[1] + ny * d > h - 5)) continue;
+    const [deeper, inside, outside, further] = [-12, -4, 4, 12].map((d) => at(p[0] + nx * d, p[1] + ny * d));
     edge.push(apart(inside, outside));
     beside.push(apart(outside, further));
+    step.push(apart(inside.map((x, k) => 1.5 * x - 0.5 * deeper[k]), outside.map((x, k) => 1.5 * x - 0.5 * further[k])));
     // (Lighter, or darker, than both of its sides.)
     const across = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((d) => along(p, [nx, ny], d).reduce((s, x) => s + x, 0) / 3);
     line.push(Math.max(0, ...[2, 3, 4, 5, 6].map((i) => Math.max(across[i] - Math.max(across[i - 2], across[i + 2]), Math.min(across[i - 2], across[i + 2]) - across[i]))));
   }
   const mean = (xs) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
   edge.sort((p, q) => p - q);
-  return { seen: edge.length / (N * 4), edge: mean(edge), beside: mean(beside), line: mean(line), worst: edge[Math.floor(edge.length * 0.95)] ?? 0 };
+  return { seen: edge.length / (N * 4), edge: mean(edge), beside: mean(beside), step: mean(step), line: mean(line), worst: edge[Math.floor(edge.length * 0.95)] ?? 0 };
 }
 
 async function measure(browser, [id, phrase, variant, times]) {
@@ -115,7 +118,7 @@ async function measure(browser, [id, phrase, variant, times]) {
       return { got: (0, eval)(`(${fn})`)(), url };
     }, [walk.toString(), !!OUT]);
     if (OUT) writeFileSync(`${OUT}/${id}-${t.toFixed(1).padStart(4, '0')}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
-    rows.push(`${id.padEnd(9)} ${t.toFixed(1).padStart(5)} s  edge ${got.edge.toFixed(1).padStart(5)}  beside ${got.beside.toFixed(1).padStart(5)}  worst ${got.worst.toFixed(1).padStart(5)}  line ${got.line.toFixed(1).padStart(4)}  (${Math.round(got.seen * 100)} % of it on the screen)`);
+    rows.push(`${id.padEnd(9)} ${t.toFixed(1).padStart(5)} s  edge ${got.edge.toFixed(1).padStart(5)}  beside ${got.beside.toFixed(1).padStart(5)}  step ${got.step.toFixed(1).padStart(5)}  worst ${got.worst.toFixed(1).padStart(5)}  line ${got.line.toFixed(1).padStart(4)}  (${Math.round(got.seen * 100)} % of it on the screen)`);
   }
   await page.close();
   return rows;

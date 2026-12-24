@@ -6,7 +6,8 @@ for the other walls; and boards.
     python3 scripts/rooms/set.py --plate plate/ [--sheet /tmp/set.jpg]
 
 Writes public/memories/almost/room/:
-    lamp     the wall by the film's own light, 5.1 m by 3.8 m, the picture's middle 1.15 m up it
+    lamp     the wall by the film's own light, and on down over the floor: 5.1 m by 5.4 m, the
+             picture's middle 2.75 m up it
     day      the same in a white room's
     paper    a stretch of its paper in a white room's light, 1.437 m round (four strips of it, so
              its stripes meet the wall's) and 1.95 m high, from 0.29 m under the picture's middle
@@ -40,9 +41,9 @@ def cloudy(w, h, across, down, octaves=4, tile_y=False):
 
 # The plate's own measures (plate.py), and the film's camera: how far under the picture's middle all
 # that is upright in the set would meet, and how long a strip of its paper is at that height.
-WIDE, HIGH, MIDDLE = 6.6, 3.9, 1.2
+WIDE, HIGH, MIDDLE = 6.6, 5.6, 2.9
 MEET, STRIP = 5.775, 0.35932
-WALL, FOOT, TALL, TOP = 5.1, 1.15, 3.8, 1.614
+WALL, FOOT, TALL, TOP = 5.1, 2.75, 5.4, 1.614
 # (The film's web copy is this much darker than the photograph it was made from.)
 COPY = np.array([-2.6, -2.0, -2.9], np.float32)
 
@@ -64,7 +65,8 @@ def wall(plate, ppm=320):
     lean = 1 - step(1.1, WALL / 2, np.abs(own))
     out = []
     for h in y:
-        up = min(h, TOP) / MEET
+        # (Under the foot of the set's wall it is the floor, which hangs from nothing.)
+        up = min(max(h, -0.352), TOP) / MEET
         x0 = np.interp(x, own * (1 + lean * up), own)
         out.append(sampled(plate, x0 * (1 + up), np.full_like(x0, h)))
     return np.stack(out)

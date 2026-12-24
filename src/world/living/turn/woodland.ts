@@ -121,13 +121,20 @@ vec4 turned( Place s, vec3 room ) {
       : s.face == RIGHT ? vec2( s.ray.z, s.ray.y ) / max( s.ray.x, 0.12 )
       : s.face == LEFT ? vec2( - s.ray.z, s.ray.y ) / max( - s.ray.x, 0.12 )
       : vec2( - s.ray.x, s.ray.y ) / max( s.ray.z, 0.12 );
-    go = clamp( go, - 1.6, 1.6 ) * smoothstep( 0.0, 1.2, s.d ) * mix( 2.0, 0.5, uAfter );
+    // (Nor in the room's corners, where one wall's way in is not the other's: a trunk was cut in two there.)
+    float corner = s.face == OWN || s.face == FAR ? min( s.p.x - uBox.x, uBox.y - s.p.x ) : min( s.p.z, uBox.w - s.p.z );
+    // (Less on the side walls, seen aslant: it was drawn out in streaks.)
+    go = clamp( go, - 1.2, 1.2 ) * smoothstep( 0.0, 1.2, s.d ) * smoothstep( 0.0, 1.8, corner ) * mix( 1.7, 0.5, uAfter ) * ( s.face == OWN || s.face == FAR ? 1.0 : 0.35 );
     vec2 dx = dFdx( s.at ) / vec2( 12.0, 3.9 ), dy = dFdy( s.at ) / vec2( 12.0, 3.9 );
     if ( max( length( dx ), length( dy ) ) > 0.05 ) dx = dy = vec2( 0.0 );
     vec2 on = q;
     for ( int i = 0; i < 3; i ++ ) on = q + go * ( 1.0 - textureLod( uMarks, on, 2.5 ).b ) / vec2( 12.0, 3.9 );
     // (Past its foot or its top it goes back the way it came: grass, and leaves.)
     on.y = 0.003 + 0.994 * abs( fract( on.y * 0.5 + 0.5 ) * 2.0 - 1.0 );
+    // (As large on the screen as it has become: where one thing leaves off behind another it was specks.)
+    vec2 ox = dFdx( on ), oy = dFdy( on );
+    dx = ox * min( 1.0, 5.0 * length( dx ) / max( length( ox ), 1e-6 ) );
+    dy = oy * min( 1.0, 5.0 * length( dy ) / max( length( oy ), 1e-6 ) );
     marks = textureGrad( uMarks, on, dx, dy ).rgb;
     marks.r = texture2D( uSprigs, s.at / vec2( 6.4, 3.6 ) ).r;
     c = mix( textureGrad( uDay, on, dx, dy ).rgb, textureGrad( uDusk, on, dx, dy ).rgb, uAfter );

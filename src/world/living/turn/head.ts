@@ -153,6 +153,8 @@ float hidden = 0.0, pale = 0.0;
 float shown = 0.0, joined = 0.0;
 /** How finely it takes them, at the edge itself (m along it): coarser where lines cross it, that the room has too. */
 float grain = 0.02;
+/** And how much of them at most, for a room that is nearly the picture there: a line of the two not quite in one place is no colour of it. */
+float most = 9.0;
 vec4 turned( Place s, vec3 room );
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room );
 #include <the-memory>
@@ -203,10 +205,14 @@ vec3 beside( float out_ ) {
   vec4 drawn = texture2D( tDiffuse, clamp( c.xy / max( c.w, 1e-3 ) * 0.5 + 0.5, 0.0, 1.0 ) );
   return max( turned( s, drawn.a > 0.95 && drawn.a < 1.05 ? drawn.rgb : vec3( 0.62 ) ).rgb, 0.0 );
 }
+vec3 filmAt( float out_ ) { return textureLod( uScene, clamp( ( onPicture( edgeAt( vUv.x, out_ ) ) - uView.xy ) / uView.zw, 0.0, 1.0 ), 2.0 ).rgb; }
 void strip() {
-  vec3 there = beside( 0.012 ), here = beside( - 0.012 );
-  vec3 film = textureLod( uScene, clamp( ( onPicture( edgeAt( vUv.x, - 0.012 ) ) - uView.xy ) / uView.zw, 0.0, 1.0 ), 2.0 ).rgb;
-  gl_FragColor = vec4( log( ( mix( here, film, shown ) + DENSE ) / ( there + DENSE ) ), 1.0 );
+  // (Not so near under its foot: there is the line over the skirting.)
+  vec3 there = beside( vUv.x * 2.0 * ( uPic.y + uPic.z ) < uPic.y ? 0.012 : 0.006 ), here = beside( - 0.012 );
+  // (As it is on its way to being at the edge: read a little inside it, a soft shadow going over it was a step.)
+  vec3 film = filmAt( - 0.012 );
+  film *= clamp( ( film + DENSE ) / ( filmAt( - 0.030 ) + DENSE ), 0.85, 1.18 );
+  gl_FragColor = vec4( clamp( log( ( mix( here, film, shown ) + DENSE ) / ( there + DENSE ) ), - most, most ), 1.0 );
 }
 void main() {
   if ( uStrip > 0.5 ) { strip(); return; }

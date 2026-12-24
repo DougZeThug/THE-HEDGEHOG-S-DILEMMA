@@ -168,19 +168,8 @@ export class Immersion {
    */
   set(o: { scene: THREE.Texture; wall: THREE.Vector2[] | null; immerse: number; show: number; aspect: number; paint: number; focus: [number, number]; scale?: number; zoom: THREE.Vector3; view: THREE.Vector4; seed: number; edge: Edge; camera: THREE.PerspectiveCamera; place: THREE.Object3D; room: { halfW: number; halfD: number }; front: number }): void {
     const u = this.u;
-    if (o.show <= 0 || (!o.wall && o.immerse <= 0)) {
-      this.off();
-      return;
-    }
-    this.pass.enabled = true;
-    u.uScene.value = o.scene;
-    u.uShow.value = o.show;
-    u.uSeed.value = o.seed;
-    u.uTorn.value = o.edge === 'torn' ? 1 : 0;
-    u.uShade.value = o.edge === 'shade' ? 1 : 0;
-    u.uAspect.value = o.paint;
-    u.uZoom.value.copy(o.zoom);
-    u.uView.value.copy(o.view);
+    if (o.show <= 0 || (!o.wall && o.immerse <= 0)) this.off();
+    if (o.immerse <= 0 && (o.show <= 0 || !o.wall)) return;
     // (`immerse` arrives eased already: eased again, nine tenths of the opening out fell in two
     // thirds of a second, the threshold's briefest phase: cinematic review, 2026-10-18.)
     const k = clamp(o.immerse);
@@ -191,11 +180,22 @@ export class Immersion {
     // (The room goes with it: what is beside the picture on its wall stays beside it. Opened by
     // itself, it lifted off its wall, and every line that went on past its edge broke. Dec 2026.)
     if (o.wall && k > 0) lensTo(o.camera, o.wall, this.quad);
+    u.uH.value.copy(squareToQuad(this.quad).invert());
+    // (In a room that has turned the lens opens alone, most of the way: the picture is in the room.
+    // Returning before it had, all of that fell in one frame: cinematic review, Dec 2026.)
+    if (o.show <= 0) return;
+    this.pass.enabled = true;
+    u.uScene.value = o.scene;
+    u.uShow.value = o.show;
+    u.uSeed.value = o.seed;
+    u.uTorn.value = o.edge === 'torn' ? 1 : 0;
+    u.uShade.value = o.edge === 'shade' ? 1 : 0;
+    u.uAspect.value = o.paint;
+    u.uZoom.value.copy(o.zoom);
+    u.uView.value.copy(o.view);
     // Its edge is a wide brush while it grows (its corners never seen), and narrows into the
     // overscan as it settles (never a strip of plaster left at the screen's edge once inside).
     u.uEdge.value = 0.18 - 0.168 * k;
-    const h = squareToQuad(this.quad);
-    u.uH.value.copy(h.invert());
     const c = o.camera;
     c.getWorldPosition(u.uEye.value);
     u.uBack.value.copy(c.matrixWorld).setPosition(0, 0, 0).multiply(c.projectionMatrixInverse);
@@ -213,7 +213,7 @@ export class Immersion {
     return this.quad;
   }
 
-  /** Screen uv → painting uv, as last set (identity-free: check `pass.enabled`). */
+  /** Screen uv → painting uv, as last set. */
   get screenToPainting(): THREE.Matrix3 {
     return this.u.uH.value;
   }

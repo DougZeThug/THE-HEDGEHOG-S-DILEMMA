@@ -21,8 +21,8 @@ import kitchen  # noqa: E402
 import lib  # noqa: E402
 
 PICTURE = 1.6            # the picture's width on the wall (m), all of the film's gate
-WIDE, HIGH = 6.6, 3.9    # what is photographed of the wall (m)
-MIDDLE = 1.2             # the picture's middle, up from its lower edge (m)
+WIDE, HIGH = 6.6, 5.6    # what is photographed of the wall, and on down over the floor (m)
+MIDDLE = 2.9             # the picture's middle, up from its lower edge (m)
 FAR = 2.1                # the set's back wall, its boards and its skirting are carried on to here (m, the set's own)
 
 
@@ -70,6 +70,9 @@ def main():
     for light in o.get('--light', 'lamp,room').split(','):
         if light == 'room':
             white_room()
+        # (`--below 0.95`: only what is lower than that under the picture's middle, to go with a plate there is.)
+        if '--below' in o:
+            sc.render.use_border, sc.render.border_max_y = True, (MIDDLE - float(o['--below'])) / HIGH
         sc.render.filepath = os.path.join(out, f'{light}.png')
         bpy.ops.render.render(write_still=True)
 

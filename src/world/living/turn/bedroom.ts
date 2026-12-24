@@ -83,8 +83,8 @@ vec4 turned( Place s, vec3 room ) {
     vec3 p = uEye + s.ray * t;
     if ( p.y > over( p.xz ) ) { in_ = true; break; }
   }
-  float front = drawn();
-  vec3 c = room;
+  float front = drawn(), over_ = 0.0;
+  vec3 c = room, hung = vec3( 0.0 );
   if ( in_ ) {
     float a = t - step_, b = t;
     for ( int i = 0; i < 7; i ++ ) {
@@ -97,22 +97,26 @@ vec4 turned( Place s, vec3 room ) {
     float out_ = max( hem( p.xy ), p.z - 0.9 );
     float along = length( p - vec3( 0.0, uPic.x, 0.0 ) ) - uPic.y + wavy( p - vec3( 0.0, uPic.x, 0.0 ) );
     float edge = min( out_, uOut > 0.0 ? along - off_() : front - along );
-    if ( edge > 0.0 ) {
-      vec2 e = vec2( 0.03, 0.0 );
-      vec3 n = normalize( vec3( over( p.xz + e.xy ) - over( p.xz - e.xy ), - 2.0 * e.x, over( p.xz + e.yx ) - over( p.xz - e.yx ) ) );
-      vec3 cloth = hanging( p, n, 1.0 - 0.5 * min( length( p.xz - middle() ) / 2.9, 1.0 ) - 0.5 * sat( ( 2.45 - p.y ) / 2.45 ) );
+    vec2 e = vec2( 0.03, 0.0 );
+    vec3 n = normalize( vec3( over( p.xz + e.xy ) - over( p.xz - e.xy ), - 2.0 * e.x, over( p.xz + e.yx ) - over( p.xz - e.yx ) ) );
+    // (As wide as a pixel is there: its seams were dashes where it hangs edge on.)
+    float px = b * length( fwidth( s.ray ) ) / max( abs( dot( n, s.ray ) ), 0.2 );
+    over_ = sat( 0.5 + edge / max( px, 0.006 ) );
+    if ( over_ > 0.0 ) {
+      hung = hanging( p, n, 1.0 - 0.5 * min( length( p.xz - middle() ) / 2.9, 1.0 ) - 0.5 * sat( ( 2.45 - p.y ) / 2.45 ) );
       // Its hem: turned over twice, and stitched.
-      float turned_ = smoothstep( 0.075, 0.07, edge );
-      cloth *= mix( 1.0, 0.90, turned_ ) * ( 1.0 - 0.28 * smoothstep( 0.006, 0.002, abs( edge - 0.073 ) ) ) * ( 1.0 + 0.10 * smoothstep( 0.012, 0.0, edge ) );
-      c = mix( room, cloth, smoothstep( 0.0, 0.006, edge ) );
-    } else {
+      float turned_ = smoothstep( 0.075 + 0.5 * px, 0.070 - 0.5 * px, edge ), seam = 0.004 + 0.7 * px;
+      hung *= mix( 1.0, 0.90, turned_ ) * ( 1.0 - 0.28 * min( 0.006 / seam, 1.0 ) * smoothstep( seam, seam * 0.3, abs( edge - 0.073 ) ) ) * ( 1.0 + 0.10 * smoothstep( 0.012, 0.0, edge ) );
+    }
+    if ( over_ < 1.0 ) {
       // Its shade on what is behind it.
       c = room * ( 1.0 - 0.34 * smoothstep( - 0.55, 0.0, edge ) * sat( front * 2.0 ) );
       // (And the morning on the wall there.)
       c *= mix( vec3( 1.0 ), mix( vec3( 1.62, 1.56, 1.42 ), vec3( 1.36, 1.02, 0.78 ), uAfter ), sat( uIn * 1.4 ) * ( 1.0 - uOut ) );
     }
-  } else {
-    // What one is sitting on: the bed's own sheet, rumpled.
+  }
+  if ( s.face == FLOOR && over_ < 1.0 ) {
+    // What one is sitting on: the bed's own sheet, rumpled. (Out to the walls, where the other is open too.)
     float along = length( s.p - vec3( 0.0, 0.0, 0.0 ) ) - uPic.y + wavy( s.p - vec3( 0.0, uPic.x, 0.0 ) ), edge = uOut > 0.0 ? along - off_() - 0.6 * sat( uOut * 6.0 ) : front - along - 0.4;
     vec3 f = mix( vec3( 0.5, 0.5, 0.4 ), texture2D( uLinen, vec2( s.p.x * 0.13 + 0.03 * s.p.z, s.p.z * 0.13 ) ).rgb, folded() );
     vec3 n = normalize( vec3( ( f.r - 0.5 ) * 1.0, 1.0, ( f.g - 0.5 ) * 1.0 ) );
@@ -125,7 +129,7 @@ vec4 turned( Place s, vec3 room ) {
     cloth = mix( cloth, hanging( s.p, wall, 0.5 * m / 2.45 ), ( 1.0 - smoothstep( 0.0, 1.6, m ) ) * smoothstep( 0.0, 0.3, max( hem( vec2( s.p.x, 0.0 ) ), s.p.z - 0.9 ) ) );
     c = mix( room * ( 1.0 - 0.3 * smoothstep( - 0.4, 0.0, edge ) * sat( front * 2.0 ) ), cloth, smoothstep( 0.0, 0.006, edge ) );
   }
-  return vec4( c, 1.0 );
+  return vec4( mix( c, hung, over_ ), 1.0 );
 }
 
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room ) {

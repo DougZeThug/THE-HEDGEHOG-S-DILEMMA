@@ -47,6 +47,10 @@ vec4 turned( Place s, vec3 room ) {
   if ( s.face == OWN && uFilm > 0.5 ) room = mix( room, vec3( 0.60, 0.59, 0.575 ), shown * smoothstep( 1.5, 0.2, s.d ) * step( 0.0, s.d ) );
   // (And on the floor before it, as far as a shadow holds together: it lay there still, up to a wall it was gone from.)
   if ( s.face == FLOOR ) room = mix( room, clamp( room, 0.96 * BOARDS, 1.04 * BOARDS ), shown * smoothstep( 3.6, 1.4, s.p.z ) );
+  // (Its light goes a little way out over the floor and round the corner: stopping dead there, the wall was a screen.)
+  if ( s.face != OWN && s.face != FAR ) room *= 1.0 + 0.7 * shown * exp( - s.p.z / 0.55 );
+  // (The skirting goes on under the film: its foot is the skirting's edge. Not in the strip of its colours: it is not of them.)
+  if ( s.face == OWN && uStrip < 0.5 ) room *= 1.0 - shown * smoothstep( 1.5, 0.2, s.d ) * ( 0.06 * step( s.at.y, 0.1 ) + 0.20 * smoothstep( 0.008, 0.003, abs( s.at.y - 0.098 ) ) );
   vec3 c = room * mix( vec3( 1.0 ), DUSK / 0.62 * ( 0.62 + 0.75 * pool ), dusk );
   // They thicken all over at once. (The film has them where these are: the same two.)
   float a = two( s ) * there;
