@@ -124,6 +124,14 @@ export async function loadFilm(
   return v;
 }
 
+/** A living scene's render target: the screen's shape, capped by quality (its long side). */
+export function targetSize(quality: 'low' | 'medium' | 'high', { width: w, height: h } = { width: 1280, height: 720 }): { width: number; height: number } {
+  const cap = { low: 1280, medium: 1600, high: 1920 }[quality];
+  const aspect = Math.min(2.6, Math.max(0.42, w / h));
+  const long = Math.min(cap, Math.max(w, h));
+  return aspect >= 1 ? { width: Math.round(long), height: Math.round(long / aspect) } : { width: Math.round(long * aspect), height: Math.round(long) };
+}
+
 export class FilmScene {
   readonly target: THREE.WebGLRenderTarget;
   reduced: boolean;
@@ -297,6 +305,15 @@ export class FilmScene {
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(prev);
     return true;
+  }
+
+  /** The screen is another shape now (a phone turned round): drawn for it, from the next frame on. (An upright phone's, turned, was a column a third as fine as its screen.) */
+  fit(quality: 'low' | 'medium' | 'high', screen: { width: number; height: number }): void {
+    const { width, height } = targetSize(quality, screen);
+    if (width === this.target.width && height === this.target.height) return;
+    this.target.setSize(width, height);
+    // (Even if the film is on the same frame.)
+    this.lastView.set(-1, -1, -1, -1);
   }
 
   /** The graphics were lost and are back: the frame shown is sent once more. */

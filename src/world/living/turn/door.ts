@@ -67,7 +67,11 @@ vec4 turned( Place s, vec3 room ) {
     float blade = smoothstep( wide + 0.004, wide - 0.004, abs( x ) ) * up;
     // The door, only by its light: under it, over it, and its edge that is turned to it.
     float leaf = step( - LEAF, x ) * step( x, 0.0 ) * smoothstep( 0.45, 0.9, uIn );
-    float thread = leaf * ( smoothstep( 0.010, 0.003, abs( s.at.y - 0.006 ) ) + 0.55 * smoothstep( 0.005, 0.002, abs( s.at.y - LINTEL ) ) ) * mix( 1.0, 0.45, sat( - x / LEAF ) );
+    // (Never thinner than a pixel, and paler for it: from across the room they were dots.)
+    float px = 0.35 * length( abs( rayX ) + abs( rayY ) ) * length( s.p - uEye );
+    vec2 off = abs( s.at.yy - vec2( 0.006, LINTEL ) ), wide_ = max( vec2( 0.0065, 0.0035 ), px ), soft = max( vec2( 0.0035, 0.0015 ), px );
+    vec2 lines = vec2( 0.0065, 0.0035 ) / wide_ * smoothstep( wide_ + soft, wide_ - soft, off );
+    float thread = leaf * ( lines.x + 0.55 * lines.y ) * mix( 1.0, 0.45, sat( - x / LEAF ) );
     float edge = smoothstep( 0.012, 0.0, - x - wide ) * step( x, - wide ) * up * 0.5;
     c *= 1.0 - 0.35 * leaf * step( s.at.y, LINTEL ) * dark() * b;
     // Brightest by the latch, and brighter toward the side the bulb is on.

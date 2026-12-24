@@ -63,8 +63,9 @@ float edgeAt( vec2 uv, vec2 e ) {
 }
 /** The chair's outline, and the one beside it: how dark, here. */
 float outline() {
-  vec2 px = 1.0 / uRes, e = px * max( 1.0, uRes.y / 900.0 );
   float t = smoothstep( 0.45, 0.8, uIn );
+  if ( t <= 0.0 || uStrip > 0.5 ) return 0.0;
+  vec2 px = 1.0 / uRes, e = px * max( 1.0, uRes.y / 900.0 );
   vec2 off = vec2( 0.034 * uRes.y / uRes.x, - 0.007 );
   float tooth = 0.72 + 0.35 * noise( gl_FragCoord.xy / 190.0 );
   return t * tooth * max( 0.85 * edgeAt( vUv, e ), 0.42 * edgeAt( vUv + off * vec2( 1.0 + 1.4 * ( vUv.y - 0.35 ), 1.0 ), e ) );
@@ -135,10 +136,12 @@ vec4 turned( Place s, vec3 room ) {
     c = mix( c, mix( lifted, GRAPHITE, sat( ruled ) ), smoothstep( 0.0, - 0.22, s.d ) );
   }
   // (Once every line of the picture is drawn, it is the film's own page, and the room is the same.)
-  joined = smoothstep( 0.0, 0.5, uIn );
+  // (And where the page is gone, so is that.)
+  float left = left_( s.at, s.d );
+  joined = smoothstep( 0.0, 0.5, uIn ) * left;
   grain = 0.2;
-  shown = smoothstep( 0.82, 1.0, uIn ) * left_( s.at, s.d );
-  return vec4( mix( room, c, on * left_( s.at, s.d ) ), 1.0 );
+  shown = smoothstep( 0.82, 1.0, uIn ) * left;
+  return vec4( mix( room, c, on * left ), 1.0 );
 }
 
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room ) {

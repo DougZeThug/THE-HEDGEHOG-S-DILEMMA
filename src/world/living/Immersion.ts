@@ -227,6 +227,9 @@ export class Immersion {
 /** Narrower than this (width / height), a screen is upright: it sees a column of the painting. */
 export const UPRIGHT = 0.9;
 
+/** How far outside the screen each of its edges stays once it covers it (of its height): past the brush its edge ends in, which showed as a dark strip. */
+const CLEAR = 0.022;
+
 /**
  * The painting's corners when it covers the screen (screen uv; 00, 10, 11, 01), a little over so
  * its ragged edge is never seen. `focus` (painting uv) is kept at the screen's centre, as far as
@@ -242,8 +245,9 @@ export function coverQuad(screenAspect: number, paintAspect: number, focus: [num
     h = over;
     w = (paintAspect / screenAspect) * over;
   }
-  const x0 = Math.min(0, Math.max(1 - w, 0.5 - focus[0] * w));
-  const y0 = Math.min(0, Math.max(1 - h, 0.5 - focus[1] * h));
+  const mx = Math.min((w - 1) / 2, (CLEAR / paintAspect) * w), my = Math.min((h - 1) / 2, CLEAR * h);
+  const x0 = Math.min(-mx, Math.max(1 - w + mx, 0.5 - focus[0] * w));
+  const y0 = Math.min(-my, Math.max(1 - h + my, 0.5 - focus[1] * h));
   return [new THREE.Vector2(x0, y0), new THREE.Vector2(x0 + w, y0), new THREE.Vector2(x0 + w, y0 + h), new THREE.Vector2(x0, y0 + h)];
 }
 

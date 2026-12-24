@@ -173,7 +173,7 @@ export class Inside {
 
   private reduced = false;
 
-  /** A new memory: nothing carried, nothing decided. Reduced motion is as it was when it began. */
+  /** A new memory: nothing carried, nothing decided. Reduced motion is as it was when it began, or as it is switched on (`still`). */
   begin(seed: number, reduced = false): void {
     this.end();
     this.reduced = reduced;
@@ -188,6 +188,13 @@ export class Inside {
     this.freshKeys.clear();
     this.freshThumb = false;
     this.seed = (seed % 997) / 997;
+  }
+
+  /** Reduced motion, switched on while it plays: nobody is carried from here on, nor back. (The settings hide the cut.) */
+  still(): void {
+    if (this.reduced) return;
+    this.reduced = true;
+    if (this.from && !this.handedBack) this.rig.place(this.from.x, this.from.z, this.from.yaw, this.from.pitch);
   }
 
   /** Looking while inside: it backs the move off. Returns false if the look is the room's. */
@@ -222,7 +229,10 @@ export class Inside {
     // (In a room that has all become the memory's place people look round it, and many weren't
     // looking at the picture at that moment: the interaction review, 2026-12-24.)
     if (this.wallOnly && this.mayStill && f.immerse > 0 && !f.leavingNaturally) {
-      this.looked = f.late && !this.walking().any ? this.looked + dt : 0;
+      // (Walked since: the way in sets out from where they are now, not from where the drift left them.)
+      const walking = this.walking().any;
+      if (walking) this.anchor = null;
+      this.looked = f.late && !walking ? this.looked + dt : 0;
       if (this.looked >= LOOKED) {
         this.wallOnly = this.mayStill = false;
         this.lateBy = 0;
@@ -280,7 +290,7 @@ export class Inside {
     const spread = smooth(0, 0.5, e);
     // (Reduced motion: the fade takes the opening's whole time, and the way back's, or most of it went in 0.3 s.)
     const show = reduced ? smooth(0.68, 1, e) : smooth(0.3, 0.7, e);
-    // (The opening out: the timeline gives it its own straight 1.6 s, 8.2–9.8; eased here once.)
+    // (The opening out: the timeline gives it its own straight 3 to 4.5 s; eased here once.)
     const settle = reduced ? 1 : smooth(0.68, 1, e);
     this.window.spread = spread;
     if (settle >= 0.98 && show >= 0.98 && !this.wallOnly) this.covered = true;

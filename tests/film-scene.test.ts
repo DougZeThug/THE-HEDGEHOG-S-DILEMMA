@@ -72,6 +72,23 @@ const make = () => {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('a film as a living memory', () => {
+  it('the phone turned round: drawn for the new shape at once, though its frame is the same', () => {
+    const { scene } = make();
+    const at = () => scene.update(gl, { 'scene.film': 3 }, { view, aspect: 1 });
+    at();
+    scene.sendAgain();
+    at();
+    expect(at()).toBe(false);
+    scene.fit('low', { width: 1266, height: 585 });
+    expect([scene.target.width, scene.target.height]).toEqual([1266, 585]);
+    expect(at()).toBe(true);
+    scene.fit('low', { width: 1266, height: 585 });
+    expect(at()).toBe(false);
+    // (Never finer than it needs to be: its long side has a most.)
+    scene.fit('low', { width: 1170, height: 2532 });
+    expect([scene.target.width, scene.target.height]).toEqual([591, 1280]);
+  });
+
   it('shows the frame the timeline asks for, clamped to the film', () => {
     const { scene } = make();
     expect(scene.frameAt({ 'scene.film': 0 })).toBe(0);

@@ -90,6 +90,8 @@ async function measure(browser, [id, phrase, variant, times]) {
   await page.waitForFunction(() => (window.__hedgehog.score?.t ?? 0) > 2, null, { timeout: 60000 });
   await page.evaluate(() => { const s = document.getElementById('skip'); if (s && !s.hidden) s.click(); });
   await page.waitForFunction(() => window.__hedgehog.score.stage === 'done', null, { timeout: 120000 });
+  // At its full size, however slow this machine is (src/App.ts, `easing`).
+  await page.evaluate(() => { const e = window.__hedgehog.easing; if (e) e.on = false; });
   // Stop the draw loop: from here it is stepped by hand, square in front of the line.
   await page.evaluate(async (line) => {
     const a = window.__hedgehog, draw = a.post.render.bind(a.post);

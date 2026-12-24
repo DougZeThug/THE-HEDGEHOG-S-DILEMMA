@@ -38,8 +38,8 @@ vec2 grown( float d, float dab ) {
   return vec2( smoothstep( 0.0, 0.5, line ) * ( 1.0 - smoothstep( 0.76, 1.0, uOut ) ), smoothstep( - 0.05, 0.45, paint ) * ( uOut > 0.0 ? smoothstep( 0.0, 0.32, left - at ) : 1.0 ) );
 }
 
-/** Grass standing in a row across the way the eye goes: its colour, and how much of it is in the way. */
-void row( inout vec4 over, vec3 ray, float way, vec3 p, float along, float shift, float tall, float far ) {
+/** Grass standing in a row across the way the eye goes: its colour, and how much of it is in the way (\`dx\`, \`dy\`: how far a pixel goes along it and up). */
+void row( inout vec4 over, float way, vec3 p, float along, float shift, float tall, float far, vec2 dx, vec2 dy ) {
   if ( way < 0.35 || way > far || p.y > tall || p.y < 0.0 ) return;
   vec2 g = grown( fromPicture( FLOOR, p, p.xz ) * 0.8, noise( vec2( along * 0.9, shift ) ) );
   float up = tall * g.y;
@@ -48,7 +48,8 @@ void row( inout vec4 over, vec3 ray, float way, vec3 p, float along, float shift
   float lean = 0.012 * y * y * sin( t * 0.9 + along * 1.7 + shift * 9.0 );
   // (Two of it in the image: with its flowers, and without. One or the other, a stretch at a time.)
   float plain = step( 0.5, noise( vec2( along * 0.11 + shift * 3.0, shift * 7.0 ) ) );
-  vec4 c = texture2D( uGrass, vec2( ( along + lean ) / 2.4 * ( 1.0 + 0.3 * shift ) + shift * 4.7, ( clamp( y, 0.006, 0.994 ) + 1.0 - plain ) * 0.5 ) );
+  vec2 per = vec2( ( 1.0 + 0.3 * shift ) / 2.4, 0.5 / up );
+  vec4 c = textureGrad( uGrass, vec2( ( along + lean ) * per.x + shift * 4.7, ( clamp( y, 0.006, 0.994 ) + 1.0 - plain ) * 0.5 ), dx * per, dy * per );
   c.rgb = inLeafLight( hour( c.rgb ), p, 0.55 ) * mix( 0.72, 1.12, sat( shift * 1.3 ) );
   // (The nearest thins as one comes up to it. Its colour comes multiplied by its alpha.)
   // (And its foot is lost in what it stands in: a ruled line, else, at dusk.)
@@ -60,16 +61,18 @@ vec4 meadow( vec3 ray, float far ) {
   if ( uIn <= 0.5 ) return over;
   if ( ray.z < - 1e-3 ) {
     float rows[5] = float[5]( 2.9, 1.9, 1.15, 0.55, 0.12 );
+    vec3 back = vec3( 0.0, 0.0, 1.0 ), dx = stepOn( back, ray, 1.0, rayX ), dy = stepOn( back, ray, 1.0, rayY );
     for ( int i = 0; i < 5; i ++ ) {
       float z = rows[ i ], way = ( z - uEye.z ) / ray.z;
       vec3 p = uEye + ray * way;
-      if ( p.x > uBox.x && p.x < uBox.y ) row( over, ray, way, p, p.x, 0.13 + 0.21 * float( i ), 0.34 + 0.075 * float( i ), far );
+      if ( p.x > uBox.x && p.x < uBox.y ) row( over, way, p, p.x, 0.13 + 0.21 * float( i ), 0.34 + 0.075 * float( i ), far, way * dx.xy, way * dy.xy );
     }
   }
   if ( abs( ray.x ) > 1e-3 ) {
     float side = ray.x > 0.0 ? uBox.y - 0.14 : uBox.x + 0.14, way = ( side - uEye.x ) / ray.x;
     vec3 p = uEye + ray * way;
-    row( over, ray, way, p, p.z + side, 0.47, 0.62, far );
+    vec3 across = vec3( 1.0, 0.0, 0.0 );
+    row( over, way, p, p.z + side, 0.47, 0.62, far, stepOn( across, ray, way, rayX ).zy, stepOn( across, ray, way, rayY ).zy );
   }
   return over;
 }
@@ -84,14 +87,15 @@ vec4 fringe( vec2 q, float dab ) {
   vec4 near = texture2D( uLeaves, q / 2.7 ), behind = texture2D( uLeaves, q.yx / 1.9 + 0.43 ) * smoothstep( 1.5, 0.3, q.y + uneven );
   return ( near + ( 1.0 - near.a ) * vec4( behind.rgb * 0.75, behind.a ) ) * there;
 }
-/** The room's own grass, up over the foot of the picture: \`up\` from its edge (m). */
-vec4 tufts( float along, float up ) {
+/** The room's own grass, up over the foot of the picture: \`up\` from its edge (m); \`dx\`, \`dy\`, how far a pixel goes. */
+vec4 tufts( float along, float up, vec2 dx, vec2 dy ) {
   vec4 over = vec4( 0.0 );
   for ( int i = 0; i < 2; i ++ ) {
     float n = float( i ), tall = 0.52 + 0.10 * n, y = ( up + 0.20 + 0.16 * n + 0.34 * smoothstep( 0.6, 1.0, uOpen ) ) / tall;
     if ( y < 0.0 || y > 1.0 ) continue;
     // (The nearer ones with its flowers.)
-    vec4 c = texture2D( uGrass, vec2( along / ( 2.1 + 0.5 * n ) + 0.37 * n + 0.12, ( clamp( y, 0.006, 0.994 ) + n ) * 0.5 ) );
+    vec2 per = vec2( 1.0 / ( 2.1 + 0.5 * n ), 0.5 / tall );
+    vec4 c = textureGrad( uGrass, vec2( along * per.x + 0.37 * n + 0.12, ( clamp( y, 0.006, 0.994 ) + n ) * 0.5 ), dx * per, dy * per );
     over = c * smoothstep( 0.0, 0.3, y ) + ( 1.0 - c.a * smoothstep( 0.0, 0.3, y ) ) * over;
   }
   return over;
@@ -144,7 +148,7 @@ vec4 turned( Place s, vec3 room ) {
     // The boughs hang down over the top of the wall.
     front = fringe( vec2( s.at.x, s.p.y - uBox.z ), marks.g );
     if ( s.face == OWN && uFilm > 0.5 ) {
-      vec4 grass = tufts( s.at.x, s.at.y - uPic.x + uPic.z ) * smoothstep( uPic.y + 0.9, uPic.y + 0.2, abs( s.at.x ) );
+      vec4 grass = tufts( s.at.x, s.at.y - uPic.x + uPic.z, stepOn( s.n, s.ray, length( s.p - uEye ), rayX ).xy, stepOn( s.n, s.ray, length( s.p - uEye ), rayY ).xy ) * smoothstep( uPic.y + 0.9, uPic.y + 0.2, abs( s.at.x ) );
       front = grass + ( 1.0 - grass.a ) * front;
     }
     front.rgb = hour( front.rgb );

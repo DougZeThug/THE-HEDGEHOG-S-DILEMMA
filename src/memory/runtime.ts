@@ -13,7 +13,7 @@ import { THINGS } from './living/things';
 import { SHADOWS } from './living/shadows';
 import { DRIVE } from './living/drive';
 import { WOODLAND_FILM_SPEC, type FilmSpec } from './living/woodlandFilm';
-import { FilmScene, filmType, loadFilm, releaseFilm } from './living/FilmScene';
+import { FilmScene, filmType, loadFilm, releaseFilm, targetSize } from './living/FilmScene';
 import { fetchBlob } from './fetched';
 import { TURNS } from '../world/living/turn';
 import { turnImages } from '../world/living/turn/head';
@@ -192,15 +192,6 @@ function colourTimes(bitmap: ImageBitmap): ((u: number, v: number) => number) | 
   }
 }
 
-/** A living scene's render target: the screen's shape, capped by quality (its long side). */
-function targetSize(host: RuntimeHost): { width: number; height: number } {
-  const cap = { low: 1280, medium: 1600, high: 1920 }[host.quality];
-  const w = host.screen?.width ?? 1280, h = host.screen?.height ?? 720;
-  const aspect = Math.min(2.6, Math.max(0.42, w / h));
-  const long = Math.min(cap, Math.max(w, h));
-  return aspect >= 1 ? { width: Math.round(long), height: Math.round(long / aspect) } : { width: Math.round(long * aspect), height: Math.round(long) };
-}
-
 async function manifestOf(base: string, art: string): Promise<ArtManifest> {
   return JSON.parse(await (await fetchBlob(`${base}${art}/manifest.json`)).text()) as ArtManifest;
 }
@@ -256,6 +247,9 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
   const lm = def.living && host.noise ? manifest.living?.[v] ?? null : null;
   const wallLayers = manifest.variants[v].filter((l) => !(lm && l.name === 'scene'));
   const url = (file: string, sfx = suffix) => `${base}${def.art}/${file}${sfx}.webp`;
+  // (Its room's images come beside its film, not after it: on a slow connection the two waited for each other.)
+  const place = turnImages(TURNS[def.id], variant !== def.variants[0]);
+  for (const file of Object.values(place)) void fetchBlob(url(file)).catch(() => undefined);
   const settled = await Promise.allSettled(wallLayers.map((l) => loadLayer(url(l.file))));
   // (The living scene's own entry has no bitmap.)
   const loaded: { texture: THREE.Texture; bitmap: ImageBitmap | null; name: string; kind: LayerKind }[] = [];
@@ -292,7 +286,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       video = await loadFilm(URL.createObjectURL(blob));
       const orderR = lm.order ? await loadLayer(url(lm.order, ''), { data: true }) : null;
       if (orderR) extra.push(orderR);
-      const size = targetSize(host);
+      const size = targetSize(host.quality, host.screen);
       const spec = FILM_SPECS[def.id] ?? ALMOST;
       scene = new FilmScene({ video, fps: lm.fps, frames: lm.frames }, { ...size, reduced: !!host.reduced, close: spec.close?.frames });
       living = { scene, spec, immerse: lm.immerse, edge: lm.edge ?? 'torn', crop: manifest.crop ?? [0, 0, 1, 1], aspect: manifest.size[0] / manifest.size[1], order: orderR?.texture ?? null, colourAt: orderR ? colourTimes(orderR.bitmap) : null, feather: lm.feather };
@@ -323,20 +317,26 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
       }
     }
   }
-  // What the room turns into (without it, the room stays the room).
-  const turn: Record<string, THREE.Texture> = {};
-  const place = turnImages(TURNS[def.id], variant !== def.variants[0]);
-  let waiting = true;
-  await inTime(Promise.all(Object.entries(place).map(async ([name, file]) => {
-    const l = await loadLayer(url(file), { data: !!TURNS[def.id].data?.includes(name), tile: true });
-    if (!waiting) {
-      l.bitmap.close(); // (too late: nobody waits for it any more)
-      return;
+  // What the room turns into: all of its images, or the room stays the room (as it does round a
+  // still, where its film couldn't be had: there is nothing for it to be the rest of).
+  let turn: Record<string, THREE.Texture> | null = null;
+  if (TURNS[def.id] && !(lm && !living)) {
+    const came: Record<string, { texture: THREE.Texture; bitmap: ImageBitmap }> = {};
+    let waiting = true;
+    try {
+      await inTime(Promise.all(Object.entries(place).map(async ([name, file]) => {
+        const l = await loadLayer(url(file), { data: !!TURNS[def.id].data?.includes(name), tile: true });
+        if (waiting) came[name] = l;
+        else l.bitmap.close(); // (too late: nobody waits for it any more)
+      })));
+      extra.push(...Object.values(came));
+      turn = Object.fromEntries(Object.entries(came).map(([name, l]) => [name, l.texture]));
+    } catch (e) {
+      console.warn('the room could not turn into this memory', e);
+      for (const l of Object.values(came)) l.bitmap.close();
     }
-    extra.push(l);
-    turn[name] = l.texture;
-  }))).catch((e: unknown) => console.warn('the room could not turn into this memory', e));
-  waiting = false;
+    waiting = false;
+  }
   try {
     await audio?.prepare();
     // Upload one a frame, so the first frame the memory is drawn doesn't stall.
@@ -361,7 +361,7 @@ export async function prepare(id: string, variant: string, host: RuntimeHost): P
     audio,
     voices,
     living,
-    turn: TURNS[def.id] && Object.keys(turn).length === Object.keys(place).length ? turn : null,
+    turn,
     dispose() {
       if (gone) return;
       gone = true;

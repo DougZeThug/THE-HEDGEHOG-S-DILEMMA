@@ -464,17 +464,18 @@ describe('the woodland, heard', () => {
     expect(e.caption).not.toMatch(/stop/);
     // Nothing else begins on the cut or in the dusk until the far cicada heard from the room.
     expect(markers.filter((m) => m.position >= evening.position && m.label !== 'music:evening').map((m) => m.label)).toEqual(['sfx:cicada-last']);
-    // The piano: dry, one cue, never named on its own; the place is named once, with it, after
-    // the painting has come to rest and gone before the cut to the two of them.
+    // The piano: dry, one cue, never named on its own; the place is named once, with it, as the
+    // painting opens over them, and gone before the cut to the two of them.
     const p = sheet['music:score'];
     expect(p.dry).toBe(true);
     expect(p.caption).toBeUndefined();
     const place = sheet['music:woods'], placeAt = markers.find((m) => m.label === 'music:woods')!.position;
     expect(place.caption).toMatch(/a piano/);
-    expect(placeAt + place.captionAt!).toBeGreaterThan(9.85);
+    expect(placeAt + place.captionAt!).toBeGreaterThan(13.4);
     // (A music caption is held 3.7 s and fades for 1.4: src/ui/Captions.ts.)
     expect(placeAt + place.captionAt! + 3.7 + 1.4).toBeLessThanOrEqual(SHOTS.two + 0.01);
-    // The revisit: the evening alone, nothing of the afternoon's.
+    // The revisit: the evening alone, nothing of the afternoon's; and it goes when its evening does.
+    expect(WOODLAND_DEF.maxHold).toBe(WOODLAND_DEF.seed('empty').markers.find((m) => m.label === 'exit')!.position);
     expect(Object.values(WOODLAND_DEF.cues('empty').cues).map((c) => c.asset).sort()).toEqual(['music/woodland-evening-empty.mp3']);
   });
   it('the woods neither swell nor fall on either cut of the two-shot, and stay level through it (nothing scores the looks)', async () => {

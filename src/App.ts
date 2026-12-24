@@ -50,6 +50,7 @@ import { loadPrefs, savePrefs, readVisits, writeVisits, forgetVisits, readOpenin
 import { SCENE_BY_PHRASE, SCENE_MEMORIES, seenFrom } from './content/memories';
 import { interpret } from './interpret/interpret';
 import { clamp, smoothstep } from './core/math';
+import { Pace } from './core/pace';
 import { hashString } from './core/rng';
 import { present } from './core/must';
 import type * as MemoryRuntime from './memory/runtime';
@@ -201,6 +202,13 @@ export class App {
   private readonly raycaster = new THREE.Raycaster();
   /** Frames per second, smoothed (read by the browser playtests). */
   private fps = 60;
+  private readonly pace = new Pace();
+  /**
+   * A room that has turned is two to three plain frames' work. Where it comes too slowly (`needed`:
+   * once, for the visit) it is drawn at three quarters of its size, from a memory's beginning to its
+   * end (`now`). Captures that play in real time switch it off (`on`).
+   */
+  readonly easing = { on: true, needed: false, now: false };
   /** The hints already shown (each at most once a visit). */
   private readonly hinted = new Set<'controls' | 'walk' | 'touch'>();
   /** The visitor has touched writing or the chair at least once. */
@@ -411,8 +419,26 @@ export class App {
   private pixelRatio() {
     const dpr = devicePixelRatio || 1;
     // Phones have small, dense screens: writing at ratio 1 is soft, so 'low' still renders at up to 1.5 there.
-    if (this.prefs.quality === 'low') return Math.min(dpr, this.touch ? 1.5 : 1);
-    return Math.min(dpr, this.prefs.quality === 'medium' ? 1.5 : 2);
+    const most = { low: this.touch ? 1.5 : 1, medium: 1.5, high: 2 }[this.prefs.quality], full = Math.min(dpr, most);
+    return this.easing.now ? Math.max(0.75 * full, Math.min(full, 0.85)) : full;
+  }
+
+  /** Draw a room that turns a little coarser, if it comes too slowly here (`easing`). */
+  private easeFrames(dt: number, running: boolean) {
+    const e = this.easing;
+    if (!e.on) return;
+    if (running && this.living && this.turn.enabled) e.needed ||= this.pace.tooSlow(dt);
+    else this.pace.reset();
+    const now = e.needed && this.living !== null;
+    if (now === e.now) return;
+    e.now = now;
+    this.onResize();
+  }
+
+  /** The screen's size, in the pixels it is drawn at. */
+  private pixels() {
+    const pr = this.pixelRatio();
+    return { width: innerWidth * pr, height: innerHeight * pr };
   }
 
   private onResize() {
@@ -424,6 +450,7 @@ export class App {
     this.rig.camera.aspect = w / h;
     this.rig.setAspect(w / h);
     this.rig.camera.updateProjectionMatrix();
+    this.living?.memory.prepared.living?.scene.fit(this.prefs.quality, this.pixels());
   }
 
   // ─────────────────────────────── entering ───────────────────────────────
@@ -580,7 +607,7 @@ export class App {
         renderer: this.renderer,
         audio: host,
         quality: this.prefs.quality,
-        screen: { width: innerWidth * this.pixelRatio(), height: innerHeight * this.pixelRatio() },
+        screen: this.pixels(),
         noise: this.memoryWindow.noise,
         reduced: this.prefs.reducedMotion,
         voices: { version: this.memoryVoices(id, variant, voiced, preview), filesOf: (k) => this.voices?.filesOf(k) ?? [] },
@@ -697,6 +724,8 @@ export class App {
     // The room's own light comes back as it goes: about 4 s, or as long as its own way back takes
     // (`roomDimOut`); let go early, with the last of it, not that long after.
     const { roomDim, roomDimOut = 4 } = l.memory.prepared.def, early = l.memory.controller.goesEarlyIn;
+    // (Let go of by them, it said nothing: what they had been told of was simply no longer there.)
+    if (s === 'withdrawing' && early !== null && l.memory.controller.t >= l.memory.controller.sections.active && (l.why === 'interrupt' || l.why === 'look-away' || l.why === 'walk-away')) this.say('It goes back into the wall.');
     if (s === 'withdrawing' && roomDim) this.lighting.dimToChair(roomDim, early === null ? roomDimOut : Math.min(roomDimOut, Math.max(4, early + 2)), this.time);
     // The room comes back as the memory lets go (issued now, never precomputed; sooner where the room has begun to: `turnRoom`).
     if (s === 'residue' || s === 'complete') this.unhush(l);
@@ -1645,6 +1674,7 @@ export class App {
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     // (A memory held at a position, as a capture holds it, holds the room too.)
     const running = (this.mode === 'room' || this.mode === 'contribute') && !this.living?.held;
+    this.easeFrames(dt, running);
 
     // The opening holds light, image, sound and what the visitor may do; afterwards the room
     // is the Director's. Hints only once the room is theirs, and only if they haven't found out.
@@ -1665,6 +1695,8 @@ export class App {
     }
 
     // (Inside a living memory, looking and walking are the memory's: src/world/living/Inside.ts.)
+    // (Nothing is written on a wall that is out of sight, and touching the pen there ended the film.)
+    document.body.classList.toggle('in-film', this.inside.locked);
     if (!this.opening) this.rig.enabled = this.mode === 'room' && !this.inside.locked;
     else if (this.mode !== 'room') this.rig.enabled = false;
     this.rig.update(dt, this.room, this.chair.group.position);
@@ -2497,7 +2529,10 @@ export class App {
     this.captions.enabled = p.captions;
     if (this.rig) {
       // Turned on to stop movement: no rise of the view to come either (the panel hides the cut).
-      if (p.reducedMotion && !this.rig.reducedMotion) this.rig.stand();
+      if (p.reducedMotion && !this.rig.reducedMotion) {
+        this.rig.stand();
+        this.inside?.still();
+      }
       this.rig.reducedMotion = p.reducedMotion;
     }
     document.documentElement.classList.toggle('reduce-motion', p.reducedMotion);

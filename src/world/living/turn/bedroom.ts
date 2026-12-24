@@ -59,17 +59,20 @@ vec3 linen( vec3 p, vec3 n, float high, float weave ) {
   return c * ( 0.90 + 0.22 * glow );
 }
 
-/** The sheet as it hangs, its folds going out from the middle of the room and down (\`down_\`: how far, in its image). */
-vec3 hanging( vec3 p, vec3 n, float down_ ) {
+/** The sheet as it hangs, its folds going out from the middle of the room and down (\`down_\`: how far, in its image); \`lies\`: the way it faces where it is, on the floor or as it hangs. */
+vec3 hanging( vec3 p, vec3 n, float down_, vec3 lies ) {
   vec2 r = p.xz - middle();
   float turn_ = atan( r.x, - r.y ), rad = length( r );
   vec2 q = vec2( turn_ / 6.28318 * 3.0, down_ );
   vec3 across = normalize( vec3( - r.y, 0.0, r.x ) ), down = normalize( cross( n, across ) );
   // (Its size on the screen is the cloth's, which goes on where the way round begins again and where it
   // comes down on the bed: a hairline ran along both.)
-  vec3 px = dFdx( p ), py = dFdy( p );
+  float far = length( p - uEye );
+  vec3 ray = ( p - uEye ) / far, px = stepOn( lies, ray, far, rayX ), py = stepOn( lies, ray, far, rayY );
+  // (On the bed it runs in over it, not down.)
+  vec3 runs = lies.y > 0.5 ? n : down;
   vec2 per = vec2( 0.4775 / max( rad, 0.1 ), 0.2041 );
-  vec3 f = textureGrad( uLinen, q, vec2( dot( px, across ), dot( px, down ) ) * per, vec2( dot( py, across ), dot( py, down ) ) * per ).rgb;
+  vec3 f = textureGrad( uLinen, q, vec2( dot( px, across ), dot( px, runs ) ) * per, vec2( dot( py, across ), dot( py, runs ) ) * per ).rgb;
   vec2 lean = ( f.rg - 0.5 ) * 2.6 * folded() * smoothstep( 0.15, 1.6, rad );
   n = normalize( n + across * lean.x + down * lean.y );
   float weave = 0.5 * ( noise( vec2( ( p.x + p.z ) * 11.0, p.y * 0.8 + rad * 0.5 ) ) + noise( vec2( ( p.x - p.z ) * 0.7, ( p.y + rad ) * 11.0 ) ) );
@@ -104,7 +107,7 @@ vec4 turned( Place s, vec3 room ) {
     float px = b * length( fwidth( s.ray ) ) / max( abs( dot( n, s.ray ) ), 0.2 );
     over_ = sat( 0.5 + edge / max( px, 0.006 ) );
     if ( over_ > 0.0 ) {
-      hung = hanging( p, n, 1.0 - 0.5 * min( length( p.xz - middle() ) / 2.9, 1.0 ) - 0.5 * sat( ( 2.45 - p.y ) / 2.45 ) );
+      hung = hanging( p, n, 1.0 - 0.5 * min( length( p.xz - middle() ) / 2.9, 1.0 ) - 0.5 * sat( ( 2.45 - p.y ) / 2.45 ), n );
       // Its hem: turned over twice, and stitched.
       float turned_ = smoothstep( 0.075 + 0.5 * px, 0.070 - 0.5 * px, edge ), seam = 0.004 + 0.7 * px;
       hung *= mix( 1.0, 0.90, turned_ ) * ( 1.0 - 0.28 * min( 0.006 / seam, 1.0 ) * smoothstep( seam, seam * 0.3, abs( edge - 0.073 ) ) ) * ( 1.0 + 0.10 * smoothstep( 0.012, 0.0, edge ) );
@@ -127,7 +130,7 @@ vec4 turned( Place s, vec3 room ) {
     float m = max( inFrom( s.p.xz ), 0.0 );
     vec2 e = vec2( 0.02, 0.0 ), in_ = vec2( inFrom( s.p.xz + e.xy ) - inFrom( s.p.xz - e.xy ), inFrom( s.p.xz + e.yx ) - inFrom( s.p.xz - e.yx ) );
     vec3 wall = normalize( vec3( in_.x, 1e-3, in_.y ) );
-    cloth = mix( cloth, hanging( s.p, wall, 0.5 * m / 2.45 ), ( 1.0 - smoothstep( 0.0, 1.6, m ) ) * smoothstep( 0.0, 0.3, max( hem( vec2( s.p.x, 0.0 ) ), s.p.z - 0.9 ) ) );
+    cloth = mix( cloth, hanging( s.p, wall, 0.5 * m / 2.45, s.n ), ( 1.0 - smoothstep( 0.0, 1.6, m ) ) * smoothstep( 0.0, 0.3, max( hem( vec2( s.p.x, 0.0 ) ), s.p.z - 0.9 ) ) );
     c = mix( room * ( 1.0 - 0.3 * smoothstep( - 0.4, 0.0, edge ) * sat( front * 2.0 ) ), cloth, smoothstep( 0.0, 0.006, edge ) );
   }
   return vec4( mix( c, hung, over_ ), 1.0 );

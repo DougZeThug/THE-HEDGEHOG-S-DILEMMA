@@ -79,7 +79,8 @@ and their own streetlight, and those clocks were not moved.
 **The room's own sound** goes down in 3 s, and begins to come back as the place begins to go, not after.
 Almost's kitchen is behind the wall until the lamp comes on, in the room with them then, and opens with
 the picture; it goes back the same way (`NEARNESS` in `scripts/almost/sound.py`). The woodland's evening
-goes on until its pencil has sunk (`GOING` in `scripts/woodland-stems.ts`).
+goes with its trees: 15 dB down when the paint has gone (54.5 s), and all but silent under the last of the
+pencil (`GOING` in `scripts/woodland-stems.ts`).
 
 **To change one:** keep the parts in order and look at it in motion. How fast a front crosses what is in
 view matters more than how long the whole takes.
@@ -148,7 +149,17 @@ the windscreen's drawn line on an upright phone.
   cut only in a corner and nobody turning round sees a join.
 - A pixel is all film (`s.d` under 0) or all of what is beside it. One the edge goes through is given to
   the room, at `s.d` 0: shared between the two, what is behind the film showed as a hairline all round.
-- If a memory's images can't be had in 8 s, the room stays the room and the memory plays without it.
+- If a memory's images can't be had in 8 s, or one of them can't, or its film can't, the room stays the
+  room and the memory plays without it: never half a place.
+- **On a slow device** the turned room is drawn at three quarters of its size. If frames come at under 27 a
+  second for a whole second while a room is turned (`src/core/pace.ts`), that goes on to the memory's end,
+  and is so from the start of every later one that visit (`easing` in `src/App.ts`); the plain room is
+  always drawn whole. The capture scripts in `tests/playtest/` switch it off.
+- **When a phone is turned round** in a memory, the film is drawn again at its new shape
+  (`FilmScene.fit`), and they stand where they stood.
+- The picture is grown a little past the screen before the room's pass is switched off (`CLEAR` in
+  `Immersion.ts`), so that none of its own soft edge is left inside the view.
+- **Reduced motion switched on in the middle** puts them back where they were and fades (`Inside.still`).
 - Each memory adds its own two functions, `turned` and `turnedChair` (`turn/<memory>.ts`), and its own
   images. All eight programs are compiled behind the black at the start.
 - **The images are made with what made the memory's picture**, offline, with nothing bought or

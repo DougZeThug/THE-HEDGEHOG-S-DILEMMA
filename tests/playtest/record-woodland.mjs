@@ -52,6 +52,8 @@ await page.evaluate(() => {
   if (b && !b.hidden) b.click();
 });
 await page.waitForFunction(() => window.__hedgehog.score.stage === 'done', null, { timeout: 120000 });
+// At its full size, however slow this machine is (src/App.ts, `easing`).
+await page.evaluate(() => { const e = window.__hedgehog.easing; if (e) e.on = false; });
 // The line written, the visitor standing 2.4 m from it, looking at it; no hints, no captions.
 await page.evaluate(async () => {
   const a = window.__hedgehog;

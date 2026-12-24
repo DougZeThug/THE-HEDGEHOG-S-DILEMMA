@@ -140,16 +140,25 @@ describe('inside a living memory', () => {
   });
 
   it('looking elsewhere when it would take them, they are taken if they turn to it soon after; not at a glance, and not once it is too late', () => {
-    const late = (looks: (t: number) => boolean) => {
+    const late = (looks: (t: number) => boolean, walks = false) => {
       const { rig, inside, step } = setup();
       inside.begin(8);
-      for (let a = 0; a <= 0.44; a += 0.01) step(0, { approach: a, away: true, dt: 0.1 });
+      // (One who walks had looked at it while the drawing formed, and been drifted toward it.)
+      for (let a = 0; a <= 0.44; a += 0.01) step(0, { approach: a, away: !walks, dt: 0.1 });
       const opens: number[] = [];
+      let moved = 0;
       for (let t = 0; t < 8; t += 1 / 30) {
+        const was = rig.pos.clone(), walking = walks && t > 0.3 && t < 1.9;
+        if (walking) {
+          rig.keys.add('KeyD');
+          rig.place(was.x + 1 / 30, was.z, rig.yaw, rig.pitch);
+        } else rig.keys.clear();
+        const from = rig.pos.clone();
         step(Math.min(1, t / 4), { approach: Math.min(1, 0.44 + t / 9), away: !looks(t), late: looks(t) && t < 5, dt: 1 / 30 });
         opens.push(inside.open);
+        moved = Math.max(moved, rig.pos.distanceTo(from));
       }
-      return { rig, inside, most: Math.max(...opens.map((x, i) => (i ? x - opens[i - 1] : 0))) };
+      return { rig, inside, moved, most: Math.max(...opens.map((x, i) => (i ? x - opens[i - 1] : 0))) };
     };
     const soon = late((t) => t > 2.5);
     expect(soon.inside.entered).toBe(true);
@@ -157,6 +166,10 @@ describe('inside a living memory', () => {
     expect(soon.most).toBeLessThan(0.05);
     // Square to the wall, as the others are.
     expect(soon.rig.yaw).toBeCloseTo(0, 5);
+    // Someone who walked meanwhile is taken from where they are now, not from where the drift had left them.
+    const walked = late((t) => t > 2.5, true);
+    expect(walked.inside.entered).toBe(true);
+    expect(walked.moved).toBeLessThan(0.05);
     expect(late((t) => t > 2.5 && t < 2.9).inside.entered).toBe(false);
     expect(late((t) => t > 5.2).inside.entered).toBe(false);
     expect(late(() => false).inside.entered).toBe(false);
@@ -192,6 +205,26 @@ describe('inside a living memory', () => {
     expect(shown(0.84)).toBeCloseTo(0.5, 2);
     expect(shown(1)).toBe(1);
     expect(shown(0.84)).toBeCloseTo(0.5, 2);
+  });
+
+  it('reduced motion switched on inside: they are put back at once, behind the picture, which then only fades', () => {
+    const { rig, inside, step, goIn, imm } = setup();
+    inside.begin(4);
+    const start = { x: rig.pos.x, z: rig.pos.z, yaw: rig.yaw };
+    goIn();
+    expect(rig.pos.z).toBeLessThan(start.z - 0.5);
+    inside.still();
+    step(1, { approach: 1 });
+    expect(rig.pos.z).toBeCloseTo(start.z, 6);
+    // Still all there is, and still the memory's.
+    expect([imm.u.uShow.value, inside.locked]).toEqual([1, true]);
+    for (let e = 1; e >= 0.68; e -= 0.04) {
+      step(e, { approach: e, leaving: true });
+      expect(rig.pos.z).toBeCloseTo(start.z, 6);
+    }
+    step(0, { leaving: true });
+    expect(inside.locked).toBe(false);
+    expect([rig.pos.x, rig.pos.z, rig.yaw]).toEqual([start.x, start.z, start.yaw]);
   });
 
   it("a tap's turn still under way when the memory takes the view stops there, carried or not", () => {

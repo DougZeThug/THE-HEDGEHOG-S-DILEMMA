@@ -537,7 +537,8 @@ export const WOODLAND: MemoryDef = {
       return {
         tracks: {
           'window.sketch': [[1.5, 0], [3.5, 1]],
-          'window.reveal': [[2.5, 0], [6, 1]],
+          // (With the first dabs round it, not before: alone under the pencil it was a grey smudge.)
+          'window.reveal': [[4.9, 0], [6.4, 1]],
           // (The room's writing under it goes as the colour comes and stays a trace until it goes:
           // over the empty clearing, the opening's unfinished line said what the absence meant.)
           'window.wash': [[0, 0, 'hold'], [6, 1]],
@@ -669,8 +670,8 @@ export const WOODLAND: MemoryDef = {
         // while the two of them are close (her look); cut off by the cut, mid-phrase.
         'music:cicadas': { asset: 'synth:cicadas', gainDb: -20, place: { u: -0.3, v: 0.25, d: 1.5 }, dry: true, until: CUT, fadeOut: 3, caption: '[cicadas, beyond the wall]' },
         // The rest of the day's insects: two more cicadas, the chorus in the trees. Named once, as
-        // the place (the piano a part of it), when the painting has come to rest and gone again
-        // before the cut to the two of them; never with a note.
+        // the place (the piano a part of it), as the painting opens over them, and gone again before
+        // the cut to the two of them; never with a note.
         'music:woods': { asset: 'synth:woods', gainDb: -14, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, until: CUT, fadeOut: 3, caption: '[cicadas in the trees; a piano]', captionAt: 15.85 },
         // A far bird in the trees at the clearing's edge, in the first wide (none while they are close).
         'sfx:bird-1': { asset: 'music/woodland-bird-1.mp3', gainDb: -12, place: { u: -0.4, v: 0.35, d: 14 }, lowpass: 5500, until: CUT },
@@ -691,7 +692,8 @@ export const WOODLAND: MemoryDef = {
   sways: [],
   // An early leaving reverses the way in (about 1.5 s) and lets the rest go after.
   exit: 3,
-  maxHold: 20,
+  // (The revisit goes at its own exit, 16 s, as its evening does: held longer, it stood there in silence.)
+  maxHold: 16,
   tail: 2,
   hush: 0.7,
   living: true,
@@ -1239,7 +1241,8 @@ export const DRIVE: MemoryDef = {
     room: [0.3, 2, 0.04],
     cues: {
       'music:wall': { asset: 'music/drive-wall.mp3', gainDb: DRIVE_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeOut: 1, caption: '[tyres on a wet road]', captionAt: 0.3 },
-      'music:film': { asset: 'music/drive-film.mp3', gainDb: DRIVE_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeOut: 2, caption: '[an engine, low; the hiss of tyres]', captionAt: 0.5,
+      // (Its own end is under the tail lamps, 7.6 s after it is let go: played out, not faded.)
+      'music:film': { asset: 'music/drive-film.mp3', gainDb: DRIVE_DB, place: { u: 0, v: 0, d: 2 }, wide: true, dry: true, fadeOut: 4, caption: '[an engine, low; the hiss of tyres]', captionAt: 0.5,
         captions: [
           { at: DRIVE_BEATS.hands - DRIVE_AT, text: '[hands rubbed together]' },
           { at: DRIVE_BEATS.vent - DRIVE_AT, text: '[the vent clicks round; warm air]' },

@@ -22,7 +22,6 @@ function turnUniforms() {
     uAmount: { value: 0 },
     uTime: { value: 0 },
     uStill: { value: 0 },
-    uSeed: { value: 0 },
     uAfter: { value: 0 },
     uScene: { value: null as THREE.Texture | null },
     uView: { value: new THREE.Vector4(0, 0, 1, 1) },

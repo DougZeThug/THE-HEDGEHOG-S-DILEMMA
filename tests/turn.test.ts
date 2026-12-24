@@ -9,6 +9,7 @@ import { coverQuad, lensTo, projectQuad } from '../src/world/living/Immersion';
 import { colourLeft, TURNS } from '../src/world/living/turn';
 import { turnImages } from '../src/world/living/turn/head';
 import { letsGo, type Look, type Watching } from '../src/world/living/watching';
+import { RoomTurn } from '../src/world/living/RoomTurn';
 
 /** The room turned into each memory's own place (docs/entrances.md). */
 type Tracks = Record<string, [number, number, string?][]>;
@@ -163,6 +164,12 @@ describe('nothing shows where the picture meets the room', () => {
     }
     for (const id of Object.keys(TURNS).filter((k) => !bare.includes(k))) expect(colourLeft(id, 1)).toBe(1);
   });
+
+  it('on a later visit to the woodland its picture comes with the paint round it, never alone under the pencil', () => {
+    const tracks = MEMORIES.woodland.seed('empty').tracks as Tracks;
+    // (The pencil is the first half of the way in: src/world/living/turn/woodland.ts, `grown`.)
+    expect(valueAt(tracks['turn.in'], tracks['window.reveal'][0][0])).toBeGreaterThan(0.5);
+  });
 });
 
 describe('looking round it', () => {
@@ -219,5 +226,29 @@ describe('looking round it', () => {
 
   it('half turned back, it is a picture on a wall again', () => {
     expect(hold(fresh(), look({ angle: 2, turned: 0.4 }), 9)).toMatchObject({ why: 'look-away' });
+  });
+});
+
+describe('the pass that draws it', () => {
+  it('lets go of everything a memory lent it, and asks for the room\'s depth only while it needs it', () => {
+    const drawn = new THREE.WebGLRenderTarget(4, 4), pass = new RoomTurn(drawn, new THREE.Texture());
+    const image = new THREE.Texture(), film = new THREE.Texture(), group = new THREE.Group();
+    const held = () => {
+      const all = [...(pass as unknown as { turns: Map<string, { mat: THREE.ShaderMaterial }> }).turns.values()];
+      return all.flatMap(({ mat }) => Object.values(mat.uniforms).map((u) => u.value as unknown)).filter((v) => v === image || v === film).length;
+    };
+    const frame = (turn: number, back: number) => pass.set({
+      id: 'woodland', images: Object.fromEntries(Object.keys(TURNS.woodland.images).map((k) => [k, image])), turn, back, beat: 0, amount: 1, after: 0, time: 9, reduced: false,
+      group, rect: { cx: 0, cy: 1.5, w: 3, h: 1.7 }, scene: film, view: new THREE.Vector4(0, 0, 1, 1), open: 0, camera: new THREE.PerspectiveCamera(), room: { halfW: 3, halfD: 3 },
+    });
+    frame(0, 0);
+    expect([pass.enabled, drawn.resolveDepthBuffer, held()]).toEqual([false, false, 0]);
+    frame(0.5, 0);
+    expect([pass.enabled, drawn.resolveDepthBuffer]).toEqual([true, true]);
+    expect(held()).toBeGreaterThan(Object.keys(TURNS.woodland.images).length);
+    frame(1, 1);
+    expect([pass.enabled, drawn.resolveDepthBuffer]).toEqual([false, false]);
+    pass.off();
+    expect(held()).toBe(0);
   });
 });

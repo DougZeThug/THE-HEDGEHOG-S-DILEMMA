@@ -85,6 +85,8 @@ describe('The Drive Home on its timeline', () => {
     expect(at('scene.immerse', DRIVE_BEATS.away + 5.3)).toBeCloseTo(0, 9);
     expect(at('layer:scene.opacity', S.residue)).toBe(0);
     const relay = DRIVE.markers.find((m) => m.label === 'music:relay')!.position;
+    // Its sound (45.62 s) is played to its own end under the tail lamps, not faded as they are carried out.
+    expect(DRIVE_AT + 45.62 - S.exit).toBeLessThanOrEqual(DRIVE.cues('film').cues['music:film'].fadeOut! + 4);
     // The relay comes in under the film's fade (48.4) and runs on alone past the picture.
     expect(relay).toBeLessThan(48.4);
     expect(at('room.night', S.residue - 0.5)).toBe(1);

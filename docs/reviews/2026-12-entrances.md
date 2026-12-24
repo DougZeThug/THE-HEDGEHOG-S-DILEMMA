@@ -95,7 +95,7 @@ On this machine's software renderer (no GPU here), so only the comparison means 
 | Programs compiled while someone is in the room | 0 | 0 |
 
 It is one pass over the screen, and only while a memory turns the room; once the picture covers the
-view it is off. Its images take, on the GPU (full quality / low, which phones use): almost 15 / 6 MB,
+view it is off. Its images take, on the GPU (full quality / low, which phones use): almost 30 / 11.5 MB,
 bedroom 3 / 1, cereal 25 / 10, door none, drive 12 / 4, Memory VII 1 / 0.4, Things 7 / 2.5, woodland
 59 / 23. The woodland on a phone is over the 12 MB the technical artist asked for, and is let go when
 the memory ends.
@@ -236,9 +236,53 @@ The memories are longer for it: the woodland 62 s (it was 47.5), Almost 60.5 (47
 the bedroom 37 (35), the door 26.5 (24). In October the artist had cut the woodland's return short
 (decisions of the 48 s edit): the time after its film is longer again now, for the wood round them to go.
 
+## Last audit (24 December, night)
+
+**The brief** (the artist): "These look great, give them a final comprehensive audit for any remaining
+issues". Nothing of the look or the pace was open, so nothing of either was changed.
+
+Four reviewers read it apart from each other (the code; the graphics and their cost; the sound; accessibility and
+interruptions), and everything below was then tried in a browser, before and after. Most of it
+took an interruption, another shape of screen or a bad connection to see; what was in the pictures
+themselves was small, and mostly at their edges.
+
+| Found | Now |
+|---|---|
+| Walk away while the memory waits to take you in late, look back, and the view jumped to where you had stood (up to 1.6 m). | It sets out from where you are. |
+| Reduced motion switched on inside a film: they were still carried back. | They are put back at once, behind the settings, and it fades. |
+| Pause on the way back, and the rest of the memory was silent. | Its sound comes back as low as it had got, and goes on going. |
+| The Drive: the road was faded out in two seconds as its film let go, the tail lamps still there. | It plays to its own end, under them. |
+| The woodland on a later visit stood four seconds in silence before it went. | It goes when its evening does. |
+| One of a room's images missing: the others were kept and never used. No film: the room turned round a still. | All of the place, or the room stays the room. |
+| A room's images waited for its film. | They come side by side. |
+| Turn the phone, and the film stayed a tall column, a third as fine as the screen. | Drawn again for the new shape. |
+| The woodland's close-up had a dark strip at its left on many laptops' screens (4:3 to 16:9), and Memory VII one at its foot on an upright phone: the brushed edge of the picture, just inside the view. | The picture ends clear of the screen. |
+| The Drive's two faces, when the first lights find them, had edges in steps. | Smooth. |
+| Fine lines could show where grass stands before grass, and where the sheet meets the bed, on some graphics chips. | Their size is told, not guessed. |
+| The door's threads of light were dots from across the room. | At least a pixel, and paler for it. |
+| The pen's button stayed over a film; touching it there ended the memory. | Gone in a film; the menu's is faint. |
+| Let go early, a memory was simply gone for someone who hears the room described. | "It goes back into the wall." |
+| Things: for the last second, the page gone, a faint brown patch stood by the picture's left edge: the edge's colours were still being given to the wall, and where the drawn chair crosses it they were wrong. | They go with the page, and what is written is not taken for the wall's colour (all eight). |
+| The woodland on a later visit: for a second and a half its picture was a grey smudge alone under the pencil. | It comes with the first dabs of paint. |
+| Come back after an update, a visitor could have the old version's timing over the new one's recordings. | At the door they are given the new one. Someone already inside is left alone. |
+
+**Slow devices.** The turned room is two to three plain frames' work, and nobody here has a phone to try it on. So
+the room now notices: under 27 frames a second for a whole second, and it is drawn at three quarters of its
+size, that memory and later ones (`docs/entrances.md`, "How"). The plain room never is.
+
+**Measured again** (`tests/playtest/seams.mjs`, all thirty moments, desktop and phone): the picture's edge is as
+hard to find as before the audit, to half a level of 255 at every one.
+
+**Tried, and right as it was:** every memory three times over in one visit (nothing left behind); the
+graphics lost and given back in three of them; the phone turned round five times in six of them; screens of 32:9 and 3:2; the
+gentle setting; films, images and one image blocked, or late.
+
+**Left alone:** in Things, the eraser's six strokes over the room make no sound (the film's own do). It may be
+meant: silence is what that memory is about. The artist's to say.
+
 ## Not known yet
 
-- **How it runs on a real phone.** Nothing here has a GPU. If the woodland or Things stutter as they
-  come, the first thing to give back is the pass's resolution.
+- **How it runs on a real phone.** Nothing here has a GPU. A slow one now draws the turned room coarser by
+  itself; if the woodland or Things still stutter as they come, give back more of the pass's resolution.
 - How it feels at full speed, with its sound: the artist's to judge. Above all how long they stand in each
   room before its picture opens, and the two sounds laid again.

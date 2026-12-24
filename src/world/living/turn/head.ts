@@ -54,8 +54,8 @@ uniform sampler2D uSeam;
 uniform float uStrip;
 /** How much of it there is at all (the gentle setting; and with motion reduced it comes and goes by this alone). */
 uniform float uAmount;
-/** Seconds of the memory; 1 with motion reduced; which visit's grain; later (the woodland's dusk, a revisit). */
-uniform float uTime, uStill, uSeed, uAfter;
+/** Seconds of the memory; 1 with motion reduced; later (the woodland's dusk, a revisit). */
+uniform float uTime, uStill, uAfter;
 uniform vec2 uRes;
 varying vec2 vUv;
 
@@ -74,6 +74,15 @@ struct Place {
   /** How far it is from the picture's edge, going over the surfaces (m, less inside it). */
   float d;
 };
+
+/** How the way the eye looks changes from one pixel to the next, across and down. (An image that only some
+    pixels read is told its size by these: a browser may measure it wrongly there, in lines.) */
+vec3 rayX = vec3( 0.0 ), rayY = vec3( 0.0 );
+/** And so how a place on a surface that faces \`n\` does, \`way\` along \`ray\` (never quite edge on). */
+vec3 stepOn( vec3 n, vec3 ray, float way, vec3 rayStep ) {
+  float facing = dot( n, ray );
+  return way * ( rayStep - ray * dot( n, rayStep ) / ( facing < 0.0 ? min( facing, - 0.1 ) : max( facing, 0.1 ) ) );
+}
 
 float sat( float x ) { return clamp( x, 0.0, 1.0 ); }
 float lum( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
@@ -162,13 +171,13 @@ bool behind = false;
 vec4 turned( Place s, vec3 room );
 vec4 turnedChair( vec3 p, vec3 ray, float far, vec3 room );
 #include <the-memory>
-/** The plaster under the writing, from what is bare round about. */
-vec3 plaster( vec4 drawn ) {
+/** The plaster under the writing at a place on the screen, from what is bare round about. */
+vec3 plaster( vec2 uv, vec4 drawn ) {
   vec4 sum = vec4( drawn.rgb / mix( 1.0, 0.4, sat( 1.0 - drawn.a ) ), 1.0 ) * 1e-3;
   float turn = 0.7, far = max( 1.0, uRes.y / 900.0 );
   for ( int i = 0; i < 15; i ++ ) {
     far *= 1.2; turn += 2.4;
-    vec4 c = texture2D( tDiffuse, vUv + far * vec2( cos( turn ), sin( turn ) ) / uRes );
+    vec4 c = texture2D( tDiffuse, uv + far * vec2( cos( turn ), sin( turn ) ) / uRes );
     sum += vec4( c.rgb, 1.0 ) * smoothstep( 0.9, 1.0, c.a ) * step( c.a, 1.01 ) / far;
   }
   return sum.rgb / sum.a;
@@ -199,20 +208,31 @@ vec2 edgeAt( float t, float out_ ) {
     : vec2( - h.x - out_, h.y - ( l - 2.0 * h.x ) );
   return e + vec2( 0.0, uPic.x );
 }
-/** What the room lacks of the picture's colours all round its edge (drawn once a frame into a strip, \`uSeam\`). */
-vec3 beside( float out_ ) {
+/** What is drawn of the wall \`out_\` from the picture's edge, with nothing written on it; and 1 where the chair is before it. */
+vec4 wallAt( float out_ ) {
+  vec4 c = uTo * vec4( vec3( edgeAt( vUv.x, out_ ), 0.0 ) - uEye, 1.0 );
+  vec2 uv = clamp( c.xy / max( c.w, 1e-3 ) * 0.5 + 0.5, 0.0, 1.0 );
+  vec4 drawn = texture2D( tDiffuse, uv );
+  return vec4( drawn.a < 0.996 ? plaster( uv, drawn ) : drawn.rgb, step( 1.05, drawn.a ) );
+}
+/** What the room has become there. */
+vec3 beside( float out_, vec3 room ) {
   Place s;
   s.face = OWN; s.n = vec3( 0.0, 0.0, 1.0 );
   s.at = edgeAt( vUv.x, out_ );
   s.p = vec3( s.at, 0.0 ); s.ray = normalize( s.p - uEye ); s.d = out_;
-  vec4 c = uTo * vec4( s.p - uEye, 1.0 );
-  vec4 drawn = texture2D( tDiffuse, clamp( c.xy / max( c.w, 1e-3 ) * 0.5 + 0.5, 0.0, 1.0 ) );
-  return max( turned( s, drawn.a > 0.95 && drawn.a < 1.05 ? drawn.rgb : vec3( 0.62 ) ).rgb, 0.0 );
+  rayX = dFdx( s.ray ); rayY = dFdy( s.ray );
+  return max( turned( s, room ).rgb, 0.0 );
 }
 vec3 filmAt( float out_ ) { return textureLod( uScene, clamp( ( onPicture( edgeAt( vUv.x, out_ ) ) - uView.xy ) / uView.zw, 0.0, 1.0 ), 2.0 ).rgb; }
+/** What the room lacks of the picture's colours all round its edge (drawn once a frame into a strip, \`uSeam\`). */
 void strip() {
   // (Not so near under its foot: there is the line over the skirting.)
-  vec3 there = beside( vUv.x * 2.0 * ( uPic.y + uPic.z ) < uPic.y ? 0.012 : 0.006 ), here = beside( - 0.012 );
+  float out_ = vUv.x * 2.0 * ( uPic.y + uPic.z ) < uPic.y ? 0.012 : 0.006;
+  vec4 a = wallAt( out_ ), b = wallAt( - 0.012 );
+  // (Behind the chair the two are the same. Writing that crossed the edge was a stain beside it.)
+  if ( a.w + b.w > 0.0 ) a.rgb = b.rgb = vec3( 0.62 );
+  vec3 there = beside( out_, a.rgb ), here = beside( - 0.012, b.rgb );
   // (As it is on its way to being at the edge: read a little inside it, a soft shadow going over it was a step.)
   vec3 film = filmAt( - 0.012 );
   film *= clamp( ( film + DENSE ) / ( filmAt( - 0.030 ) + DENSE ), 0.85, 1.18 );
@@ -225,10 +245,11 @@ void main() {
   vec4 to = uBack * vec4( vUv * 2.0 - 1.0, - 1.0, 1.0 );
   Place s = placeOf( normalize( uTurnTo * ( to.xyz / to.w ) ) );
   vec2 dx = dFdx( s.at ), dy = dFdy( s.at );
+  rayX = dFdx( s.ray ); rayY = dFdy( s.ray );
   // (The target's alpha is drawn with the room, and antialiased as it is: 1 the plaster, less by as
   // much ink as is over it, 2 the chair.)
   float chair = sat( drawn.a - 1.0 ), ink = sat( 1.0 - drawn.a );
-  vec3 was = ink > 0.004 ? plaster( drawn ) : drawn.rgb;
+  vec3 was = ink > 0.004 ? plaster( vUv, drawn ) : drawn.rgb;
   if ( uFilm > 0.5 && s.face == OWN ) {
     // (A pixel its edge goes through is all of what is beside it, which has its colours there. Shared
     // out between the two, what is behind the film came through as a hairline all round it.)

@@ -35,6 +35,8 @@ async function room(viewport = { width: 1280, height: 800 }) {
     if (b && !b.hidden) b.click();
   });
   await page.waitForFunction(() => window.__hedgehog.score.stage === 'done', null, { timeout: 120000 });
+  // At its full size, however slow this machine is (src/App.ts, `easing`).
+  await page.evaluate(() => { const e = window.__hedgehog.easing; if (e) e.on = false; });
   await page.evaluate(async () => {
     const a = window.__hedgehog;
     a.text.setShown('more-minutes');
