@@ -203,7 +203,8 @@ vec4 turned( Place s, vec3 room ) {
     float there = step( 0.45, twos( uIn ) ) * step( back, 0.6 );
     float flex = smoothstep( 0.0095, 0.0070, abs( x ) ) * up * there;
     float hook = roof ? smoothstep( 0.030, 0.026, length( s.p.xz - vec2( 0.0, 0.035 ) ) ) * there : 0.0;
-    vec3 cord = vec3( 0.17, 0.16, 0.11 ) * ( 0.55 + 0.9 * smoothstep( 0.006, - 0.004, x ) );
+    // (As it is in the photograph: black, over the lamp.)
+    vec3 cord = vec3( 0.169, 0.157, 0.145 ) * mix( daily, vec3( 0.06 ), lamp );
     col *= 1.0 - 0.35 * smoothstep( 0.03, 0.0, abs( x - 0.022 ) ) * up * there;
     col = mix( col, cord, flex );
     above = mix( above, cord, max( flex, hook ) );

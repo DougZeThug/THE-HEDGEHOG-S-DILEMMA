@@ -52,9 +52,13 @@ vec4 turned( Place s, vec3 room ) {
   // (The skirting goes on under the film: its foot is the skirting's edge. Not in the strip of its colours: it is not of them.)
   if ( s.face == OWN && uStrip < 0.5 ) room *= 1.0 - shown * smoothstep( 1.5, 0.2, s.d ) * ( 0.06 * step( s.at.y, 0.1 ) + 0.20 * smoothstep( 0.008, 0.003, abs( s.at.y - 0.098 ) ) );
   vec3 c = room * mix( vec3( 1.0 ), DUSK / 0.62 * ( 0.62 + 0.75 * pool ), dusk );
+  // (And the room by the picture is as light as its film is just now, and of its colour: warm while the
+  // lamp there is up, and on the way back as blue and as dim as it has become.)
+  if ( uFilm > 0.5 ) c *= mix( vec3( 1.0 ), clamp( textureLod( uScene, vec2( 0.5 ), 8.0 ).rgb / vec3( 0.46, 0.435, 0.405 ), 0.5, 1.1 ), shown * exp( - s.p.z / 2.5 ) );
   // They thicken all over at once. (The film has them where these are: the same two.)
   float a = two( s ) * there;
-  c = mix( c, vec3( 0.150, 0.153, 0.166 ), a * 0.9 );
+  // (Darker than what they lie on, whatever that is: on the floor they were a fog.)
+  c = mix( c, vec3( 0.150, 0.153, 0.166 ) * min( 1.0, 0.6 * lum( c ) / 0.153 ), a * 0.9 );
   joined = dusk;
   return vec4( c, 1.0 );
 }

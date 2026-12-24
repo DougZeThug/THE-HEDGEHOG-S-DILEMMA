@@ -121,20 +121,38 @@ opens and comes back, enlarged, and measured (`tests/playtest/seams.mjs`). How i
 | All five: a hairline round the film, one pixel wide. | A pixel the edge went through showed some of what is behind the film. | Such a pixel is all of what is beside it. |
 | The gentle setting: the film's own edge showed as it opened. | It opened at full strength out of a room at 0.6. | They come up together. |
 
-The colour just inside the edge against the colour just outside, in levels of 255 (in brackets: the
-same distance further out, which is what the picture itself changes by):
+Then the result was recorded, in and back, and the cinematic director went through it frame by frame,
+stills and neighbours. When that was mended it was recorded and gone through once more. What the two
+found, all acted on:
+
+| What they saw | Why | What was done |
+|---|---|---|
+| **One frame's jump in all five films, four fifths of the way into the opening and again on the way back.** | The lens took hold of the room only once the picture was drawn over it. | It carries the room for the whole of the opening. A test walks the curve, frame by frame. |
+| Almost: the table was cut off along the wall's foot, and the floor's boards ran across the film's. | The photograph ended there. | The set photographed further down, to the table's near edge and its legs. The boards run on from the film's, one from each; the lamplight goes on over them and round the corner. |
+| Almost: a bright speck where the table's side crosses the edge. | The two are half a centimetre apart there, and the edge took it for a colour. | What the edge may correct is limited where both sides are one photograph (`most`). |
+| Memory VII: a faint line down the film's side, in the big soft shadow. | The colours were read 12 mm each side of the edge, and the shadow changes over that. | They are carried on to the edge itself. |
+| Memory VII: the film's light stopped dead at the floor; on the way back the film was blue and dim, and the room beside it still warm. | The room had one dusk for all of it. | The light goes a little way out, and round the corner, and the room by the picture is as light as the film is at that moment, and of its colour. |
+| Things: far along the wall the paper had a pattern in it, on the way back. | The clear part of the film's paper, folded back and forth. | Folded twice, one aslant of the other. |
+| The Drive: a soft box round the faces before the third light. | | Only the faces. |
+| Woodland: specks on the wall seen aslant, a trunk cut in two in the corner. | The painting's depth, too strong there. | Weaker on the side walls, none in the corners. |
+| Cereal: a pale patch on the drawn table. Bedroom: the hem's jagged line. | | The strokes go lightly over the table. The hem is antialiased, the sheet runs out to the walls. |
+
+The step at the picture's edge, in levels of 255: the colour just inside against the colour just
+outside, less what the picture was changing by there anyway (in brackets: what it does change by over
+the same distance beside it, which is what hides a step or doesn't). Measured on the screen, all round
+the edge, as each comes, opens and goes back:
 
 | | Desktop | Phone |
 |---|---|---|
-| Things | 0.3 to 1.6 (0.7 to 3.8) | 0.3 to 0.5 (0.8 to 1.3) |
-| Almost | 1.6 to 3.3 (2.8 to 3.3) | 1.7 to 6.7 (1.9 to 7.9) |
-| Memory VII | 0.3 to 1.0 (1.1 to 2.3) | 0.5 to 2.8 (1.1 to 6.9) |
-| The Drive | 1.4 to 1.5; 4.9 at the end, the windscreen's drawn edge | 2.1 to 6.1, the same edge |
-| Woodland | 5.8 to 10.1 (6.7 to 11.2): leaves and grass, no more than beside it | 7.4 to 12.5 (7.0 to 9.5) |
+| Things | 0.4 to 1.6 (0.7 to 3.9) | 0.3 to 0.4 (0.8 to 1.3) |
+| Almost | 1.7 to 2.7 (2.5 to 3.2) | 1.4 to 6.0 (1.7 to 7.9) |
+| Memory VII | 0.3 to 2.1 (0.8 to 2.3) | 0.7 to 2.0 (1.0 to 5.3) |
+| The Drive | 1.0 to 1.4; 5.0 at the end, the windscreen's drawn edge | 2.1 to 4.7, the same edge |
+| Woodland | 5.4 to 9.4 (6.8 to 11.6): leaves and grass, no more than beside it | 6.9 to 11.1 (7.1 to 9.9) |
 
-A line one pixel wide along the edge, lighter or darker than both its sides, is at most 1.1 in Things,
-Memory VII and the Drive on a desktop (grain alone is about 1); at 34.6 s in Memory VII it is 7.8, which
-is the skirting's own line, where the film's foot was.
+A line one pixel wide along the edge is about 1, which is the films' own grain, but for lines that are
+meant to be there (the skirting's under Memory VII, the table's and the windscreen's edges) and the
+woodland's grass.
 
 ## Not known yet
 

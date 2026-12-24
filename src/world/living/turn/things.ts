@@ -30,7 +30,8 @@ vec3 bare( vec2 uv ) {
   return max( clamp( c, wide - 0.03, wide + 0.03 ), vec3( 0.865, 0.862, 0.835 ) );
 }
 /** The paper: hardly a tone in it, and its tooth. It is the film's own: folded over at the picture's
-    edge, so it goes on from there, and further off the clear top of it, back and forth. */
+    edge, so it goes on from there, and further off the clear top of it, back and forth, twice, aslant
+    of itself (once, it was a pattern). */
 vec3 paperAt( Place s ) {
   if ( uFilm < 0.5 ) return PAPER + 0.016 * ( noise( s.at * 0.055 ) - 0.5 ) + 0.026 * ( noise( s.at * 0.71 + 0.3 ) - 0.5 );
   vec2 at = s.face == FLOOR ? vec2( s.p.x, - s.p.z ) : s.face == CEILING ? vec2( s.p.x, uBox.z + s.p.z ) : s.at;
@@ -38,7 +39,11 @@ vec3 paperAt( Place s ) {
   float away = smoothstep( 0.05, 0.5, s.d );
   vec3 c = vec3( 0.0 );
   if ( away < 1.0 ) c = bare( 0.5 + 0.5 * mix( e, sign( e ) * ( h - folded( past, vec2( 0.24, 0.42 ) ) ), step( 0.0001, past ) ) / h );
-  if ( away > 0.0 ) c = mix( c, bare( vec2( 0.0, 0.76 ) + folded( at + 0.35 * noise( at * 0.09 ), vec2( 1.6, 0.42 ) ) / ( 2.0 * h ) ) + 0.012 * ( noise( at * 0.055 ) - 0.5 ), away );
+  if ( away > 0.0 ) {
+    vec2 a = at + 0.35 * noise( at * 0.09 ), b = mat2( 0.80, 0.60, - 0.60, 0.80 ) * a * 1.31 + vec2( 0.71, 0.23 ), keep = vec2( 1.6, 0.42 );
+    vec3 clear_ = 0.5 * ( bare( vec2( 0.0, 0.76 ) + folded( a, keep ) / ( 2.0 * h ) ) + bare( vec2( 0.0, 0.76 ) + folded( b, keep ) / ( 2.0 * h ) ) );
+    c = mix( c, clear_ + 0.012 * ( noise( at * 0.055 ) - 0.5 ), away );
+  }
   return c;
 }
 /** One ruled line: along it, and off it (m); drawn as far as \`to\` from where it was begun. */

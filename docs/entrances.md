@@ -19,7 +19,7 @@ One verb each, so no two can be taken for each other even with the picture cover
 | Memory | The room | How it comes | What moves | How it goes |
 |---|---|---|---|---|
 | **Woodland** | **grows into woods.** Its trees go on past the picture round all four walls, its boughs over the ceiling, its grass and yellow flowers stand in rows from the foot of the wall. | Leafy sprigs in pencil, as in the artist's own drawing of it, then paint out from the picture, dab by dab. | One light through the leaves; the nearest grass. | At dusk, with nobody in it: the colour drains, the pencil is alone a moment, then plaster. |
-| **Almost** | **is the film's set**, five times the size it was built. Its wall is a wider photograph of that set by the film's own camera: the rest of the window, the fridge, the table, the lamp's flex; its striped paper goes on round the other walls to the raw edge it was cut to, with the dark of the workshop over it. | Put there by hand in the room's own light, a torn piece at a time, on twos, each first as bare wool. Then that light goes down and the lamp's comes on. | Nothing. A set holds still. | The room's light comes back; the paper slides down strip by strip, the farthest first; the boards are drawn out. |
+| **Almost** | **is the film's set**, five times the size it was built. Its wall is a wider photograph of that set by the film's own camera: the rest of the window, the fridge, the table down to its near edge and its legs, the lamp's flex; the room's boards run on from the film's, one from each; its striped paper goes on round the other walls to the raw edge it was cut to, with the dark of the workshop over it. | Put there by hand in the room's own light, a torn piece at a time, on twos, each first as bare wool. Then that light goes down and the lamp's comes on. | Nothing. A set holds still. | The room's light comes back; the paper slides down strip by strip, the farthest first; the boards are drawn out. |
 | **Things I Should Have Said** | **is the page.** White paper; the film's ruled line goes on round all four walls, then the corners, the skirting, the ceiling; hatching where the room had its shade; the chair in charcoal, with a fainter one beside it not quite turned the same way. | One long line at a time. | Only the lines, as they are drawn. | Six strokes of an eraser, the farthest first. Every written word stays. |
 | **Memory VII** | **has two people in it.** The film has them at its edges, near and out of focus, cut off by its frame; here is the rest of them, down the wall and out over the floor, as large as anyone. | They thicken where they are, as dusk does. | Not them. | They thin away; the chair's shadow goes home last. |
 | **The Drive Home** | **is the inside of the car**: its windows round the corners, the roof on its ribs, the dash under the picture, the town's orange lights going by. | A third with each of the three streetlights, behind its light. | Only what is outside. | The lights thin out one by one; the tail lamps are last. |
@@ -65,7 +65,9 @@ transitions are seamless". Once a room has turned, nobody should be able to find
 - **The room moves with the picture.** The picture used to grow over a room that stood still. Now, as
   it opens, the lens carries both (`lensTo` in `Immersion.ts`): each corner of the picture's place on
   the wall lands where the picture's own corner does, so a line that crosses the edge stays one line
-  all the way in and all the way back.
+  all the way in and all the way back. It carries the room from the first frame of the opening, before
+  the picture itself is drawn over it (that comes late, and mixed): `tests/inside.test.ts` walks the
+  curve frame by frame, in and out, and fails at a jump.
 - **One picture, in its own colours.** On a wall a picture is lit as the plaster is. Once the room has
   turned, `RoomTurn` draws the film itself in its place, as it is on the screen inside it (`shown` in a
   turn's program), and the opening only changes its size. Where that left a second, paler copy on the
@@ -76,7 +78,8 @@ transitions are seamless". Once a room has turned, nobody should be able to find
   fine it is at the edge itself). With this the lamp in the kitchen, the dusk and the film's own
   changes of light go over the edge by themselves.
 - **What crosses the edge is the same thing on both sides**, in the images: the kitchen is one
-  photograph, the ruled lines leave the film at its height and weight, the table's lines and strokes
+  photograph, and goes on over the floor as the eye would see it if the wall went on down (`down` in
+  `turn/almost.ts`), so that no line bends where they meet; the ruled lines leave the film at its height and weight, the table's lines and strokes
   come out of the drawing, the sheet's folds go on over the bed, the two of Memory VII go on down the
   wall.
 - **Where a painting can't be carried on exactly, the room's own things stand in front of it**: grass
@@ -84,8 +87,8 @@ transitions are seamless". Once a room has turned, nobody should be able to find
 - Writing that the picture's edge would cut sinks into the wall as it nears it.
 
 **To measure it:** `tests/playtest/seams.mjs` walks each film's edge on the screen, as it comes and as
-it goes, and says how far the colours on its two sides are apart. A plain edge is under 3 levels of
-255. Two are more on purpose: the woodland (leaves and grass over it; look at what is `beside` it) and
+it goes, and says how far the colours on its two sides are apart (`edge`), and how much of that
+is a step and not the picture's own slope (`step`). A plain edge is under 3 levels of 255. Two are more on purpose: the woodland (leaves and grass over it; look at what is `beside` it) and
 the windscreen's drawn line on an upright phone.
 
 ## How
@@ -115,7 +118,7 @@ the windscreen's drawn line on an upright phone.
 | Cereal: walls and floor, first and later | `CHROMIUM_PATH=… node scripts/rooms/bake.mjs cereal` | its picture's pencil (`scripts/paint/brush.ts`) |
 | Bedroom: linen | `python3 scripts/rooms/linen.py` | worked out |
 | Drive: the car, the town's lights | `python3 scripts/rooms/car.py` | the film's colours, line and lights |
-| Almost: the wall by the lamp and by day, paper, boards | `scripts/rooms/plate.py` in Blender, then `python3 scripts/rooms/set.py --plate …` | the film's own set and camera (`scripts/almost/`), with a wider gate |
+| Almost: the wall by the lamp and by day, paper, boards | `scripts/rooms/plate.py` in Blender (`--below` renders only the lowest band), then `python3 scripts/rooms/set.py --plate …` | the film's own set and camera (`scripts/almost/`), with a wider gate |
 | Things: hatching, ruled lines | `python3 scripts/rooms/page.py` | worked out |
 | Memory VII: the two | `python3 scripts/rooms/two.py` | the film's own two (`scripts/memory-vii/render.py`) |
 

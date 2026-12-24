@@ -8,8 +8,8 @@
 // and, for what the picture itself changes over as far, those just outside with those further out
 // (`beside`). Levels of 255, the mean of the three channels; `worst` is the 95th percentile of the
 // edge. A seam is an edge well above what is beside it. `step` is the edge less what the picture was
-// changing by there anyway (both sides carried on to it as they were going: a soft shadow that
-// crosses it is no seam; grain counts for more). `line` is how far a line one or two pixels
+// changing by there anyway (both sides carried on to it as they were going, where that brings them
+// nearer: a soft shadow that crosses it is no seam). `line` is how far a line one or two pixels
 // wide along the edge is lighter or darker than both its sides (film grain alone is about 1).
 //
 // Env: ONLY=woodland,almost (some memories), PROFILE=phone (upright), OUT=dir (the frames too), JOBS (3).
@@ -71,7 +71,7 @@ function walk() {
     const [deeper, inside, outside, further] = [-12, -4, 4, 12].map((d) => at(p[0] + nx * d, p[1] + ny * d));
     edge.push(apart(inside, outside));
     beside.push(apart(outside, further));
-    step.push(apart(inside.map((x, k) => 1.5 * x - 0.5 * deeper[k]), outside.map((x, k) => 1.5 * x - 0.5 * further[k])));
+    step.push(Math.min(apart(inside, outside), apart(inside.map((x, k) => 1.5 * x - 0.5 * deeper[k]), outside.map((x, k) => 1.5 * x - 0.5 * further[k]))));
     // (Lighter, or darker, than both of its sides.)
     const across = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((d) => along(p, [nx, ny], d).reduce((s, x) => s + x, 0) / 3);
     line.push(Math.max(0, ...[2, 3, 4, 5, 6].map((i) => Math.max(across[i] - Math.max(across[i - 2], across[i + 2]), Math.min(across[i - 2], across[i + 2]) - across[i]))));
