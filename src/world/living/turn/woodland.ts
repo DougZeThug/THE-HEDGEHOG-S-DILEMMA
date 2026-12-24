@@ -169,7 +169,7 @@ vec4 turned( Place s, vec3 room ) {
   front *= g.y * ( 1.0 - uStrip );
   shown = g.y * ( 1.0 - front.a );
   // (Where the film will be laid by \`shown\`, only what that leaves.)
-  col = s.face == OWN && s.d < 0.0 && part( s.d, dFdx( s.at ), dFdy( s.at ) ) > 0.99 && uFilm > 0.5
+  col = s.face == OWN && s.d < 0.0 && uFilm > 0.5
     ? ( front.rgb + ( 1.0 - front.a ) * ( 1.0 - g.y ) * col ) / max( 1.0 - shown, 1e-3 )
     : front.rgb + ( 1.0 - front.a ) * col;
   col = over.rgb + ( 1.0 - over.a ) * col;

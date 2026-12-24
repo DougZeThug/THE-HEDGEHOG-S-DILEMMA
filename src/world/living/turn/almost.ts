@@ -92,7 +92,7 @@ vec4 turned( Place s, vec3 room ) {
       vec2 uv = onWall( q );
       float on = smoothstep( 2.55, 2.40, abs( at.x ) );
       // (From behind the picture comes only paper: they stay where they are.)
-      on *= 1.0 - step( 0.0, s.d ) * step( max( abs( q.x ) - uPic.y, abs( q.y - uPic.x ) - uPic.z ), 0.0 );
+      on *= 1.0 - step( 0.001, fall ) * step( 0.0, s.d ) * step( max( abs( q.x ) - uPic.y, abs( q.y - uPic.x ) - uPic.z ), 0.0 );
       c = mix( c, textureGrad( uDay, uv, dx * per, dy * per ).rgb, on );
       lit = textureGrad( uLamp, uv, dx * per, dy * per ).rgb * on;
     }
@@ -109,10 +109,8 @@ vec4 turned( Place s, vec3 room ) {
   // What it is lit by: the white room, while it is put together and taken down; then the lamp.
   vec3 daily = vec3( 1.18, 1.16, 1.12 ) * lightOn( room ), night = lampLight( s.p, s.n, 1.0 - 0.85 * shade ) * 1.2;
   if ( s.face == OWN ) night = WARM * ( 0.27 - 0.045 * s.p.y ) * 1.2 * smoothstep( 0.1, 1.9, s.d );
-  // (Where the film is about to be, only the first, as it brings the lamp's with it; where it is on
-  // part of a pixel, what that part leaves over.)
-  float dark = lamp * ( 1.0 - part( s.d, dx, dy ) ) / max( 1.0 - lamp * part( s.d, dx, dy ), 1e-4 );
-  if ( s.face != OWN ) dark = lamp;
+  // (Where the film is about to be, only the first: it brings the lamp's with it.)
+  float dark = s.face == OWN && s.d < 0.0 ? 0.0 : lamp;
   vec3 light = mix( daily, night, dark );
   vec3 bare = vec3( 0.86, 0.83, 0.76 ) * ( 0.80 + 0.45 * noise( at * vec2( 0.9, 5.3 ) + r1 ) * noise( at.yx * vec2( 1.3, 4.1 ) + r1 ) );
   vec3 col = mix( c, bare, wool ) * light + lit * dark;

@@ -32,7 +32,7 @@ it coloured; the sheet at sunset; the door with someone passing.
 
 **The writing stays** in all of them, over whatever its wall has become: as dark as it was, or pale
 where the wall is dark, never between the two. **Reduced motion:** it is all there at once and only fades; nothing in it travels. **Gentle:**
-0.6 of it.
+0.6 of it; when a film opens, picture and room come up to their full strength together.
 
 ## When
 
@@ -100,8 +100,8 @@ the windscreen's drawn line on an upright phone.
 - The far wall is reached from both sides, and they meet where the two ways round are as long as each
   other. An image laid along the walls runs on past the right corner instead (`round_`), so that it is
   cut only in a corner and nobody turning round sees a join.
-- `part( d, dx, dy )` in `head.ts` is how much of a pixel the picture covers. A turn that lights the
-  inside and the outside of the edge differently has to use it, or the edge shows as a dark hairline.
+- A pixel is all film (`s.d` under 0) or all of what is beside it. One the edge goes through is given to
+  the room, at `s.d` 0: shared between the two, what is behind the film showed as a hairline all round.
 - If a memory's images can't be had in 8 s, the room stays the room and the memory plays without it.
 - Each memory adds its own two functions, `turned` and `turnedChair` (`turn/<memory>.ts`), and its own
   images. All eight programs are compiled behind the black at the start.

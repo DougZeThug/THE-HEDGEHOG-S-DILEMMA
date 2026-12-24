@@ -114,9 +114,6 @@ Place placeOf( vec3 ray ) {
 /** Where a place on the picture's wall is on the picture (0..1 each way). */
 vec2 onPicture( vec2 at ) { return ( at - vec2( - uPic.y, uPic.x - uPic.z ) ) / ( 2.0 * uPic.yz ); }
 
-/** How much of a pixel on its wall the picture covers. */
-float part( float d, vec2 dx, vec2 dy ) { return uStrip > 0.5 ? step( d, 0.0 ) : sat( 0.5 - d / max( length( vec2( length( dx ), length( dy ) ) ), 1e-4 ) ); }
-
 /** How far round the walls it is for an image laid along them: the wall opposite comes after the right one, so the image is only cut in a corner. */
 float round_( Place s ) { return s.face == FAR ? uBox.y + uBox.w + uBox.y - s.p.x : s.at.x; }
 
@@ -222,6 +219,11 @@ void main() {
   // much ink as is over it, 2 the chair.)
   float chair = sat( drawn.a - 1.0 ), ink = sat( 1.0 - drawn.a );
   vec3 was = ink > 0.004 ? plaster( drawn ) : drawn.rgb;
+  if ( uFilm > 0.5 && s.face == OWN ) {
+    // (A pixel its edge goes through is all of what is beside it, which has its colours there. Shared
+    // out between the two, what is behind the film came through as a hairline all round it.)
+    if ( s.d > - 0.7 * length( vec2( length( dx ), length( dy ) ) ) ) s.d = max( s.d, 0.0 );
+  }
   vec4 w = turned( s, was );
   if ( uFilm > 0.5 ) {
     // The room beside the picture has the picture's own colours at its edge, all round it, and
@@ -232,7 +234,7 @@ void main() {
     if ( near > 0.0 ) w.rgb = ( max( w.rgb, 0.0 ) + DENSE ) * exp( near * textureLod( uSeam, vec2( roundEdge( at ), 0.5 ), log2( 100.0 * ( grain + 0.8 * max( s.d, 0.0 ) ) ) ).rgb ) - DENSE;
     vec2 q = ( onPicture( s.at ) - uView.xy ) / uView.zw, per = 0.5 / uPic.yz / uView.zw;
     vec3 film = textureGrad( uScene, clamp( q, 0.0, 1.0 ), dx * per, dy * per ).rgb;
-    float k = s.face == OWN ? shown * part( s.d, dx, dy ) : 0.0;
+    float k = s.face == OWN && s.d < 0.0 ? shown : 0.0;
     w = mix( w, vec4( film, 1.0 ), k );
     // (What is written across its edge sinks away toward it: it was cut off there.)
     hidden = max( hidden, max( k, shown * smoothstep( 1.4, 0.1, s.d ) ) );

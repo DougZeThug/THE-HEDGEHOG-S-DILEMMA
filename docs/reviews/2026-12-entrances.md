@@ -114,21 +114,27 @@ opens and comes back, enlarged, and measured (`tests/playtest/seams.mjs`). How i
 | Almost: a different kitchen began at the edge; the lamp came on outside it and then inside. | The wall was made of parts. | The film's set photographed again by its own camera with a wider gate (offline, in Blender); one lamp over both. |
 | Woodland: a rectangle of finer paint in the trees; grey smudges before the colour. | The painting can't be carried on exactly; the wall's own wash was under the dabs. | It takes the picture's colours at the edge; the room's grass and leaves stand over it; the wash goes first. |
 | Things: the ruled lines were darker, rougher and 2 mm higher outside than in. | Two pencils. | As light and as even beside the film as in it, and heavier as they go on. |
-| Memory VII: a faint rectangle in the dusk; her shadow stopped 10 cm above the floor. | The wall's own patch of the film; the film ends there. | No patch. What crosses the edge goes on to the floor, softer as it goes. |
+| Memory VII: a faint rectangle in the dusk; her shadow stopped 10 cm above the floor; the chair's shadow lay on the floor up to a wall it had gone from. | The wall's own patch of the film; the film ends there; only the wall was the film's. | No patch. What crosses the edge goes on to the floor, softer as it goes. The chair's shadow leaves both at once, and comes back to both. |
 | The Drive: the film lay over the windscreen's drawn edge. | | It is behind it. |
 | Cereal: the drawn table ended in the air. | | The room's table comes out of its lines and its strokes. |
-| Bedroom: folds on the wall, none on the bed. | | They come down over it. |
+| Bedroom: folds on the wall, none on the bed; a dashed hairline where they met. | | They come down over it. |
+| All five: a hairline round the film, one pixel wide. | A pixel the edge went through showed some of what is behind the film. | Such a pixel is all of what is beside it. |
+| The gentle setting: the film's own edge showed as it opened. | It opened at full strength out of a room at 0.6. | They come up together. |
 
 The colour just inside the edge against the colour just outside, in levels of 255 (in brackets: the
 same distance further out, which is what the picture itself changes by):
 
 | | Desktop | Phone |
 |---|---|---|
-| Things | 0.4 to 1.8 (0.7 to 3.7) | |
-| Almost | 1.6 to 3.3 (2.8 to 3.3) | |
-| Memory VII | 0.3 to 1.0 (1.1 to 2.3) | 0.5 to 2.8 (1.1 to 6.3) |
-| The Drive | 1.5; 5.1 at the end, the windscreen's drawn edge | 2.1 to 6.0, the same edge |
-| Woodland | 5.8 to 10.1 (6.7 to 11.3): no more than leaves and grass do beside it | |
+| Things | 0.3 to 1.6 (0.7 to 3.8) | 0.3 to 0.5 (0.8 to 1.3) |
+| Almost | 1.6 to 3.3 (2.8 to 3.3) | 1.7 to 6.7 (1.9 to 7.9) |
+| Memory VII | 0.3 to 1.0 (1.1 to 2.3) | 0.5 to 2.8 (1.1 to 6.9) |
+| The Drive | 1.4 to 1.5; 4.9 at the end, the windscreen's drawn edge | 2.1 to 6.1, the same edge |
+| Woodland | 5.8 to 10.1 (6.7 to 11.2): leaves and grass, no more than beside it | 7.4 to 12.5 (7.0 to 9.5) |
+
+A line one pixel wide along the edge, lighter or darker than both its sides, is at most 1.1 in Things,
+Memory VII and the Drive on a desktop (grain alone is about 1); at 34.6 s in Memory VII it is 7.8, which
+is the skirting's own line, where the film's foot was.
 
 ## Not known yet
 

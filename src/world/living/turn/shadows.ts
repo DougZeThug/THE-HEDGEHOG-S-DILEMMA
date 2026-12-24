@@ -13,6 +13,8 @@ export const SHADOWS_TURN: Turn = {
 uniform sampler2D uTwo;
 
 const vec3 DUSK = vec3( 0.40, 0.405, 0.425 );
+/** The floor by that wall with no lamp behind the chair. */
+const vec3 BOARDS = vec3( 0.262, 0.241, 0.215 );
 
 /** How much of what is behind them they hide, on the wall and on the floor in front of it. */
 float two( Place s ) {
@@ -43,6 +45,8 @@ vec4 turned( Place s, vec3 room ) {
   // (Beside the picture its wall is lit as the picture's is, with nothing between it and the light:
   // the chair's shadow stopped short at the film's edge. They come and go together.)
   if ( s.face == OWN && uFilm > 0.5 ) room = mix( room, vec3( 0.60, 0.59, 0.575 ), shown * smoothstep( 1.5, 0.2, s.d ) * step( 0.0, s.d ) );
+  // (And on the floor before it, as far as a shadow holds together: it lay there still, up to a wall it was gone from.)
+  if ( s.face == FLOOR ) room = mix( room, clamp( room, 0.96 * BOARDS, 1.04 * BOARDS ), shown * smoothstep( 3.6, 1.4, s.p.z ) );
   vec3 c = room * mix( vec3( 1.0 ), DUSK / 0.62 * ( 0.62 + 0.75 * pool ), dusk );
   // They thicken all over at once. (The film has them where these are: the same two.)
   float a = two( s ) * there;
