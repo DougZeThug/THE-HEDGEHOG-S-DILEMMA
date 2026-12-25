@@ -87,7 +87,7 @@ offline in Blender (`scripts/almost/`). It is played in the woodland's place:
   Held, seeked or recorded, it is paused on the exact frame.
 - **The way in.** The film's first frame is held while it comes through the plaster as wool fibres,
   then colour (`window.sketch` and `window.reveal` over its order map,
-  `scripts/almost/emergence.py`). It starts half a second after the visitor is inside.
+  `scripts/almost/emergence.py`). It starts as the picture opens round them.
 - **Its sound** is two cues: the kitchen through the wall, and the film's own material sounds. The
   video is silent.
 - **The open-matte frame** (1280×1440) covers a wide screen with its 16:9 band, and an upright phone
